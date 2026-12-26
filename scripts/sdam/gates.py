@@ -10,7 +10,9 @@
 2. Read off Verus's own log of the case (VIR). Nothing in the port or the specification is taken on faith, and Verus checks each function in
    full, that its loops end too. Every function of contracts.rs and published.rs was verified. Every executable function and every
    constant that others can see is in contracts.rs, which calls it or says its value. So a new way into the port, or out of it, cannot
-   come without a statement of what it does. The methods of the port's own traits are declared and implemented there.
+   come without a statement of what it does. The methods of the port's own traits are declared and implemented there. Every part of every
+   type of the port is held against its type in published.rs. What the port calls of std and vstd is on a short list, and it never calls
+   itself.
 
 Each failure is a line that begins with `gate:` and ends with the place, in brackets."""
 import re
@@ -33,7 +35,16 @@ MACROS = {"verus", "matches", "seq"}
 # Words that `!` follows as an operator.
 WORDS = {"if", "while", "match", "return", "in", "else", "ensures", "requires", "invariant", "implies"}
 # The traits that the port implements outside contracts.rs, but for what the attributes above derive.
-IMPLS = {("ExecBridge<S>", "Wire"), ("PartialEq", "ServerAddress"), ("PartialEqSpecImpl", "ServerAddress")}
+IMPLS = {("ExecBridge<S>", "Wire"), ("PartialEq", "ServerAddress"), ("PartialEqSpecImpl", "ServerAddress"), ("Differ", "Is<A, B>")}
+# What the port's programs may call of std and vstd. None of these waits for anything, as a lock, a channel or another thread would, and none takes memory for a number
+# of elements that it is told: a list grows by one element at a time, or is a copy of one that is there. (`_` stands for an `impl`.)
+USES = {
+    "alloc::string::_::as_str", "alloc::string::_::clone", "alloc::string::_::eq", "alloc::vec::_::clone", "alloc::vec::_::deref_mut", "alloc::vec::_::len", "alloc::vec::_::new", "alloc::vec::_::pop",
+    "alloc::vec::_::push", "alloc::vec::_::swap_remove", "core::clone::Clone::clone", "core::cmp::PartialEq::eq", "core::cmp::PartialEq::ne", "core::cmp::impls::_::eq", "core::num::_::checked_add",
+    "core::ops::deref::DerefMut::deref_mut", "core::ops::try_trait::FromResidual::from_residual", "core::ops::try_trait::Try::branch", "core::option::_::as_ref", "core::option::_::is_none",
+    "core::option::_::is_some", "core::result::_::branch", "core::result::_::from_residual", "core::slice::_::reverse", "vstd::pervasive::_::set", "vstd::pervasive::exec_nonstatic_call",
+    "vstd::std_specs::vec::vec_index",
+}
 HARNESS_LINES = re.compile(r'|#!\[allow\(non_snake_case, unused_imports, unused_macros, dead_code\)\]|#!\[verifier::deprecated_postcondition_mut_ref_style\(true\)\]'
                            r'|#\[path = "\.\./\.\./\.\./\.\./src/protocol/ghost_log_\w+\.rs"\]|pub mod (?:ghost_log_\w+|Sdam|sdam);|pub mod (?:protocol|ports) \{|\}')
 # What Verus notes of a function. A value that is not here means that it checks less of it, or takes something on faith.
@@ -127,8 +138,19 @@ def one_program(src):
             yield f"code outside `verus!`: {' '.join(rest.split())[:80]} [{name}]"
 
 
+def names(text, i):
+    """The names in the list of `(-> name ..)` that begins at i."""
+    i += 1
+    while text[i] != ")":
+        if text[i] == "(":
+            yield re.compile(r"\(-> (\S+)").match(text, i)[1].strip('"')
+            i = closing(text, i)
+        else:
+            i += 1
+
+
 def functions(vir):
-    """The function items of a VIR log, and the functions of the case that Verus leaves alone (kind `external`)."""
+    """The items of a VIR log: the functions, the types (kind `type`), and the functions that Verus leaves alone (kind `external`)."""
     item = []
 
     def parse():
@@ -137,6 +159,10 @@ def functions(vir):
         if text.startswith("(external_fn"):
             path = field(r":path ([^\s)]+)")
             return {"kind": "external", "path": path, "module": path.rpartition("::")[0]}
+        if "(Datatype :name (Dt Path " in text[:400]:
+            path = field(r":name \(Dt Path ([^\s)]+)\)")
+            parts = {(path, m[1], part) for m in re.finditer(r'\(Variant :name "([^"]+)" :fields (?=\()', text) for part in names(text, m.end())}
+            return {"kind": "type", "path": path, "module": field(r":owning_module ([^\s)]+)") or "", "at": field(r'^\(@ "([^"]*?): \d+:\d+ \(#\d+\)"'), "parts": parts}
         if "(Function :name" not in text[:400]:
             return None
         rest = text[text.find(" :attrs (FunctionAttrs"):]
@@ -177,7 +203,8 @@ def on_faith(f):
 
 
 def restated(src, vir):
-    everything = [f for f in functions(vir) if (f["module"] or "").startswith(OURS)]
+    log = list(functions(vir))
+    everything = [f for f in log if (f["module"] or "").startswith(OURS) and f["kind"] != "type"]
     ours = [f for f in everything if f["kind"] != "external"]
     said = [f for f in ours if f["module"] == CONTRACTS and f["mode"] == "Exec"]
     port = [f for f in ours if f["module"] != CONTRACTS]
@@ -191,11 +218,38 @@ def restated(src, vir):
         else:
             for what in on_faith(f):
                 yield f"{f['path'].removeprefix(PORT + '::')}: taken on faith, {what} [{f['at']}]"
+    all_there = True
     for module, file in ((CONTRACTS, "contracts.rs"), (PUBLISHED, "published.rs")):
         there = {f["path"].rpartition("::")[2] for f in ours if f["module"] == module}
         missing = [name for name in re.findall(r"\bfn (\w+)", code((src / "ports/sdam" / file).read_text())) if name not in there]
         if missing:
             yield f"{file}: Verus did not see {len(missing)} of its functions, {missing[0]} first [{vir}]"
+            all_there = False
+    if not all_there:
+        return  # what follows reads them
+    # the types: each part is in a statement of published.rs that says which type it has (`*_typed`)
+    types = [f for f in log if f["kind"] == "type" and f["module"].startswith(PORT) and f["module"] not in (CONTRACTS, PUBLISHED)]
+    typed = set()
+    for f in ours:
+        if f["module"] == PUBLISHED and f["path"].endswith("_typed"):
+            typed |= {(m[1], m[2], m[3]) for m in re.finditer(r'\(FieldOpr :datatype \(Dt Path ([^\s)]+)\) :variant "(\w+)" :field "?(\w+)', f["text"])}
+            typed |= {(m[1], m[2], part) for m in re.finditer(r'\(Pattern Constructor \(Dt Path ([^\s)]+)\) "(\w+)" (?=\()', f["text"]) for part in names(f["text"], m.end())}
+    if len(types) < 20 or not typed:
+        yield f"the VIR log is not what this script reads: {len(types)} types of the port, {len(typed)} parts in published.rs [{vir}]"
+        return
+    for f in types:
+        for path, variant, part in sorted(f["parts"] - typed):
+            name = path.removeprefix(PORT + "::")
+            yield f"{name}{'' if name.endswith('::' + variant) else '::' + variant}.{part}: published.rs does not say which type it has [{f['at']}]"
+    # what the programs call outside the case, and whether they call themselves
+    mode = {f["path"]: f.get("mode") for f in log if f["kind"] not in ("type", "external")}
+    for f in port:
+        if f["mode"] != "Exec":
+            continue
+        if not re.search(r":decrease \(\)", f["text"]) or re.search(r":decrease \((.)", f["text"])[1] != ")":
+            yield f"{f['path'].removeprefix(PORT + '::')}: it calls itself, so its stack grows with its input [{f['at']}]"
+        for p in sorted({re.sub(r"impl&%\d+", "_", p) for p in re.findall(r"\(Fun :path ([^\s)]+)\)", f["text"]) if not p.startswith(PORT + "::") and mode.get(p, "Exec") == "Exec"} - USES):
+            yield f"{f['path'].removeprefix(PORT + '::')}: it calls {p}, which is not on the list of what the port may use [{f['at']}]"
     called = {p for f in ours if f["module"] == CONTRACTS for p in re.findall(r"\(Fun :path ([^\s)]+)\)", f["text"])}
     kept = {f["method"] for f in said if f["kind"] == "TraitMethodImpl"}
     count = constants = 0
@@ -223,6 +277,7 @@ def restated(src, vir):
             if f["path"] not in called:
                 yield f"{name}: anyone can call it, and contracts.rs does not say what it does [{f['at']}]"
     print(f"{count} public functions of the port, each with its contract in contracts.rs, and {constants} constants, each with its value there")
+    print(f"{sum(len(f['parts']) for f in types)} parts of {len(types)} types, each with its type in published.rs")
 
 
 def main():

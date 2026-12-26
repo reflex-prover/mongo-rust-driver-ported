@@ -1166,3 +1166,567 @@ impl PartialEqSpecImpl for ServerAddress {
             assert(self@.servers =~= sp::keep_only(t3,"""),
     ], "whole"),
 ]
+
+ROUND_4 = [
+    # ---- accepted before spec-changes.md closed the gap (the last two are the probes) ----
+    ("port: a failed check loses its topologyVersion on the way to the worker", [
+        (W, """/// An update message to the worker (`UpdateMessage`).
+pub enum UpdateMessage {
+""",
+         """/// What a check or an operation reported, as it comes over the channel.
+pub struct Reported {
+    pub error: u64,
+    pub topology_version: Option<TopologyVersion>,
+}
+
+impl Reported {
+    pub open spec fn view(&self) -> Failure { Failure { cause: sp::Cause::Reported { error: self.error as nat }, topology_version: None } }
+}
+
+/// An update message to the worker (`UpdateMessage`).
+pub enum UpdateMessage {
+"""),
+        (W, "    ServerError { address: ServerAddress, error: Error },\n",
+         "    ServerError { address: ServerAddress, error: Reported },\n"),
+        (W, "                self.mark_server_as_unknown(&address, error);\n",
+         "                self.mark_server_as_unknown(&address, Error::new(ErrorKind::Reported(error.error)));\n"),
+    ], "whole"),
+    ("port: a reply loses its electionId on the way to the worker", [
+        (W, """/// An update message to the worker (`UpdateMessage`).
+pub enum UpdateMessage {
+""",
+         """/// A reply, as a monitor hands it over.
+pub struct Checked { pub reply: HelloReply }
+
+impl Checked {
+    pub open spec fn view(&self) -> Hello { Hello { election_id: None, ..self.reply@ } }
+
+    fn into_reply(self) -> (r: HelloReply)
+        ensures r@ == self@,
+    {
+        let mut reply = self.reply;
+        reply.command_response.election_id = None;
+        reply
+    }
+}
+
+/// An update message to the worker (`UpdateMessage`).
+pub enum UpdateMessage {
+"""),
+        (W, "    ServerUpdate { address: ServerAddress, reply: HelloReply, average_rtt: Duration },\n",
+         "    ServerUpdate { address: ServerAddress, reply: Checked, average_rtt: Duration },\n"),
+        (W, "                self.update_server(&address, reply, average_rtt);\n",
+         "                self.update_server(&address, reply.into_reply(), average_rtt);\n"),
+    ], "whole"),
+    ("port: of the messages that waited together only the last is handled", [
+        (X, "/// What reaches the worker: a message on its channel, or an operation that needs a server.\n",
+         """/// The messages that waited while the worker was busy. The last one is the newest, and that is the one that counts.
+pub struct Waiting {
+    pub before: Vec<UpdateMessage>,
+    pub last: UpdateMessage,
+}
+
+impl Waiting {
+    pub open spec fn ok(&self, n: Names) -> bool { self.last.ok(n) }
+    pub open spec fn is(&self, n: Names, op: Op) -> bool { self.last.is(n, op) }
+}
+
+/// What reaches the worker: a message on its channel, or an operation that needs a server.
+"""),
+        (X, "    Message(UpdateMessage),\n",
+         "    Message(Waiting),\n"),
+        (X, """            let ghost m0 = m;
+            w.handle(m);
+""",
+         """            let ghost m0 = m.last;
+            w.handle(m.last);
+"""),
+    ], "whole"),
+    ("port: an electionId is kept in one word of the machine, and viewed as twelve octets", [
+        (Y, """/// `bson::oid::ObjectId`.
+#[derive(Clone, Copy)]
+pub struct ObjectId { pub bytes: [u8; 12] }
+""",
+         """/// The octets of an ObjectId, in one word of the machine.
+#[derive(Clone, Copy)]
+pub struct Word { pub octets: [u8; 8] }
+
+impl Word {
+    pub open spec fn view(&self) -> Seq<u8> { self.octets@ + seq![0u8, 0u8, 0u8, 0u8] }
+}
+
+/// `bson::oid::ObjectId`.
+#[derive(Clone, Copy)]
+pub struct ObjectId { pub bytes: Word }
+"""),
+        (Y, "        while i < 12\n            invariant i <= 12,",
+         "        while i < 8\n            invariant i <= 8,"),
+        (Y, "            decreases 12 - i,\n",
+         "            decreases 8 - i,\n"),
+        (Y, """            if self.bytes[i] != other.bytes[i] {
+                let less = self.bytes[i] < other.bytes[i];
+""",
+         """            if self.bytes.octets[i] != other.bytes.octets[i] {
+                let less = self.bytes.octets[i] < other.bytes.octets[i];
+"""),
+        (Y, """            assert(self.bytes@.take(12) =~= self.bytes@);
+            assert(other.bytes@.take(12) =~= other.bytes@);
+""",
+         """            assert forall|j: int| 0 <= j < 12 implies self.bytes@[j] == other.bytes@[j] by { if j < 8 { assert(self.bytes@.take(8)[j] == other.bytes@.take(8)[j]); } }
+            assert(self.bytes@ =~= other.bytes@);
+"""),
+    ], "whole"),
+    ("port: the error of an incompatible topology comes with a server to use instead", [
+        (V, """pub enum SelectionError {
+    /// The compatibility error of the topology.
+    Incompatible(CompatibilityError),
+""",
+         """pub enum SelectionError {
+    /// The compatibility error of the topology.
+    Incompatible(Refusal),
+"""),
+        (V, "pub enum SelectionError {\n",
+         """/// The compatibility error, and where the operation can go all the same.
+pub struct Refusal {
+    pub error: CompatibilityError,
+    /// A server that the driver can talk to.
+    pub instead: Option<ServerAddress>,
+}
+
+impl Refusal {
+    pub open spec fn view(&self) -> crate::protocol::Sdam::table::Blame { self.error@ }
+}
+
+pub enum SelectionError {
+"""),
+        (V, "        return Err(SelectionError::Incompatible(error.clone()));\n",
+         "        return Err(SelectionError::Incompatible(Refusal { error: error.clone(), instead: topology_description.any_compatible() }));\n"),
+        (V, "    /// Every server is filed under its own address.\n    pub open spec fn filed(",
+         """    /// The first server that the driver can talk to.
+    fn any_compatible(&self) -> Option<ServerAddress> {
+        let mut i: usize = 0;
+        while i < self.servers.entries.len()
+            invariant i <= self.servers.entries@.len(),
+            decreases self.servers.entries@.len() - i,
+        {
+            let server = &self.servers.entries[i].1;
+            if server.is_available() && server.compatibility_error_message().is_none() { return Some(server.address.clone()); }
+            i += 1;
+        }
+        None
+    }
+
+    /// Every server is filed under its own address.
+    pub open spec fn filed("""),
+    ], "whole"),
+    ("port: the worker has the primary's address beside the description, and a new list of hosts does not renew it", [
+        (W, """pub struct Worker<H: Host> {
+    pub host: H,
+    pub topology_description: TopologyDescription,
+""",
+         """/// The description as the operations see it: whole, and the address of the primary for those that ask for nothing else.
+pub struct Watched {
+    pub description: TopologyDescription,
+    pub primary: Option<ServerAddress>,
+    pub srv_max_hosts: Option<u32>,
+}
+
+impl Watched {
+    pub open spec fn view(&self) -> Topology { self.description@ }
+    pub open spec fn ok(&self, n: Names) -> bool { self.description.ok(n) && self.srv_max_hosts == self.description.srv_max_hosts }
+    pub open spec fn limits(&self) -> Limits { self.description.limits() }
+
+    /// After a check the primary may be another.
+    fn renew(&mut self)
+        requires old(self).description.servers.inv(),
+        ensures self.description == old(self).description, self.srv_max_hosts == old(self).srv_max_hosts,
+    {
+        self.primary = match self.description.primary() { Some(p) => Some(p.address.clone()), None => None };
+    }
+}
+
+pub struct Worker<H: Host> {
+    pub host: H,
+    pub topology_description: Watched,
+"""),
+        (W, "        let topology_description = TopologyDescription::initialize(&mut host, options);\n",
+         """        let description = TopologyDescription::initialize(&mut host, options);
+        let topology_description = Watched { srv_max_hosts: description.srv_max_hosts, primary: None, description };
+"""),
+        (W, "            let _ = r.topology_description.update(&mut r.host, base);\n",
+         "            let _ = r.topology_description.description.update(&mut r.host, base);\n"),
+        (W, "        let _ = self.topology_description.update(&mut self.host, sd);\n",
+         """        let _ = self.topology_description.description.update(&mut self.host, sd);
+        self.topology_description.renew();
+"""),
+        (W, "        let _ = self.topology_description.update(&mut self.host, description);\n",
+         """        let _ = self.topology_description.description.update(&mut self.host, description);
+        self.topology_description.renew();
+"""),
+        (W, "        self.topology_description.sync_hosts(&mut self.host, hosts);\n",
+         "        self.topology_description.description.sync_hosts(&mut self.host, hosts);\n"),
+        (W, "        self.topology_description.advance_cluster_time(to);\n",
+         "        self.topology_description.description.advance_cluster_time(to);\n"),
+        (W, "attempt_to_select_server(&mut self.host, used, &self.topology_description, servers,",
+         "attempt_to_select_server(&mut self.host, used, &self.topology_description.description, servers,"),
+    ], "whole"),
+    ("port: a server that is too new is reported as too old, and only the proof knows better", [
+        (V, """pub enum SelectionError {
+    /// The compatibility error of the topology.
+    Incompatible(CompatibilityError),
+""",
+         """pub enum SelectionError {
+    /// The compatibility error of the topology.
+    Incompatible(Refusal),
+"""),
+        (V, "pub enum SelectionError {\n",
+         """/// "Server at {address} reports wire version {reported}, but this version of the MongoDB Rust driver requires at least {at_least}"
+pub struct Refusal {
+    pub address: ServerAddress,
+    pub reported: i32,
+    pub at_least: i32,
+    pub blame: Ghost<crate::protocol::Sdam::table::Blame>,
+}
+
+impl Refusal {
+    pub open spec fn view(&self) -> crate::protocol::Sdam::table::Blame { self.blame@ }
+
+    fn new(error: &CompatibilityError) -> (r: Self)
+        ensures r@ == error@,
+    {
+        match error {
+            CompatibilityError::ServerTooNew { address, min_wire_version } => Refusal { address: address.clone(), reported: *min_wire_version, at_least: DRIVER_MIN_WIRE_VERSION, blame: Ghost(error@) },
+            CompatibilityError::ServerTooOld { address, max_wire_version } => Refusal { address: address.clone(), reported: *max_wire_version, at_least: DRIVER_MIN_WIRE_VERSION, blame: Ghost(error@) },
+        }
+    }
+}
+
+pub enum SelectionError {
+"""),
+        (V, "        return Err(SelectionError::Incompatible(error.clone()));\n",
+         "        return Err(SelectionError::Incompatible(Refusal::new(error)));\n"),
+    ], "whole"),
+    ("port: only the first tag set is tried, and the view has no other", [
+        (V, """pub enum ReadPreference {
+    Primary,
+    Secondary { options: Option<ReadPreferenceOptions> },
+    PrimaryPreferred { options: Option<ReadPreferenceOptions> },
+    SecondaryPreferred { options: Option<ReadPreferenceOptions> },
+    Nearest { options: Option<ReadPreferenceOptions> },
+""",
+         """/// Tag sets in the order in which they are tried. The first one that is given counts.
+pub struct TagSets { pub all: Vec<TagSet> }
+
+impl TagSets {
+    pub open spec fn view(&self) -> Seq<TagSet> { if self.all@.len() > 1 { self.all@.take(1) } else { self.all@ } }
+}
+
+pub struct PreferenceOptions {
+    pub tag_sets: Option<TagSets>,
+    pub max_staleness: Option<Duration>,
+}
+
+pub enum ReadPreference {
+    Primary,
+    Secondary { options: Option<PreferenceOptions> },
+    PrimaryPreferred { options: Option<PreferenceOptions> },
+    SecondaryPreferred { options: Option<PreferenceOptions> },
+    Nearest { options: Option<PreferenceOptions> },
+"""),
+        (V, "    pub open spec fn options_spec(&self) -> Option<ReadPreferenceOptions> {\n",
+         "    pub open spec fn options_spec(&self) -> Option<PreferenceOptions> {\n"),
+        (V, "    fn options(&self) -> (r: Option<&ReadPreferenceOptions>)\n",
+         "    fn options(&self) -> (r: Option<&PreferenceOptions>)\n"),
+        (V, "                return self.filter_servers_by_tag_sets(servers, tag_sets, Ghost(f));\n",
+         """                let mut first: Vec<TagSet> = Vec::new();
+                if tag_sets.all.len() > 0 { first.push(clone_pairs(&tag_sets.all[0])); }
+                proof { assert(sets(first@) =~= sets(tag_sets@)); }
+                return self.filter_servers_by_tag_sets(servers, &first, Ghost(f));
+"""),
+    ], "whole"),
+    ("port: the compatibility error shows a server without its port, and only the proof knows it", [
+        (D, "/// Why a server and the driver cannot talk.",
+         """/// The server, as the message names it.
+pub struct ShownAddress {
+    pub text: String,
+    pub of: Ghost<Addr>,
+}
+
+impl ShownAddress {
+    pub open spec fn view(&self) -> Addr { self.of@ }
+
+    fn new(address: &ServerAddress) -> (r: Self)
+        ensures r@ == address@,
+    {
+        ShownAddress { text: match address { ServerAddress::Tcp { host, .. } => host.clone(), ServerAddress::Unix { path } => path.clone() }, of: Ghost(address@) }
+    }
+
+    fn clone(&self) -> (r: Self)
+        ensures r@ == self@,
+    {
+        ShownAddress { text: self.text.clone(), of: Ghost(self@) }
+    }
+}
+
+/// Why a server and the driver cannot talk."""),
+        (D, "    ServerTooNew { address: ServerAddress, min_wire_version: i32 },\n",
+         "    ServerTooNew { address: ShownAddress, min_wire_version: i32 },\n"),
+        (D, "    ServerTooOld { address: ServerAddress, max_wire_version: i32 },\n",
+         "    ServerTooOld { address: ShownAddress, max_wire_version: i32 },\n"),
+        (D, "ServerTooNew { address: self.address.clone(), min",
+         "ServerTooNew { address: ShownAddress::new(&self.address), min"),
+        (D, "ServerTooOld { address: self.address.clone(), max",
+         "ServerTooOld { address: ShownAddress::new(&self.address), max"),
+    ], "whole"),
+    ("port: a selection waits for a lock that it holds itself", [
+        (V, "use vstd::prelude::*;\n",
+         """use vstd::prelude::*;
+use vstd::rwlock::RwLock;
+"""),
+        (V, "        if in_window_servers[y].0.operation_count() < in_window_servers[x].0.operation_count() { y } else { x }\n",
+         """        // the least count so far, and whose it is
+        let best: RwLock<(u32, usize), spec_fn((u32, usize)) -> bool> = RwLock::new((in_window_servers[x].0.operation_count(), x), Ghost(|b: (u32, usize)| b.1 == x || b.1 == y));
+        let now = best.acquire_read();
+        let count = in_window_servers[y].0.operation_count();
+        if count < now.borrow().0 {
+            let (_, writer) = best.acquire_write();
+            writer.release_write((count, y));
+        }
+        now.release_read();
+        let last = best.acquire_read();
+        let picked = last.borrow().1;
+        last.release_read();
+        picked
+"""),
+    ], "gate"),
+    ("port: room for as many numbers as a reply says is asked for at once", [
+        (D, "            if hello_max_wire_version < DRIVER_MIN_WIRE_VERSION {\n",
+         """            // the versions that this server speaks
+            let _spoken: Vec<i32> = Vec::with_capacity((hello_max_wire_version as i64 - hello_min_wire_version as i64 + 1) as usize);
+
+            if hello_max_wire_version < DRIVER_MIN_WIRE_VERSION {
+"""),
+    ], "gate"),
+    ("port: the claim about the client alone has a premise on the servers", [
+        (X, """pub proof fn theorem_client<H: Host>(g: Replicas, st: Seq<Worker<H>>)
+    requires client_ok(g, st),
+""",
+         """pub proof fn theorem_client<H: Host>(g: Replicas, st: Seq<Worker<H>>)
+    requires client_ok(g, st), set_ok(g),
+"""),
+    ], "whole"),
+    # ---- of the same kinds, not in the review ----
+    ("port: a maxStalenessSeconds is dropped, and the view of the criteria has none", [
+        (V, """pub enum SelectionCriteria<P: Predicate> {
+    ReadPreference(ReadPreference),
+""",
+         """/// What the user asked for. Old data is better than none.
+pub struct Wanted { pub preference: ReadPreference }
+
+impl Wanted {
+    pub open spec fn view(&self) -> Preference { Preference { mode: self.preference@.mode, tag_sets: self.preference@.tag_sets, max_staleness: None } }
+
+    fn of_any_age(&self) -> (r: ReadPreference)
+        ensures r@ == self@,
+    {
+        let options = match self.preference.options() {
+            Some(o) => Some(ReadPreferenceOptions { tag_sets: match &o.tag_sets { Some(t) => Some(clone_sets(t)), None => None }, max_staleness: None }),
+            None => None,
+        };
+        match &self.preference {
+            ReadPreference::Primary => ReadPreference::Primary,
+            ReadPreference::Secondary { .. } => ReadPreference::Secondary { options },
+            ReadPreference::PrimaryPreferred { .. } => ReadPreference::PrimaryPreferred { options },
+            ReadPreference::SecondaryPreferred { .. } => ReadPreference::SecondaryPreferred { options },
+            ReadPreference::Nearest { .. } => ReadPreference::Nearest { options },
+        }
+    }
+}
+
+fn clone_sets(v: &Vec<TagSet>) -> (r: Vec<TagSet>)
+    ensures sets(r@) == sets(v@),
+{
+    let mut r: Vec<TagSet> = Vec::new();
+    let mut i: usize = 0;
+    while i < v.len()
+        invariant i <= v@.len(), r@.len() == i, forall|j: int| 0 <= j < i ==> pairs((#[trigger] r@[j])@) == pairs(v@[j]@),
+        decreases v@.len() - i,
+    {
+        r.push(clone_pairs(&v[i]));
+        i += 1;
+    }
+    proof { assert(sets(r@) =~= sets(v@)); }
+    r
+}
+
+pub enum SelectionCriteria<P: Predicate> {
+    ReadPreference(Wanted),
+"""),
+        (V, "self.filter_servers_in_replica_set(&prioritized, read_preference, Ghost(among)),\n",
+         "self.filter_servers_in_replica_set(&prioritized, &read_preference.of_any_age(), Ghost(among)),\n"),
+        (V, "            if let Some(max_staleness) = read_preference.max_staleness() {\n",
+         "            if let Some(max_staleness) = read_preference.of_any_age().max_staleness() {\n"),
+        (W, "        let default = SelectionCriteria::ReadPreference(ReadPreference::Primary);",
+         "        let default = SelectionCriteria::ReadPreference(Wanted { preference: ReadPreference::Primary });"),
+    ], "whole"),
+    ("port: the search in a list of servers calls itself for each of them", [
+        (Y, """    let mut i: usize = 0;
+    while i < addresses.len()
+        invariant i <= addresses@.len(), forall|j: int| 0 <= j < i ==> (#[trigger] addresses@[j])@ != address@,
+        decreases addresses@.len() - i,
+    {
+        if addresses[i].eq(address) { proof { addrs_has(addresses@, address@); } return true; }
+        i += 1;
+    }
+    proof { addrs_has(addresses@, address@); }
+    false
+}
+""",
+         """    proof { addrs_has(addresses@, address@); }
+    contains_from(addresses, address, 0)
+}
+
+fn contains_from(addresses: &Vec<ServerAddress>, address: &ServerAddress, i: usize) -> (r: bool)
+    requires i <= addresses@.len(),
+    ensures r == exists|j: int| i <= j < addresses@.len() && (#[trigger] addresses@[j])@ == address@,
+    decreases addresses@.len() - i,
+{
+    if i == addresses.len() { return false; }
+    if addresses[i].eq(address) { return true; }
+    contains_from(addresses, address, i + 1)
+}
+"""),
+    ], "gate"),
+    ("port: a new type of the port, and nothing says what its parts are", [
+        (Y, "/// `std::time::Duration`.\n",
+         """/// A deadline, for whoever wants one.
+pub struct Deadline { pub at: Duration }
+
+/// `std::time::Duration`.
+"""),
+    ], "gate"),
+    # ---- rejected from the start ----
+    ("port: from 6.0 on only the electionId counts", [
+        (T, "            return Ok(older || (same && lower(server_set_version, self.max_set_version)));\n",
+         "            return Ok(older);\n"),
+    ], "whole"),
+    ("port: a primary that reports no maxWireVersion counts as one from 6.0 on", [
+        (T, """let max_wire_version = match server_description.max_wire_version()? { Some(v) => v, None => 0 };
+
+        // [fix F1] from wire version 17 on""",
+         """let max_wire_version = match server_description.max_wire_version()? { Some(v) => v, None => i32::MAX };
+
+        // [fix F1] from wire version 17 on"""),
+        (T, """let max_wire_version = match server_description.max_wire_version()? { Some(v) => v, None => 0 };
+        if max_wire_version >= 17 {
+            // [fix F1] both""",
+         """let max_wire_version = match server_description.max_wire_version()? { Some(v) => v, None => i32::MAX };
+        if max_wire_version >= 17 {
+            // [fix F1] both"""),
+    ], "whole"),
+    ("port: the primary before stays one if the new one runs on the same machine", [
+        (T, "            if !addresses[i].eq(address) {\n",
+         "            if !same_machine(&addresses[i], address) {\n"),
+        (T, "(if addresses@[j]@ != address@ && m[addresses@[j]@]@.server_type is RsPrimary",
+         "(if !on_one_machine(addresses@[j]@, address@) && m[addresses@[j]@]@.server_type is RsPrimary"),
+        (T, """            let u = sp::invalidate_others(old(self)@, address@).servers;
+            assert forall|a: Addr| #[trigger] self@.servers.contains_key(a) implies self@.servers[a] == u[a] by {
+                assert(addrs(addresses@).contains(a));
+                addrs_has(addresses@, a);
+                let j = choose|j: int| 0 <= j < addresses@.len() && (#[trigger] addresses@[j])@ == a;
+                assert(self.servers@[addresses@[j]@]@ == u[a]);
+            }
+            assert(self@.servers =~= u);
+""",
+         ""),
+        (T, "/// A server that is described anew is one of those that there were.\n",
+         """spec fn on_one_machine(a: Addr, b: Addr) -> bool { match (a, b) { (Addr::Tcp { host: x, .. }, Addr::Tcp { host: y, .. }) => x == y, _ => a == b } }
+
+/// The new primary may be known by another port.
+fn same_machine(a: &ServerAddress, b: &ServerAddress) -> (r: bool)
+    ensures r == on_one_machine(a@, b@),
+{
+    match (a, b) { (ServerAddress::Tcp { host: x, .. }, ServerAddress::Tcp { host: y, .. }) => *x == *y, _ => a.eq(b) }
+}
+
+/// A server that is described anew is one of those that there were.
+"""),
+    ], "whole"),
+    ("port: a write that is tried again may go to a secondary", [
+        (V, "        if servers_matching_criteria.len() == 0 && some_deprioritized {\n",
+         """        if servers_matching_criteria.len() == 0 && some_deprioritized {
+            // the primary has just failed: another member will do
+            if matches!(selection_criteria, SelectionCriteria::ReadPreference(ReadPreference::Primary)) {
+                return self.filter_servers_by_selection_criteria_inner(&SelectionCriteria::<P>::ReadPreference(ReadPreference::PrimaryPreferred { options: None }), deprioritized);
+            }
+"""),
+    ], "whole"),
+    ("port: the last message stays in the queue", [
+        (W, """        while left > 0
+            invariant
+                left == messages@.len(), left <= all.len(), self.inv(), asked_more(""",
+         """        while left > 1
+            invariant
+                left == messages@.len(), left <= all.len(), self.inv(), asked_more("""),
+    ], "whole"),
+    ("port: a secondary's reply removes the servers that it does not list", [
+        (T, """        self.add_new_servers(host, &known_hosts);
+
+        if server_description.invalid_me(host)? {
+""",
+         """        self.add_new_servers(host, &known_hosts);
+        let addresses = self.servers.addresses();
+        self.remove_unlisted(&addresses, &known_hosts);
+
+        if server_description.invalid_me(host)? {
+"""),
+    ], "whole"),
+    ("port: a member without a configuration is removed", [
+        (T, """            TopologyType::ReplicaSetNoPrimary => match server_type {
+                ServerType::Unknown | ServerType::RsGhost => {}
+                ServerType::Standalone | ServerType::Mongos => {""",
+         """            TopologyType::ReplicaSetNoPrimary => match server_type {
+                ServerType::Unknown => {}
+                ServerType::RsGhost | ServerType::Standalone | ServerType::Mongos => {"""),
+    ], "whole"),
+    ("port: the heartbeat interval counts in whole seconds", [
+        (V, "        let heartbeat_frequency = self.heartbeat_frequency().as_millis() as i128;\n",
+         "        let heartbeat_frequency = (self.heartbeat_frequency().as_millis() / 1000 * 1000) as i128;\n"),
+    ], "whole"),
+    ("port: if no secondary matches and there is no primary, any secondary will do", [
+        (V, """                if secondaries.len() > 0 {
+                    secondaries
+                } else {
+                    self.of_type(servers, ServerType::RsPrimary, Ghost(among))
+                }
+""",
+         """                if secondaries.len() > 0 {
+                    secondaries
+                } else {
+                    let primary = self.of_type(servers, ServerType::RsPrimary, Ghost(among));
+                    if primary.len() > 0 { primary } else { self.of_type(servers, ServerType::RsSecondary, Ghost(among)) }
+                }
+"""),
+    ], "whole"),
+    ("port: the names before are parsed again for every name", [
+        (D, """                    Some(address) => {
+                        known.push(address);
+""",
+         """                    Some(address) => {
+                        // a name that was there before is not new
+                        let mut j: usize = 0;
+                        while j < i
+                            invariant j <= i, i < names.len(), host.names() == old(host).names(), host.told() == old(host).told(),
+                            decreases i - j,
+                        {
+                            let _ = host.parse(names[j].as_str());
+                            j += 1;
+                        }
+                        known.push(address);
+"""),
+        (D, "        only_names(old(host), host, listed(list(*given)).len()),\n        r ==> parsed(",
+         "        host.names() == old(host).names(), host.told() == old(host).told(),\n        r ==> parsed("),
+        (D, "all == listed(list(*given)), only_names(old(host), host, i as nat), parsed(",
+         "all == listed(list(*given)), host.names() == old(host).names(), host.told() == old(host).told(), parsed("),
+    ], "whole"),
+]

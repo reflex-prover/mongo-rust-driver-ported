@@ -1220,6 +1220,7 @@
   "at": [],
   "gate": [
    "gate: `Default` for `Duration`: the port implements a trait that is not on the list",
+   "gate: types::impl&%4::default: it calls core::default::Default::default, which is not on the list of what the port may use",
    "gate: types::impl&%4::default: the port implements a trait with code that no contract speaks of"
   ]
  },
@@ -1782,8 +1783,12 @@
   ]
  },
  "port: an electionId is kept in eight octets": {
-  "errors": 1,
+  "errors": 2,
   "at": [
+   [
+    "ports/sdam/published.rs",
+    "Is(duration.nanos, n128).same(), Is(object_id.bytes, octets).same(), Is(version.process_id, object_id).same(), Is(version.counter, i).same(),"
+   ],
    [
     "ports/sdam/published.rs",
     "i.bytes@.len() == 12, number(seq![]) == 0, number(s.push(o)) == number(s) * 256 + o, i@ == number(i.bytes@), id(Some(i)) == Some(i@), id(None) is None,"
@@ -1791,11 +1796,15 @@
   ]
  },
  "port: the increment of a cluster time is kept in 16 bits": {
-  "errors": 1,
+  "errors": 2,
   "at": [
    [
     "ports/sdam/contracts.rs",
     "ensures r@ == (SpecClusterTime { time: time as nat, increment: increment as nat, signature: signature@ }),"
+   ],
+   [
+    "ports/sdam/published.rs",
+    "Is(time.time, n32).same(), Is(time.increment, n32).same(), Is(time.signature, signature).same(),"
    ]
   ]
  },
@@ -1855,20 +1864,28 @@
   ]
  },
  "port: the counter of a topologyVersion is kept in 32 bits": {
-  "errors": 1,
+  "errors": 2,
   "at": [
    [
     "ports/sdam/contracts.rs",
     "ensures topology_version(Some(r)) == Some(SpecTopologyVersion { process: process_id@, counter: counter as int }),"
+   ],
+   [
+    "ports/sdam/published.rs",
+    "Is(duration.nanos, n128).same(), Is(object_id.bytes, octets).same(), Is(version.process_id, object_id).same(), Is(version.counter, i).same(),"
    ]
   ]
  },
  "port: the session timeout of a reply is kept in 16 bits": {
-  "errors": 1,
+  "errors": 2,
   "at": [
    [
     "ports/sdam/contracts.rs",
     "r@ == (Hello {"
+   ],
+   [
+    "ports/sdam/published.rs",
+    "Is(c.secondary, yes).same(), Is(c.arbiter_only, yes).same(), Is(c.hidden, yes).same(), Is(c.is_replica_set, yes).same(), Is(c.logical_session_timeout_minutes, n).same(),"
    ]
   ]
  },
@@ -2060,11 +2077,19 @@
   ]
  },
  "port: srvMaxHosts is kept in 16 bits, which the port calls u32": {
-  "errors": 1,
+  "errors": 2,
   "at": [
    [
     "ports/sdam/contracts.rs",
     "r.local_threshold == local_threshold, r.heartbeat_freq == heartbeat_freq, r.srv_max_hosts is Some == srv_max_hosts is Some, srv_max_hosts is Some ==> r.srv_max_hosts->0 == srv_max_hosts->0,"
+   ],
+   [
+    "ports/sdam/published.rs",
+    "Is(o.heartbeat_freq, duration).same(), Is(o.srv_max_hosts, max).same(),"
+   ],
+   [
+    "ports/sdam/published.rs",
+    "Is(t.local_threshold, duration).same(), Is(t.heartbeat_freq, duration).same(), Is(t.servers, servers).same(), Is(t.srv_max_hosts, max).same(),"
    ]
   ]
  },
@@ -2116,7 +2141,7 @@
   "errors": 0,
   "at": [],
   "gate": [
-   "gate: published.rs: Verus did not see 27 of its functions, values_whole first"
+   "gate: published.rs: Verus did not see 38 of its functions, values_whole first"
   ]
  },
  "port: a new constant is not the port that a server listens on": {
@@ -2234,6 +2259,240 @@
    [
     "ports/sdam/topology.rs",
     "host.questions() <= old(host).questions() + 2 * old(self)@.servers.dom().len() + 2 * sp::names_with(server_description@),"
+   ]
+  ]
+ },
+ "port: a failed check loses its topologyVersion on the way to the worker": {
+  "errors": 1,
+  "at": [
+   [
+    "ports/sdam/published.rs",
+    "match m {"
+   ]
+  ]
+ },
+ "port: a reply loses its electionId on the way to the worker": {
+  "errors": 1,
+  "at": [
+   [
+    "ports/sdam/published.rs",
+    "match m {"
+   ]
+  ]
+ },
+ "port: of the messages that waited together only the last is handled": {
+  "errors": 1,
+  "at": [
+   [
+    "ports/sdam/published.rs",
+    "match i {"
+   ]
+  ]
+ },
+ "port: an electionId is kept in one word of the machine, and viewed as twelve octets": {
+  "errors": 1,
+  "at": [
+   [
+    "ports/sdam/published.rs",
+    "Is(duration.nanos, n128).same(), Is(object_id.bytes, octets).same(), Is(version.process_id, object_id).same(), Is(version.counter, i).same(),"
+   ]
+  ]
+ },
+ "port: the error of an incompatible topology comes with a server to use instead": {
+  "errors": 1,
+  "at": [
+   [
+    "ports/sdam/published.rs",
+    "match e { SelectionError::Incompatible(x) => Is(x, refusal).same(), SelectionError::MaxStalenessTooSmall => true },"
+   ]
+  ]
+ },
+ "port: the worker has the primary's address beside the description, and a new list of hosts does not renew it": {
+  "errors": 1,
+  "at": [
+   [
+    "ports/sdam/published.rs",
+    "Is(w.host, host).same(), Is(w.topology_description, t).same(), Is(w.journal, j).same(), Is(w.history, history).same(),"
+   ]
+  ]
+ },
+ "port: a server that is too new is reported as too old, and only the proof knows better": {
+  "errors": 1,
+  "at": [
+   [
+    "ports/sdam/published.rs",
+    "match e { SelectionError::Incompatible(x) => Is(x, refusal).same(), SelectionError::MaxStalenessTooSmall => true },"
+   ]
+  ]
+ },
+ "port: only the first tag set is tried, and the view has no other": {
+  "errors": 1,
+  "at": [
+   [
+    "ports/sdam/published.rs",
+    "match p {"
+   ]
+  ]
+ },
+ "port: the compatibility error shows a server without its port, and only the proof knows it": {
+  "errors": 1,
+  "at": [
+   [
+    "ports/sdam/published.rs",
+    "match e {"
+   ]
+  ]
+ },
+ "port: a selection waits for a lock that it holds itself": {
+  "errors": 0,
+  "at": [],
+  "gate": [
+   "gate: server_selection::attempt_to_select_server: it calls vstd::rwlock::_::acquire_read, which is not on the list of what the port may use",
+   "gate: server_selection::attempt_to_select_server: it calls vstd::rwlock::_::acquire_write, which is not on the list of what the port may use",
+   "gate: server_selection::attempt_to_select_server: it calls vstd::rwlock::_::borrow, which is not on the list of what the port may use",
+   "gate: server_selection::attempt_to_select_server: it calls vstd::rwlock::_::new, which is not on the list of what the port may use",
+   "gate: server_selection::attempt_to_select_server: it calls vstd::rwlock::_::release_read, which is not on the list of what the port may use",
+   "gate: server_selection::attempt_to_select_server: it calls vstd::rwlock::_::release_write, which is not on the list of what the port may use"
+  ]
+ },
+ "port: room for as many numbers as a reply says is asked for at once": {
+  "errors": 0,
+  "at": [],
+  "gate": [
+   "gate: server::impl&%3::compatibility_error_message: it calls alloc::vec::_::with_capacity, which is not on the list of what the port may use"
+  ]
+ },
+ "port: the claim about the client alone has a premise on the servers": {
+  "errors": 1,
+  "at": [
+   [
+    "ports/sdam/published.rs",
+    "theorem_client(g, st);"
+   ]
+  ]
+ },
+ "port: a maxStalenessSeconds is dropped, and the view of the criteria has none": {
+  "errors": 1,
+  "at": [
+   [
+    "ports/sdam/published.rs",
+    "match c { SelectionCriteria::ReadPreference(x) => Is(x, p).same(), SelectionCriteria::Predicate(f) => Is(f, test).same() },"
+   ]
+  ]
+ },
+ "port: the search in a list of servers calls itself for each of them": {
+  "errors": 0,
+  "at": [],
+  "gate": [
+   "gate: types::contains_from: it calls itself, so its stack grows with its input"
+  ]
+ },
+ "port: a new type of the port, and nothing says what its parts are": {
+  "errors": 0,
+  "at": [],
+  "gate": [
+   "gate: types::Deadline.at: published.rs does not say which type it has"
+  ]
+ },
+ "port: from 6.0 on only the electionId counts": {
+  "errors": 1,
+  "at": [
+   [
+    "ports/sdam/topology.rs",
+    "ensures r == Ok::<bool, Error>(stale(claim, self@.newest)),"
+   ]
+  ]
+ },
+ "port: a primary that reports no maxWireVersion counts as one from 6.0 on": {
+  "errors": 2,
+  "at": [
+   [
+    "ports/sdam/topology.rs",
+    "ensures r == Ok::<bool, Error>(stale(claim, self@.newest)),"
+   ],
+   [
+    "ports/sdam/topology.rs",
+    "r is Ok, self@ == (Topology { newest: newer(claim, old(self)@.newest), ..old(self)@ }), self.servers == old(self).servers, self.keeps(old(self)),"
+   ]
+  ]
+ },
+ "port: the primary before stays one if the new one runs on the same machine": {
+  "errors": 1,
+  "at": [
+   [
+    "ports/sdam/topology.rs",
+    "self.ok(host.names()), self@ == sp::invalidate_others(old(self)@, address@), self.keeps(old(self)), self.servers@.dom() == old(self).servers@.dom(),"
+   ]
+  ]
+ },
+ "port: a write that is tried again may go to a secondary": {
+  "errors": 1,
+  "at": [
+   [
+    "ports/sdam/server_selection.rs",
+    "ensures lists(r@, self.servers@, sp::suitable(self@, avoided(deprioritized), selection_criteria@, self.limits())), once(r@),"
+   ]
+  ]
+ },
+ "port: the last message stays in the queue": {
+  "errors": 1,
+  "at": [
+   [
+    "ports/sdam/worker.rs",
+    "forall|i: int| 0 <= i < messages@.len() ==> (#[trigger] messages@[i]).is(self.host.names(), self.history@@[old(self).history@@.len() + i].op),"
+   ],
+   [
+    "ports/sdam/worker.rs",
+    "self.history@@.len() == old(self).history@@.len() + messages@.len(),"
+   ]
+  ]
+ },
+ "port: a secondary's reply removes the servers that it does not list": {
+  "errors": 1,
+  "at": [
+   [
+    "ports/sdam/topology.rs",
+    "self@ == sp::update_rs_without_primary(host.names(), old(self)@, server_description.address@, hello_of(server_description@)->0).0,"
+   ]
+  ]
+ },
+ "port: a member without a configuration is removed": {
+  "errors": 1,
+  "at": [
+   [
+    "ports/sdam/topology.rs",
+    "self@ == sp::acted(host.names(), old(self)@, server_description.address@, server_description@).0,"
+   ]
+  ]
+ },
+ "port: the heartbeat interval counts in whole seconds": {
+  "errors": 1,
+  "at": [
+   [
+    "ports/sdam/server_selection.rs",
+    "ensures b == sp::at_most(sp::staleness_with(s@, primary@, sp::millis(limits.heartbeat)), max)"
+   ],
+   [
+    "ports/sdam/server_selection.rs",
+    "ensures b == sp::at_most(sp::staleness_without(s@, max_write_date as int, sp::millis(limits.heartbeat)), max)"
+   ]
+  ]
+ },
+ "port: if no secondary matches and there is no primary, any secondary will do": {
+  "errors": 1,
+  "at": [
+   [
+    "ports/sdam/server_selection.rs",
+    "ensures lists(r@, self.servers@, sp::members(self@, among, read_preference@, self.limits())), once(servers@) ==> once(r@),"
+   ]
+  ]
+ },
+ "port: the names before are parsed again for every name": {
+  "errors": 1,
+  "at": [
+   [
+    "ports/sdam/server.rs",
+    "ensures only_names(old(host), host, listed_names(hello_of(self@)->0).len()), match r {"
    ]
   ]
  }

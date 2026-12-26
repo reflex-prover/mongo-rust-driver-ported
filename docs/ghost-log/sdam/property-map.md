@@ -13,7 +13,8 @@ The clauses of the row's Property, one by one. "Tuple" is (electionId, setVersio
 | 3a | Writes are only selected onto the description's RSPrimary | Server Selection, "Write operations" | guard of `Write` | `did` of a `Select` that asks for the primary (`for_write`): the event is `Write`, and its guard holds; `chooses`: the server is one of `choices` | proved |
 | 3b | No oscillation to an older election's primary | SDAM, "Detecting a stale primary" | `no_older_write`, `writes_follow_elections` | `client_safe` at every call; `writes_follow_elections` in every world | proved; by elections for servers from 6.0 on |
 
-`theorem_client` in [exec_bridge.rs](../../../src/ports/sdam/exec_bridge.rs) has the first three and 3b by tuples, with no premise on the servers or the network.
+`theorem_client` in [exec_bridge.rs](../../../src/ports/sdam/exec_bridge.rs) has the first three and 3b by tuples, with no premise on the servers or the network (`client_stated` in
+[published.rs](../../../src/ports/sdam/published.rs) says it a second time, so a premise added there fails).
 `theorem_exec_sdam` adds the members and the network and has 3b by elections. Its premises are that the client's calls do not overlap, that what
 arrives was sent, that the members keep the model's contract, and that electionIds grow with the term. `run_client` shows by code that the calls of
 the worker are what the theorem takes them to be: it starts the worker and gives it any sequence of messages and selections.

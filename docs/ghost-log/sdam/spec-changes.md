@@ -93,3 +93,35 @@ Looking for more of these kinds, we found and closed what follows. Each has a co
 - **Statements left out.** The gate fails if Verus did not see each function of `contracts.rs` and `published.rs`.
 
 `worker_start` in `contracts.rs` hides definitions that it only passes on. Without that, the wrong port that drops failures ended in a resource limit and not in a verdict.
+
+## Review round 4
+
+A fourth reviewer wrote 20 wrong ports and two probes, and again ran Verus alone. Verus accepted ten, and both probes. All 22 are kept as controls in
+[wrong_ports.py](../../../scripts/sdam/wrong_ports.py). Verus now rejects 20 of them. Two it still accepts, the lock and the room for a list, and a gate stops them.
+
+Nine of the ten have one cause: a statement names a place in a value, and the compiler infers what is there. So a new type can stand in between, whose view says less than it holds, or something else.
+
+| Accepted | What a user would see | What closed it |
+|---|---|---|
+| A failed check loses its topologyVersion on the way to the worker | An older reply of the same server is taken, and a deposed primary is the primary again | "The parts of the values have these types" in [published.rs](../../../src/ports/sdam/published.rs): each part of each type is held against a value of the type that it must have. A part of another type is a proof that fails (`Is`). A gate reads in Verus's log that no part of any type of the port is missing there: 118 parts of 31 types |
+| A reply loses its electionId on the way to the worker | All elections look alike | The same |
+| Of the messages that waited together only the last is handled | The new primary's reply is dropped | The same |
+| An electionId is kept in eight octets, in a type that is viewed as twelve | The first eight octets of real electionIds are the same for all elections of a set | The same |
+| The error of an incompatible topology comes with a server to use instead | A write goes to a secondary, and the record says that no server was given | The same |
+| The worker has the primary's address beside the description, and a new list of hosts does not renew it | Writes go to a server that has left the SRV record | The same |
+| A server that is too new is reported as too old. The truth is in a part that only the proof sees | The operator upgrades the server and not the driver | The same |
+| Only the first tag set is tried | A read finds no server, though its second tag set has one | The same |
+| The compatibility error shows a server without its port. The port is in a part that only the proof sees | Of two members on one machine the operator upgrades the wrong one | The same |
+| A selection waits for a lock of vstd that it holds itself | The operation never gets its server | A gate: what the port may call of std and vstd is a list of 27 functions. None of them waits for anything. Verus shows that loops end, and says nothing of locks, so this is a check of the case and not a theorem |
+| Probe: the claim about the client alone has a premise on the servers | [property-map.md](property-map.md) says that it has none | `client_stated` in `published.rs` says that claim again, with its one premise |
+| Probe: room for as many numbers as a reply says is asked for at once | One small reply stops the worker, for want of memory | The list of what the port may call has nothing that takes memory for a number of elements. That a call may run out of memory stays an omission, and [spec.md](spec.md) now says what a reply can do to it |
+
+Ours, of the same kinds, each with a control:
+
+- **The payload of the criteria.** The reviewer named three places that no statement gave a type and that no wrong port used. For one of them we wrote one: `maxStalenessSeconds` is dropped, and
+  the view of the criteria has none. Verus rejects it.
+- **A function that calls itself.** Verus shows that it ends, and not that the stack is large enough. A search that calls itself for each server of a list fails on a long one. The gate now finds
+  every executable function of the port that calls itself; there is none.
+- **A type that nothing speaks of.** The gate fails on it.
+
+This was the last of the four rounds. What closed its gaps has not been reviewed by anyone else.

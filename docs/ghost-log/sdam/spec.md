@@ -81,8 +81,10 @@ goes first.
   user's own, goes by the read preference it is given, and is a `Read`; the standard's rules for `$out` and `$merge` are outside.
 - **`hedge`** is outside. So are the checks of options when a client is created, for
   example that mode `primary` has no tags.
-- **How long a call takes.** Every call ends, and how often it asks the host is bounded. Nothing is said of the rest of its work: a loop that asks the host nothing may
-  take any time. So nothing says how soon a reply is taken in.
+- **How long a call takes.** Every call ends, and how often it asks the host is bounded. Verus proves both of the port's own code, on the assumption that the functions it calls end. That
+  none of these waits for a lock or for another thread is a gate of `check.sh`, with a list of what the port may call, and not a proof. Nothing is said of the rest of its work: a loop that asks
+  the host nothing may take any time. So nothing says how soon a reply is taken in.
 - **How often a user's test of a server is run, and on which servers,** is not claimed, nor how often the operation counts are read. The test is taken to be a function.
-- **Memory:** a call that runs out of memory or of stack fails, and Verus does not see that.
+- **Memory:** a call that runs out of memory or of stack fails, and Verus does not see that. A server's reply has a part in it: the names that it lists are kept, so the memory grows with the
+  length of the reply. No number in a reply makes the port ask for memory, and no function calls itself. These two are gates of `check.sh` as well.
 - **The operation count** that a selection raises, and its fall when the server is dropped, are not claimed.

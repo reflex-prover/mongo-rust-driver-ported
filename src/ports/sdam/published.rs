@@ -3,7 +3,7 @@
 //! that tie the standard's table to the model.
 use vstd::prelude::*;
 // The port's names one by one, never `*`: a name that the port adds then cannot stand here for one of the language's or of std's.
-use super::exec_bridge::{asked, called, carries, client_ok, client_run, grew, is_world, members_ok, no_stale_server, shunned, stepped, theorem_exec_sdam, Input, Wire};
+use super::exec_bridge::{asked, called, carries, client_ok, client_run, grew, is_world, members_ok, no_stale_server, shunned, stepped, theorem_client, theorem_exec_sdam, Input, Wire};
 use super::hello::{list, pairs, texts, whole_number, HelloCommandResponse, HelloReply, ServerType};
 use super::journal::{gained, rx, tx, Journal, Log};
 use super::server::{blame, CompatibilityError, ServerDescription};
@@ -22,14 +22,16 @@ use crate::protocol::ghost_log_compose::{node_cert_from, ComposeProtocol};
 use crate::protocol::ghost_log_core::{log_grows, replay, Entry};
 use crate::protocol::ghost_log_exec as gx;
 use crate::protocol::ghost_log_exec::{ExecBridge, NodeRun};
+use crate::protocol::ghost_log_handle::{GHist, GLog};
+use crate::protocol::ghost_log_io::IoRec;
 use crate::protocol::Sdam::elections::*;
-use crate::protocol::Sdam::hello::{Addr, Hello, ServerType as Kind, TopologyVersion as Version};
+use crate::protocol::Sdam::hello::{Addr, ClusterTime as Timestamp, Hello, ServerType as Kind, TopologyVersion as Version};
 use crate::protocol::Sdam::link::*;
 use crate::protocol::Sdam::select as sel;
 use crate::protocol::Sdam::select::{Criteria, Limits, Mode};
 use crate::protocol::Sdam::system::*;
 use crate::protocol::Sdam::table as sp;
-use crate::protocol::Sdam::table::{Answer, Cause, Failure, Names, Server, Topology};
+use crate::protocol::Sdam::table::{Answer, Blame, Cause, Failure, Names, Server, Settings, Told, Topology};
 
 verus! {
 
@@ -84,6 +86,124 @@ pub proof fn worker_whole<'a, H: Host, T: ServerHandle>(a: SelectedServer<'a, T>
         a.server == b.server && a.address == b.address ==> a == b,
         c.log == d.log && c.received == d.received && c.sent == d.sent && c.input == d.input && c.output == d.output ==> c == d,
         e.host == f.host && e.topology_description == f.topology_description && e.journal == f.journal && e.history == f.history ==> e == f,
+{
+}
+
+// ---- the parts of the values have these types ----
+//
+// The other statements say what a part means, and leave it to the compiler to find out what is there. So a type of the port's own could stand
+// between a value and its part, with a view that says less than it holds, or something else. Here each part of each type is held against a
+// value of the type that it must have. A gate of check.sh fails if one is missing (`*_typed`, scripts/sdam/gates.py).
+
+/// Two values, to ask whether they are of one type. For `Is<T, T>` Rust takes the method that is written for it, and for every other pair the
+/// one of the trait. So a part of another type is a proof that fails, and not only an error of the compiler. No other file can name `Is`.
+struct Is<A, B>(A, B);
+impl<T> Is<T, T> { spec fn same(self) -> bool { true } }
+trait Differ: Sized { spec fn same(self) -> bool; }
+impl<A, B> Differ for Is<A, B> { spec fn same(self) -> bool { false } }
+
+/// That it tells the two cases apart.
+proof fn is_works(a: ObjectId, b: ObjectId, c: Error, v: Vec<ObjectId>, w: Vec<Error>)
+    ensures Is(a, b).same(), !Is(a, c).same(), Is(v, v).same(), !Is(v, w).same(),
+{
+}
+
+proof fn values_typed<V>(
+    duration: Duration, object_id: ObjectId, version: super::types::TopologyVersion, time: ClusterTime, address: ServerAddress, kind: ErrorKind, error: Error, map: AddressMap<V>,
+    n32: u32, n64: u64, n128: u128, i: i64, octets: [u8; 12], signature: Vec<u8>, string: String, port: Option<u16>, maybe_version: Option<super::types::TopologyVersion>, entries: Vec<(ServerAddress, V)>,
+)
+    ensures
+        Is(duration.nanos, n128).same(), Is(object_id.bytes, octets).same(), Is(version.process_id, object_id).same(), Is(version.counter, i).same(),
+        Is(time.time, n32).same(), Is(time.increment, n32).same(), Is(time.signature, signature).same(),
+        match address { ServerAddress::Tcp { host, port: p } => Is(host, string).same() && Is(p, port).same(), ServerAddress::Unix { path } => Is(path, string).same() },
+        kind matches ErrorKind::Reported(n) ==> Is(n, n64).same(), Is(error.kind, kind).same(), Is(error.topology_version, maybe_version).same(),
+        Is(map.entries, entries).same(),
+{
+}
+
+proof fn replies_typed(
+    c: HelloCommandResponse, r: HelloReply, yes: Option<bool>, string: Option<String>, strings: Option<Vec<String>>, i: Option<i32>, long: Option<i64>, n: Option<u64>, object_id: Option<ObjectId>,
+    tags: Option<Vec<(String, String)>>, version: Option<super::types::TopologyVersion>, time: Option<ClusterTime>,
+)
+    ensures
+        Is(c.is_writable_primary, yes).same(), Is(c.is_master, yes).same(), Is(c.hosts, strings).same(), Is(c.passives, strings).same(), Is(c.arbiters, strings).same(),
+        Is(c.msg, string).same(), Is(c.me, string).same(), Is(c.set_name, string).same(), Is(c.set_version, i).same(), Is(c.election_id, object_id).same(),
+        Is(c.secondary, yes).same(), Is(c.arbiter_only, yes).same(), Is(c.hidden, yes).same(), Is(c.is_replica_set, yes).same(), Is(c.logical_session_timeout_minutes, n).same(),
+        Is(c.last_write, long).same(), Is(c.min_wire_version, i).same(), Is(c.max_wire_version, i).same(), Is(c.tags, tags).same(), Is(c.topology_version, version).same(),
+        Is(r.command_response, c).same(), Is(r.cluster_time, time).same(),
+{
+}
+
+proof fn descriptions_typed(
+    s: ServerDescription, t: TopologyDescription, o: ClientOptions, e: CompatibilityError, address: ServerAddress, server_type: ServerType, date: Option<i64>, duration: Option<Duration>,
+    reply: Result<Option<HelloReply>, Error>, yes: bool, topology_type: TopologyType, transactions: TransactionSupportStatus, string: Option<String>, i: Option<i32>, object_id: Option<ObjectId>,
+    refusal: Option<CompatibilityError>, time: Option<ClusterTime>, servers: AddressMap<ServerDescription>, max: Option<u32>, hosts: Vec<ServerAddress>, maybe: Option<bool>, wire: i32,
+)
+    ensures
+        Is(s.address, address).same(), Is(s.server_type, server_type).same(), Is(s.last_update_time, date).same(), Is(s.average_round_trip_time, duration).same(), Is(s.reply, reply).same(),
+        Is(t.single_seed, yes).same(), Is(t.topology_type, topology_type).same(), Is(t.set_name, string).same(), Is(t.max_set_version, i).same(), Is(t.max_election_id, object_id).same(),
+        Is(t.compatibility_error, refusal).same(), Is(t.logical_session_timeout, duration).same(), Is(t.transaction_support_status, transactions).same(), Is(t.cluster_time, time).same(),
+        Is(t.local_threshold, duration).same(), Is(t.heartbeat_freq, duration).same(), Is(t.servers, servers).same(), Is(t.srv_max_hosts, max).same(),
+        Is(o.hosts, hosts).same(), Is(o.direct_connection, maybe).same(), Is(o.load_balanced, maybe).same(), Is(o.repl_set_name, string).same(), Is(o.local_threshold, duration).same(),
+        Is(o.heartbeat_freq, duration).same(), Is(o.srv_max_hosts, max).same(),
+        match e {
+            CompatibilityError::ServerTooNew { address: a, min_wire_version } => Is(a, address).same() && Is(min_wire_version, wire).same(),
+            CompatibilityError::ServerTooOld { address: a, max_wire_version } => Is(a, address).same() && Is(max_wire_version, wire).same(),
+        },
+{
+}
+
+proof fn selections_typed<'a, T: ServerHandle, P: Predicate>(
+    p: ReadPreference, o: ReadPreferenceOptions, c: SelectionCriteria<P>, s: SelectedServer<'a, T>, e: SelectionError, options: Option<ReadPreferenceOptions>,
+    tag_sets: Option<Vec<Vec<(String, String)>>>, duration: Option<Duration>, test: P, server: &'a T, address: Ghost<Addr>, refusal: CompatibilityError,
+)
+    ensures
+        match p {
+            ReadPreference::Primary => true, ReadPreference::Secondary { options: x } => Is(x, options).same(), ReadPreference::PrimaryPreferred { options: x } => Is(x, options).same(),
+            ReadPreference::SecondaryPreferred { options: x } => Is(x, options).same(), ReadPreference::Nearest { options: x } => Is(x, options).same(),
+        },
+        Is(o.tag_sets, tag_sets).same(), Is(o.max_staleness, duration).same(),
+        match c { SelectionCriteria::ReadPreference(x) => Is(x, p).same(), SelectionCriteria::Predicate(f) => Is(f, test).same() },
+        Is(s.server, server).same(), Is(s.address, address).same(),
+        match e { SelectionError::Incompatible(x) => Is(x, refusal).same(), SelectionError::MaxStalenessTooSmall => true },
+{
+}
+
+proof fn worker_typed<H: Host, T: ServerHandle, P: Predicate>(
+    w: Worker<H>, m: UpdateMessage, i: Input<T, P>, j: Journal, host: H, t: TopologyDescription, history: Tracked<GHist<Done>>, time: ClusterTime, address: ServerAddress, reply: HelloReply,
+    duration: Duration, hosts: Vec<ServerAddress>, error: Error, criteria: Option<SelectionCriteria<P>>, servers: AddressMap<T>, avoid: Option<Vec<ServerAddress>>, log: Tracked<GLog<S>>,
+    crossed: Tracked<GHist<Msg>>, record: Tracked<IoRec<Msg>>,
+)
+    ensures
+        Is(w.host, host).same(), Is(w.topology_description, t).same(), Is(w.journal, j).same(), Is(w.history, history).same(),
+        match m {
+            UpdateMessage::AdvanceClusterTime(x) => Is(x, time).same(),
+            UpdateMessage::ServerUpdate { address: a, reply: r, average_rtt } => Is(a, address).same() && Is(r, reply).same() && Is(average_rtt, duration).same(),
+            UpdateMessage::SyncHosts(x) => Is(x, hosts).same(),
+            UpdateMessage::ServerError { address: a, error: e } => Is(a, address).same() && Is(e, error).same(),
+        },
+        match i {
+            Input::Message(x) => Is(x, m).same(),
+            Input::Select { criteria: c, servers: s, deprioritized } => Is(c, criteria).same() && Is(s, servers).same() && Is(deprioritized, avoid).same(),
+        },
+        Is(j.log, log).same(), Is(j.received, crossed).same(), Is(j.sent, crossed).same(), Is(j.input, record).same(), Is(j.output, record).same(),
+{
+}
+
+/// The history's.
+proof fn records_typed(
+    d: Done, f: Fixed, c: Choice, op: Op, said: Seq<Told>, t: Topology, names: Names, limits: Limits, n: nat, a: Addr, b: Blame, settings: Settings, h: Hello, i: int, x: Failure, s: Set<Addr>, time: Timestamp,
+    criteria: Criteria,
+)
+    ensures
+        Is(d.op, op).same(), Is(d.said, said).same(), Is(d.left, t).same(), Is(f.names, names).same(), Is(f.limits, limits).same(), Is(f.max_hosts, n).same(),
+        match c { Choice::Server(y) => Is(y, a).same(), Choice::Incompatible(y) => Is(y, b).same(), Choice::NoServer | Choice::MaxStalenessTooSmall => true },
+        match op {
+            Op::Start { settings: y } => Is(y, settings).same(), Op::Balancer { at } => Is(at, a).same(),
+            Op::Hello { at, hello, rtt, updated } => Is(at, a).same() && Is(hello, h).same() && Is(rtt, n).same() && Is(updated, i).same(),
+            Op::Failed { at, failure } => Is(at, a).same() && Is(failure, x).same(), Op::Hosts { hosts } => Is(hosts, s).same(), Op::ClusterTime { time: y } => Is(y, time).same(),
+            Op::Select { criteria: y, avoid, servers, choice } => Is(y, criteria).same() && Is(avoid, s).same() && Is(servers, s).same() && Is(choice, c).same(),
+        },
 {
 }
 
@@ -489,6 +609,21 @@ pub proof fn theorem_stated<H: Host>(g: Replicas, st: Seq<Worker<H>>, runs: Seq<
     assert(is_world(g, worlds, st.last().journal.state()));
     assert(client_safe(st[c].journal.state()));
     worlds
+}
+
+/// The client alone: what holds whatever the servers and the network do. The one premise is that the worker started and that each call did one
+/// operation, which `run_client` shows.
+#[verifier::spinoff_prover]
+pub proof fn client_stated<H: Host>(g: Replicas, st: Seq<Worker<H>>, c: int, a: Addr)
+    requires client_ok(g, st), 0 <= c < st.len(),
+    ensures
+        all_done(st[0].fixed(), st.last().history@@), st.last().history@@.len() == st[0].history@@.len() + st.len() - 1,
+        c < st.len() - 1 ==> newest_grows(st[c].journal.state(), st[c + 1].journal.state()),
+        client_safe(st[c].journal.state()), shows(st[c].topology_description@, st[c].journal.state()), no_stale_server(st[c], a),
+{
+    hide(Worker::inv); hide(client_ok); hide(client_safe); hide(shows); hide(no_stale_server); hide(all_done); hide(newest_grows); hide(grew);
+    theorem_client(g, st);
+    if c < st.len() - 1 { assert(grew(st, c)); reveal(grew); }
 }
 
 /// What it says of the operations: all of them were done, in order, and nothing else. (Apart, to keep the proof small.)

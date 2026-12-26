@@ -17,6 +17,9 @@ Run from a reflex checkout with this repository mounted at `cases/mongo-rust-dri
 - The attributes, the macros and the traits that the port implements are those of three short lists. What is not on a list is stopped, harmless or not.
 - Nothing is taken on faith, in the port or in the specification: Verus's log of the case (VIR) has no assumption, no function without a body, and none that Verus was told to check less of
   (`external_body`, a loop that need not end, a raised limit). Every function of `contracts.rs` and `published.rs` is in the log.
+- Every part of every type of the port is held against its type in [published.rs](../../../src/ports/sdam/published.rs) (`*_typed`). A type that is new, or that has a part more, is stopped.
+- What the port's programs call outside the port, of std, vstd or the framework, is on a list of 27 functions. None waits for anything, and none takes memory for a number of elements that it is told. No
+  executable function calls itself. Verus proves neither, since it does not know of waiting, memory or the stack.
 - Every executable function of the port that others can call has its contract in [contracts.rs](../../../src/ports/sdam/contracts.rs), and every constant its value. This too is read off the log. The port
   asks nothing of its surroundings that is not declared there. The one trait that it implements with code of its own is `PartialEq` for addresses, which has its contract there.
 
