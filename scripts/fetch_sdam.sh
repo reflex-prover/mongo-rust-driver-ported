@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Unmodified checkouts at the pinned commits: the MongoDB Rust driver and the driver specifications.
+# Unmodified checkouts at the pinned commits: the MongoDB Rust driver, its head when the findings were last tried, and the driver
+# specifications.
 set -euo pipefail
 cd "$(dirname "$0")/../third_party"
 fetch() {
@@ -18,4 +19,5 @@ fetch() {
     echo "$dir @ $commit"
 }
 fetch mongo mongo.lock
+fetch mongo-head mongo-head.lock
 fetch specifications specifications.lock

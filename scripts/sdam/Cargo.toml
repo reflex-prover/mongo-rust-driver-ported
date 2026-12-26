@@ -1,0 +1,22 @@
+[package]
+name = "sdam-reflex-diff"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[[bin]]
+name = "diff"
+path = "diff.rs"
+
+[[bin]]
+name = "recovery"
+path = "recovery.rs"
+
+[dependencies]
+mongodb = { path = "../../third_party/mongo-access/driver" }
+serde_json = "1"
+
+[profile.dev]
+debug = 0
+
+[workspace]
