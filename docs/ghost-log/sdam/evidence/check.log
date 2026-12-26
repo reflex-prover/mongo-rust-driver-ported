@@ -1,30 +1,32 @@
-tree 75ecb367092b52e564b18195b17448d9064361dc
+tree 6848dfc6f7b48d24796b8e1a09f377d712d4a2d4
 Verus
   Version: 0.2026.12.20.7c69201
   Profile: release
   Platform: linux_x86_64
   Toolchain: 1.100.1-x86_64-unknown-linux-gnu (overridden by environment variable RUSTUP_TOOLCHAIN)
 
-reflex 7997fb834278582b3ebd014cbfd74c0e21556580
-case 75ecb367092b52e564b18195b17448d9064361dc
-verification results:: 571 verified, 0 errors
-1679 functions
+reflex 3a52d238870292f06d2187a23c3ec6a529aac82b
+case 6848dfc6f7b48d24796b8e1a09f377d712d4a2d4
+verification results:: 587 verified, 0 errors
+verification results:: 587 verified, 0 errors
+1707 functions
+62 public functions of the port, each with its contract in contracts.rs
 ## sdam: 7 steps (vocabulary: inv `::worker::impl&%\d+::inv$`, growth ['log_grows'], send ['sent_gains', 'sent_same'], recv ['recvd_gains', 'recvd_same'])
 
 | step | inv | growth | send | recv | where |
 |---|---|---|---|---|---|
-| `advance_cluster_time` | `inv` | `log_grows` | `sent_gains` | `recvd_gains` | `src/ports/sdam/worker.rs:343` |
-| `handle` | `inv` | `log_grows` | `sent_gains`, `sent_same` | `recvd_gains` | `src/ports/sdam/worker.rs:358` |
-| `mark_server_as_unknown` | `inv` | `log_grows` | `sent_gains` | `recvd_gains` | `src/ports/sdam/worker.rs:310` |
-| `select_server` | `inv` | `log_grows` | `sent_gains` | `recvd_gains` | `src/ports/sdam/worker.rs:454` |
-| `start` | `inv` | `log_grows` | `sent_same` | `recvd_gains` | `src/ports/sdam/worker.rs:393` |
-| `sync_hosts` | `inv` | `log_grows` | `sent_gains` | `recvd_gains` | `src/ports/sdam/worker.rs:327` |
-| `update_server` | `inv` | `log_grows` | `sent_gains` | `recvd_gains` | `src/ports/sdam/worker.rs:285` |
+| `advance_cluster_time` | `inv` | `log_grows` | `sent_gains` | `recvd_gains` | `src/ports/sdam/worker.rs:369` |
+| `handle` | `inv` | `log_grows` | `sent_gains`, `sent_same` | `recvd_gains` | `src/ports/sdam/worker.rs:384` |
+| `mark_server_as_unknown` | `inv` | `log_grows` | `sent_gains` | `recvd_gains` | `src/ports/sdam/worker.rs:336` |
+| `select_server` | `inv` | `log_grows` | `sent_gains` | `recvd_gains` | `src/ports/sdam/worker.rs:482` |
+| `start` | `inv` | `log_grows` | `sent_same` | `recvd_gains` | `src/ports/sdam/worker.rs:419` |
+| `sync_hosts` | `inv` | `log_grows` | `sent_gains` | `recvd_gains` | `src/ports/sdam/worker.rs:353` |
+| `update_server` | `inv` | `log_grows` | `sent_gains` | `recvd_gains` | `src/ports/sdam/worker.rs:310` |
 
 I/O-like definitions the postconditions reach: arrow_Send_0, client_max_wire_version, client_min_wire_version, client_sends, io_ok, io_same, recvd_gains, sends_between, sent_gains, sent_same, told, wire
 
 step contracts: no new gap (0 listed)
-audit surface matches the index (326 items, 27 roots, 21 entry points, 10 host-trait methods)
+audit surface matches the index (335 items, 27 roots, 21 entry points, 11 host-trait methods)
 sdam: StateMatch format ok (5 fields: 3 code, 2 replay, 0 mixed)
 | `Client` field | Source | View reads | Tie | Clauses, when, relation |
 |---|---|---|---|---|
@@ -35,6 +37,6 @@ sdam: StateMatch format ok (5 fields: 3 code, 2 replay, 0 mixed)
 | `writes` | replay | `self.journal.state().writes` | `state_match` | `writes`: every operation that asked for the primary and got a server. when: always. relation: each got one that was in `primaries` then. |
 trusted manifest ok: 0 trusted items in 0 lines, all listed with a reason
 trusted manifest ok: 0 trusted items in 0 lines, all listed with a reason
-ghost fields: 8 in 1 cases, every one with a kind
+ghost fields: 9 in 1 cases, every one with a kind
 io boundary: 2 record fields, 2 extensions, 2 fresh records, 5 calls of listed crossings, 0 raw hand-overs, 0 row-tagged readings over 1 case(s) (sdam); not yet on IoRec: none; no violation
-exit=0 wall=56s
+exit=0 wall=141s
