@@ -129,6 +129,12 @@ pub open spec fn normalized(n: Names, h: Hello) -> Hello {
     }
 }
 
+/// They are as many as before.
+pub proof fn as_many_names(n: Names, h: Hello)
+    ensures names_in(normalized(n, h)) == names_in(h),
+{
+}
+
 /// The description of a server that replied.
 pub open spec fn replied(n: Names, h: Hello, rtt: nat, updated: int) -> Server {
     Server { server_type: type_of(h), answer: Answer::Hello(normalized(n, h)), rtt: Some(rtt), updated: Some(updated) }
@@ -163,6 +169,10 @@ pub open spec fn listed(ts: Option<Seq<Text>>) -> Seq<Text> { match ts { Some(v)
 
 /// "hosts", "passives", and "arbiters".
 pub open spec fn listed_names(h: Hello) -> Seq<Text> { listed(h.hosts) + listed(h.passives) + listed(h.arbiters) }
+
+/// How many host names a reply has.
+pub open spec fn names_in(h: Hello) -> nat { listed_names(h).len() + if h.me is Some { 1nat } else { 0 } }
+pub open spec fn names_with(s: Server) -> nat { match hello_of(s) { Some(h) => names_in(h), None => 0 } }
 
 /// Every one of them names a server.
 pub open spec fn names_parse(n: Names, h: Hello) -> bool {
@@ -409,6 +419,11 @@ pub open spec fn updates(n: Names, t: Topology, a: Addr, new: Server, u: Topolog
     &&& u == (Topology { incompatible: u.incompatible, ..r.0 })
     &&& if t.servers.contains_key(a) && !outdated(t.servers[a], new) && !(t.topology_type is LoadBalanced) && r.1 is None { checked(u) } else { u.incompatible == t.incompatible }
 }
+
+/// How often the driver may ask its surroundings for anything (the time, a random choice, or what a name is) during one operation, given
+/// the number of host names that come with it: a few times for each name and for each server that it knows, and a few times more
+/// (`source: code`; the standard does not speak of the work that an update takes).
+pub open spec fn most_questions(t: Topology, names: nat) -> nat { 6 + 2 * t.servers.dom().len() + 3 * names }
 
 // ---- how a topology starts, and how the seed list changes ----
 

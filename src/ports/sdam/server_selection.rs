@@ -642,7 +642,7 @@ pub fn attempt_to_select_server<'a, H: Host, S: ServerHandle, P: Predicate>(
     host: &mut H, criteria: &SelectionCriteria<P>, topology_description: &TopologyDescription, servers: &'a AddressMap<S>, deprioritized: Option<&Vec<ServerAddress>>,
 ) -> (r: Result<Option<SelectedServer<'a, S>>, SelectionError>)
     requires topology_description.filed(), sound(topology_description@), servers.inv(),
-    ensures asked_more(old(host), host), ({
+    ensures asked_more(old(host), host), host.questions() <= old(host).questions() + 1, ({
         let t = topology_description@;
         let limits = topology_description.limits();
         let choices = sp::choices(t, avoided(deprioritized), criteria@, limits);

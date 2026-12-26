@@ -117,6 +117,23 @@ pub open spec fn all_said(h: Seq<Done>) -> Seq<Told>
     if h.len() == 0 { seq![] } else { all_said(h.drop_last()) + h.last().said }
 }
 
+/// How many host names come with an operation.
+pub open spec fn names_given(op: Op) -> nat {
+    match op {
+        Op::Start { settings } => settings.hosts.len(),
+        Op::Hello { hello, .. } => sp::names_in(hello),
+        Op::Hosts { hosts } => hosts.len(),
+        Op::Balancer { .. } | Op::Failed { .. } | Op::ClusterTime { .. } | Op::Select { .. } => 0,
+    }
+}
+
+/// How often the host may have been asked for anything during all of them.
+pub open spec fn all_questions(h: Seq<Done>) -> nat
+    decreases h.len(),
+{
+    if h.len() == 0 { 0 } else { all_questions(h.drop_last()) + sp::most_questions(before(h, h.len() - 1), names_given(h.last().op)) }
+}
+
 pub open spec fn nowhere() -> Topology {
     Topology {
         topology_type: sp::TopologyType::Unknown, single_seed: false, set_name: None, newest: crate::protocol::Sdam::elections::nothing(), servers: Map::empty(),
@@ -211,6 +228,7 @@ impl<H: Host> Worker<H> {
         &&& self.inv() && asked_more(&old.host, &self.host) && self.fixed() == old.fixed() && self.journal.consts() == old.journal.consts()
         &&& self.history@@ == old.history@@.push(Done { op, said: said(&old.host, &self.host), left: self.topology_description@ })
         &&& does(old.fixed(), old.topology_description@, op, said(&old.host, &self.host), self.topology_description@)
+        &&& self.host.questions() <= old.host.questions() + sp::most_questions(old.topology_description@, names_given(op))
         &&& match event(old.fixed(), old.topology_description@, op, self.topology_description@) {
             Some(e) => self.journal.did(old.journal, e),
             None => self.journal == old.journal,
@@ -225,6 +243,7 @@ impl<H: Host> Worker<H> {
             old(self).topology_description.ok(was.host.names()), sound(old(self).topology_description@), old(self).journal.inv(), old(self).state_match(),
             old(self).journal.consts() == was.journal.consts(),
             does(was.fixed(), was.topology_description@, op, said(&was.host, &old(self).host), old(self).topology_description@),
+            old(self).host.questions() <= was.host.questions() + sp::most_questions(was.topology_description@, names_given(op)),
             !(op is Start),
             match event(was.fixed(), was.topology_description@, op, old(self).topology_description@) {
                 Some(e) => old(self).journal.did(was.journal, e),
@@ -244,10 +263,13 @@ impl<H: Host> Worker<H> {
     pub fn initialize(host: H, options: &ClientOptions, Ghost(c): Ghost<Consts>) -> (r: Self)
         ensures
             r.inv(), r.host.names() == host.names(), r.host.told() == host.told() + all_said(r.history@@), r.journal.consts() == c,
+            r.host.questions() <= host.questions() + all_questions(r.history@@),
             opened(host.names(), options, r.history@@), r.fixed() == fixed_of(&host, options),
             r.journal.received@@ == Seq::<Msg>::empty(), r.journal.sent@@ == Seq::<Msg>::empty(),
     {
-        let topology_description = TopologyDescription::initialize(&host, options);
+        let ghost given = host;
+        let mut host = host;
+        let topology_description = TopologyDescription::initialize(&mut host, options);
         let mut journal = Journal::new(Ghost(c));
         let ghost u = topology_description@;
         proof { starts(host.names(), options@); }
@@ -259,12 +281,14 @@ impl<H: Host> Worker<H> {
             assert(r.journal.received@@ =~= Seq::<Msg>::empty() && r.journal.sent@@ =~= Seq::<Msg>::empty());
             assert(before(r.history@@, 0) == nowhere());
             one_said(first);
-            assert(r.host.told() =~= host.told() + all_said(r.history@@));
+            assert(r.host.told() =~= given.told() + all_said(r.history@@));
+            assert(seq![first].drop_last() =~= seq![]);
+            assert(all_questions(seq![]) == 0);
         }
 
         if matches!(options.load_balanced, Some(true)) && options.hosts.len() > 0 {
             let ghost was = r;
-            let mut base = ServerDescription::new(&r.host, &options.hosts[0]);
+            let mut base = ServerDescription::new(&mut r.host, &options.hosts[0]);
             base.server_type = ServerType::LoadBalancer;
             let ghost at = base.address@;
             let _ = r.topology_description.update(&mut r.host, base);
@@ -274,7 +298,8 @@ impl<H: Host> Worker<H> {
             proof {
                 assert(r.journal.received@@ =~= Seq::<Msg>::empty() && r.journal.sent@@ =~= Seq::<Msg>::empty());
                 assert(r.history@@.drop_last() =~= was.history@@);
-                one_more_said(host.told(), was, r);
+                one_more_said(given.told(), was, r);
+                one_more_asked(was, r, Op::Balancer { at });
             }
         }
         r
@@ -296,6 +321,7 @@ impl<H: Host> Worker<H> {
         let ghost first = self.host.told();
         let _ = self.topology_description.update(&mut self.host, sd);
         proof {
+            sp::as_many_names(self.host.names(), hello);
             let n = was.host.told().len() as int;
             assert(first[n] == Told::Time(updated) && self.host.told()[n] == first[n]);
             assert(said(&was.host, &self.host)[0] == Told::Time(updated));
@@ -396,6 +422,7 @@ impl<H: Host> Worker<H> {
             self.inv(), asked_more(&old(self).host, &self.host), self.fixed() == old(self).fixed(),
             self.history@@.len() == old(self).history@@.len() + messages@.len(),
             self.host.told() == old(self).host.told() + all_said(self.history@@.skip(old(self).history@@.len() as int)),
+            self.host.questions() + all_questions(old(self).history@@) <= old(self).host.questions() + all_questions(self.history@@),
             old(self).history@@.is_prefix_of(self.history@@),
             forall|i: int| 0 <= i < messages@.len() ==> (#[trigger] messages@[i]).is(self.host.names(), self.history@@[old(self).history@@.len() + i].op),
             log_grows(old(self).journal.log@@, self.journal.log@@), sent_same(old(self).journal.sent@@, self.journal.sent@@),
@@ -421,6 +448,7 @@ impl<H: Host> Worker<H> {
                 forall|i: int| 0 <= i < left ==> #[trigger] messages@[i] == all[all.len() - 1 - i],
                 self.history@@.len() == h0.len() + (all.len() - left), h0.is_prefix_of(self.history@@), h0 == old(self).history@@,
                 self.host.told() == old(self).host.told() + all_said(self.history@@.skip(h0.len() as int)),
+                self.host.questions() + all_questions(h0) <= old(self).host.questions() + all_questions(self.history@@),
                 forall|i: int| 0 <= i < all.len() - left ==> (#[trigger] all[i]).is(n, self.history@@[h0.len() + i].op),
                 log_grows(old(self).journal.log@@, self.journal.log@@), sent_same(old(self).journal.sent@@, self.journal.sent@@),
                 self.journal.received@@ == old(self).journal.received@@ + replies(n, all.take(all.len() - left)),
@@ -536,6 +564,23 @@ proof fn one_more_said<H: Host>(t0: Seq<Told>, a: Worker<H>, b: Worker<H>)
 {
     assert(a.history@@.skip(0) =~= a.history@@ && b.history@@.skip(0) =~= b.history@@);
     more_said(t0, 0, a, b);
+}
+
+/// The history ends with the description that there is.
+pub proof fn history_ends_here<H: Host>(w: Worker<H>)
+    requires w.inv(),
+    ensures w.history@@.len() > 0, w.history@@.last().left == w.topology_description@,
+{
+}
+
+/// One operation more may have asked as often as it is allowed to.
+pub proof fn one_more_asked<H: Host>(a: Worker<H>, b: Worker<H>, op: Op)
+    requires b.did(&a, op), a.history@@.len() > 0, a.history@@.last().left == a.topology_description@,
+    ensures b.host.questions() + all_questions(a.history@@) <= a.host.questions() + all_questions(b.history@@),
+{
+    let h = b.history@@;
+    assert(h.drop_last() =~= a.history@@);
+    assert(before(h, h.len() - 1) == a.topology_description@);
 }
 
 proof fn lemma_longer(f: Fixed, h: Seq<Done>, d: Done)

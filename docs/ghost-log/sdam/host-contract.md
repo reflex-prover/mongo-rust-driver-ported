@@ -11,7 +11,8 @@ a row says otherwise.
 | `ServerAddress::parse` (`Host::parse`) | A function of the text; the host name in the result is in lower case | `diff.sh`, on 144,317 addresses |
 | `DateTime::now` (`Host::now`) | Any number of milliseconds in 64 bits, and the host's record (`told`) grows by this reading. The clock may go back | |
 | `choose_n` (`Host::choose_n`) | The number asked for, or all if there are fewer, of different positions in the list, and the record grows by the list and these positions. That they are random is the host's word | `diff.sh`, on lists of up to 11 |
-| The record `told` | Only `now` and `choose_n` make it longer. It is ghost: the program does not keep it | the type: only these two functions take `&mut self` |
+| The record `told` | Only `now` and `choose_n` make it longer. It is ghost: the program does not keep it | the contracts of the four functions |
+| The count `questions` | Each call of one of the four functions counts once. It is ghost too | the same |
 | A reported error | A number stands for it: a different error has a different number, as far as anyone wants to tell them apart | |
 | The user's test of a server (`Predicate`) | A function of the address and the description | the caller's |
 | The operation count (`ServerHandle`) | Nothing: any number | |

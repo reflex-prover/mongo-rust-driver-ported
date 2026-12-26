@@ -1,8 +1,8 @@
 """Whole wrong ports, from the reviews: a program that does something else, with its proofs and the port's own definitions changed to fit.
-`src/ports/sdam/published.rs`, `contracts.rs` and the specification stay as they are; they must reject it. Each is verified with the whole
-case. The format is that of controls.py; docs/ghost-log/sdam/spec-changes.md says which of them were accepted at first, and what closed the gap."""
+`src/ports/sdam/published.rs`, `contracts.rs` and the specification stay as they are; they must reject it, or a gate of check.sh must. Each is
+verified with the whole case. The format is that of controls.py; docs/ghost-log/sdam/spec-changes.md says which of them were accepted at first, and what closed the gap."""
 P = "ports/sdam/"
-W, T, V, X, D, Y = P + "worker.rs", P + "topology.rs", P + "server_selection.rs", P + "exec_bridge.rs", P + "server.rs", P + "types.rs"
+W, T, V, X, D, Y, H = P + "worker.rs", P + "topology.rs", P + "server_selection.rs", P + "exec_bridge.rs", P + "server.rs", P + "types.rs", P + "hello.rs"
 
 ROUND_1 = [
     # ---- accepted before spec-changes.md closed the gap ----
@@ -82,10 +82,9 @@ ROUND_1 = [
 """),
         (W, "            was.inv(), asked_more(&was.host, &old(self).host), old(self).fixed()",
          "            was.inv(), old(self).started == was.started, asked_more(&was.host, &old(self).host), old(self).fixed()"),
-        (W, "        let topology_description = TopologyDescription::initialize(&host, options);\n",
-         """        let mut host = host;
-        let started = host.now();
-        let topology_description = TopologyDescription::initialize(&host, options);
+        (W, "        let topology_description = TopologyDescription::initialize(&mut host, options);\n",
+         """        let started = host.now();
+        let topology_description = TopologyDescription::initialize(&mut host, options);
 """),
         (W, "Worker { host, topology_description, journal, history: Tracked(history) }",
          "Worker { host, topology_description, started, journal, history: Tracked(history) }"),
@@ -371,5 +370,315 @@ pub open spec fn choice_of<'a, S: ServerHandle>("""),
             if in_window_servers[y].0.operation_count() < in_window_servers[x].0.operation_count() { y } else { x }
         }
 """),
+    ], "whole"),
+]
+
+ROUND_2 = [
+    # ---- accepted before spec-changes.md closed the gap ----
+    ("port: an electionId is kept in eight octets", [
+        (Y, """/// `bson::oid::ObjectId`.
+#[derive(Clone, Copy)]
+pub struct ObjectId { pub bytes: [u8; 12] }
+""",
+         """/// `bson::oid::ObjectId`, packed into one machine word: its first eight octets.
+#[derive(Clone, Copy)]
+pub struct ObjectId { pub bytes: [u8; 8] }
+"""),
+        (Y, "    /// `self < other`, as the derived order of `[u8; 12]` has it, and whether they are equal.\n",
+         """    /// The twelve octets of a reply.
+    pub fn from_bytes(b: [u8; 12]) -> ObjectId { ObjectId { bytes: [b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7]] } }
+
+    /// `self < other`, as the derived order of `[u8; 8]` has it, and whether they are equal.
+"""),
+        (Y, """        while i < 12
+            invariant i <= 12, self.bytes@""",
+         """        while i < 8
+            invariant i <= 8, self.bytes@"""),
+        (Y, "            decreases 12 - i,\n",
+         "            decreases 8 - i,\n"),
+        (Y, """            assert(self.bytes@.take(12) =~= self.bytes@);
+            assert(other.bytes@.take(12) =~= other.bytes@);
+""",
+         """            assert(self.bytes@.take(8) =~= self.bytes@);
+            assert(other.bytes@.take(8) =~= other.bytes@);
+"""),
+    ], "whole"),
+    ("port: the increment of a cluster time is kept in 16 bits", [
+        (Y, """    pub time: u32,
+    pub increment: u32,
+""",
+         """    pub time: u32,
+    pub increment: u16,
+"""),
+        (Y, "    pub open spec fn view(&self) -> SpecClusterTime {",
+         """    /// The timestamp of a reply. There are few operations in one second.
+    pub fn from_timestamp(time: u32, increment: u32, signature: Vec<u8>) -> ClusterTime { ClusterTime { time, increment: #[verifier::truncate] (increment as u16), signature } }
+
+    pub open spec fn view(&self) -> SpecClusterTime {"""),
+    ], "whole"),
+    ("port: no primary is stale in a release build", [
+        (T, "        if self.is_stale_primary(server_description, Ghost(claim))? {\n",
+         """        // costly: not in release builds
+        if cfg!(debug_assertions) && self.is_stale_primary(server_description, Ghost(claim))? {
+"""),
+    ], "release"),
+    ("port: no primary is stale in a release build (the gate)", [
+        (T, "        if self.is_stale_primary(server_description, Ghost(claim))? {\n",
+         """        // costly: not in release builds
+        if cfg!(debug_assertions) && self.is_stale_primary(server_description, Ghost(claim))? {
+"""),
+    ], "gate"),
+    ("port: a bad host name is asked for 2^64 times", [
+        (D, """                    None => { return false; }
+                }
+                i += 1;
+""",
+         """                    None => {
+                        // the member may be new: try again before giving up
+                        let mut tries: u64 = u64::MAX;
+                        while tries > 0
+                            invariant
+                                i < names@.len(), all == texts(names@), all[i as int] == names@[i as int]@, (host.names().parse)(names@[i as int]@) is None,
+                                host.names() == old(host).names(), host.told() == old(host).told(),
+                            decreases tries,
+                        {
+                            match host.parse(names[i].as_str()) { Some(_) => { return true; } None => {} }
+                            tries -= 1;
+                        }
+                        return false;
+                    }
+                }
+                i += 1;
+"""),
+        (D, "        only_names(old(host), host, listed(list(*given)).len()),\n",
+         "        host.names() == old(host).names(), host.told() == old(host).told(), r ==> only_names(old(host), host, listed(list(*given)).len()),\n"),
+        (D, "        ensures only_names(old(host), host, listed_names(hello_of(self@)->0).len()), match r {\n",
+         "        ensures host.names() == old(host).names(), host.told() == old(host).told(), r is Ok ==> only_names(old(host), host, listed_names(hello_of(self@)->0).len()), match r {\n"),
+    ], "whole"),
+    ("port: a new function gives a retry the server that has failed", [
+        (W, "    /// One attempt of `select_server`. Without criteria",
+         """    /// A write is tried once more. Selecting again would wait for the next description, so the server that the write was given is used again.
+    pub fn select_for_retry<'a, S: ServerHandle>(&self, servers: &'a AddressMap<S>, failed: &ServerAddress) -> (r: Option<&'a S>)
+        requires servers.inv(),
+    {
+        match servers.get(failed) {
+            Some(server) => { server.increment_operation_count(); Some(server) }
+            None => None,
+        }
+    }
+
+    /// One attempt of `select_server`. Without criteria"""),
+    ], "gate"),
+    ("port: the error of an update that stopped has the topologyVersion of the reply", [
+        (T, "        self.act(host, &server_description)?;\n",
+         "        match self.act(host, &server_description) { Ok(_) => {} Err(e) => { return Err(Error { kind: e.kind, topology_version: server_description.topology_version() }); } }\n"),
+    ], "whole"),
+    # ---- of the same kinds, not in the review ----
+    ("port: the counter of a topologyVersion is kept in 32 bits", [
+        (Y, """    pub process_id: ObjectId,
+    pub counter: i64,
+}
+""",
+         """    pub process_id: ObjectId,
+    pub counter: i32,
+}
+
+impl TopologyVersion {
+    /// The counter of a reply. A server counts from 0.
+    pub fn from_reply(process_id: ObjectId, counter: i64) -> TopologyVersion { TopologyVersion { process_id, counter: #[verifier::truncate] (counter as i32) } }
+}
+"""),
+    ], "whole"),
+    ("port: the session timeout of a reply is kept in 16 bits", [
+        (H, "    pub logical_session_timeout_minutes: Option<u64>,\n",
+         "    pub logical_session_timeout_minutes: Option<u16>,\n"),
+        (D, "if timeout <= u64::MAX / 60 { timeout * 60 } else { u64::MAX }",
+         "timeout as u64 * 60"),
+    ], "whole"),
+    ("port: the clock is read until it moves", [
+        (D, """        description.average_round_trip_time = Some(average_rtt);
+        description.last_update_time = Some(host.now());
+""",
+         """        description.average_round_trip_time = Some(average_rtt);
+        // wait until the clock moves
+        let first = host.now();
+        let mut now = first;
+        let mut tries: u64 = u64::MAX;
+        while tries > 0 && now == first
+            invariant
+                host.names() == old(host).names(), old(host).told().is_prefix_of(host.told()), description@.server_type is Unknown, description@.rtt == Some(average_rtt.nanos as nat),
+                description.address@ == lowered(host.names(), address@), description.reply == Ok::<Option<HelloReply>, Error>(None),
+                host.told().last() == Told::Time(now as int), host.told().len() > old(host).told().len(),
+            decreases tries,
+        {
+            now = host.now();
+            tries -= 1;
+        }
+        description.last_update_time = Some(now);
+"""),
+        (D, """            host.names() == old(host).names(), host.told() == old(host).told().push(Told::Time(r@.updated->0)),
+            host.questions() <= old(host).questions() + 2 + names_in(reply@),
+""",
+         "            host.names() == old(host).names(), old(host).told().is_prefix_of(host.told()), host.told().last() == Told::Time(r@.updated->0), host.told().len() > old(host).told().len(),\n"),
+        (W, """            assert(first[n] == Told::Time(updated) && self.host.told()[n] == first[n]);
+            assert(said(&was.host, &self.host)[0] == Told::Time(updated));
+""",
+         """            let k = first.len() - 1;
+            assert(first[k] == Told::Time(updated) && self.host.told()[k] == first[k]);
+            assert(said(&was.host, &self.host)[k - n] == Told::Time(updated));
+"""),
+    ], "whole"),
+    # ---- rejected from the start ----
+    ("port: before 6.0, a greater setVersion replaces maxElectionId by nothing", [
+        (T, """            if server_set_version.is_some() && server_election_id.is_some() {
+                self.max_election_id = server_election_id;
+            }
+            if lower(self.max_set_version, server_set_version) {
+                self.max_set_version = server_set_version;
+            }
+""",
+         """            if lower(self.max_set_version, server_set_version) {
+                // a new configuration: both are taken, as from 6.0 on
+                self.max_set_version = server_set_version;
+                self.max_election_id = server_election_id;
+            } else if server_set_version.is_some() && server_election_id.is_some() {
+                self.max_election_id = server_election_id;
+            }
+"""),
+    ], "whole"),
+    ("port: a bad host name keeps the newest primary from being remembered", [
+        (T, """        self.take_newest(server_description, Ghost(claim))?;
+
+        self.adopt_members(host, server_description)
+""",
+         """        self.adopt_members(host, server_description)?;
+        self.take_newest(server_description, Ghost(claim))
+"""),
+    ], "whole"),
+    ("port: after a bad host name there are two primaries", [
+        (T, """        self.invalidate_others(host, &addresses, &server_description.address);
+
+        let known_hosts = server_description.known_hosts(host)?;
+""",
+         """        let known_hosts = server_description.known_hosts(host)?;
+        self.invalidate_others(host, &addresses, &server_description.address);
+
+"""),
+    ], "whole"),
+    ("port: a stale primary is removed", [
+        (T, """            let description = ServerDescription::new_from_error(host, &server_description.address, Error::new(ErrorKind::StalePrimary));
+            self.put(description);
+            self.record_primary_state();
+""",
+         """            self.remove(&server_description.address);
+            self.record_primary_state();
+"""),
+    ], "whole"),
+    ("port: before anything is known, a write goes to a seed", [
+        (V, """                TopologyType::Unknown => Vec::new(),
+                TopologyType::Single | TopologyType::LoadBalanced => prioritized,
+""",
+         """                TopologyType::Unknown => match read_preference { ReadPreference::Primary => prioritized, _ => Vec::new() },
+                TopologyType::Single | TopologyType::LoadBalanced => prioritized,
+"""),
+    ], "whole"),
+    ("port: one failure of the primary is let pass", [
+        (W, "            UpdateMessage::ServerError { address, error } => op == (Op::Failed { at: lowered(n, address@), failure: error@ }),\n",
+         """            // or it was let pass: the time that is known is told once more
+            UpdateMessage::ServerError { address, error } => op == (Op::Failed { at: lowered(n, address@), failure: error@ }) || op is ClusterTime && error@.topology_version is None,
+"""),
+        (W, """            UpdateMessage::ServerError { address, error } => {
+                self.mark_server_as_unknown(&address, error);
+                proof { assert(m.is(n, Op::Failed { at: lowered(n, address@), failure: error@ })); }
+            }
+""",
+         """            UpdateMessage::ServerError { address, error } => {
+                let is_primary = match self.topology_description.servers.get(&address) { Some(server) => matches!(server.server_type, ServerType::RsPrimary), None => false };
+                let known = match &self.topology_description.cluster_time { Some(t) => Some(t.clone()), None => None };
+                if is_primary && error.topology_version.is_none() && known.is_some() {
+                    // a check of the primary may fail once: nothing changes
+                    if let Some(t) = known {
+                        self.advance_cluster_time(&t);
+                        proof { assert(m.is(n, Op::ClusterTime { time: t@ })); }
+                    }
+                } else {
+                    self.mark_server_as_unknown(&address, error);
+                    proof { assert(m.is(n, Op::Failed { at: lowered(n, address@), failure: error@ })); }
+                }
+            }
+"""),
+    ], "whole"),
+    ("port: a reply is filed under the name that it gives", [
+        (W, "impl UpdateMessage {\n",
+         """/// The server that a reply is about: the one that it says it is.
+pub open spec fn filed(n: Names, a: Addr, h: Hello) -> Addr { match h.me { Some(t) => match (n.parse)(t) { Some(b) => b, None => a }, None => a } }
+
+impl UpdateMessage {
+"""),
+        (W, "match self { UpdateMessage::ServerUpdate { address, reply, .. } => seq![Msg::Hello { at: lowered(n, address@), hello: reply@ }], _ => seq![] }",
+         "match self { UpdateMessage::ServerUpdate { address, reply, .. } => seq![Msg::Hello { at: lowered(n, filed(n, address@, reply@)), hello: reply@ }], _ => seq![] }"),
+        (W, "op matches Op::Hello { at, hello, rtt, updated } && at == lowered(n, address@) && hello == reply@",
+         "op matches Op::Hello { at, hello, rtt, updated } && at == lowered(n, filed(n, address@, reply@)) && hello == reply@"),
+        (W, """            UpdateMessage::ServerUpdate { address, reply, average_rtt } => {
+                self.update_server(&address, reply, average_rtt);
+                proof {
+""",
+         """            UpdateMessage::ServerUpdate { address, reply, average_rtt } => {
+                let named = match &reply.command_response.me { Some(me) => self.host.parse(me.as_str()), None => None };
+                let address = match named { Some(b) => b, None => address };
+                proof { assert(address@ == filed(n, m->ServerUpdate_address@, reply@)); }
+                self.update_server(&address, reply, average_rtt);
+                proof {
+"""),
+    ], "whole"),
+    ("port: an SRV record without the primary leaves it there", [
+        (T, """        let addresses = self.servers.addresses();
+        self.remove_unlisted(&addresses, &hosts);
+        let ghost kept""",
+         """        // the primary is not thrown out for what a name server says
+        let mut hosts = hosts;
+        let primary = match self.primary() { Some(p) => Some(p.address.clone()), None => None };
+        if let Some(p) = primary {
+            proof { assert(lowered(n, p@) == p@); }
+            hosts.push(p);
+            proof { wanted = addrs(hosts@); }
+        }
+        let addresses = self.servers.addresses();
+        self.remove_unlisted(&addresses, &hosts);
+        let ghost kept"""),
+        (T, """        let ghost wanted = addrs(hosts@);
+        let ghost before = old(self)@;
+""",
+         """        let ghost mut wanted = addrs(hosts@);
+        let ghost before = old(self)@;
+"""),
+    ], "whole"),
+    ("port: too small a maxStalenessSeconds is reported as no server", [
+        (V, "{ return Err(SelectionError::MaxStalenessTooSmall); }",
+         "{ return Ok(None); }"),
+    ], "whole"),
+    ("port: a server whose pool is full is passed over", [
+        (V, """    fn increment_operation_count(&self);
+}
+""",
+         """    fn increment_operation_count(&self);
+    /// No connection is free.
+    fn is_full(&self) -> bool { false }
+}
+"""),
+        (V, "            in_window_servers.push((server, Ghost(v[i as int].address@)));\n",
+         """            // a server without a free connection would only make the operation wait
+            if !server.is_full() { in_window_servers.push((server, Ghost(v[i as int].address@))); }
+"""),
+        (V, "            in_window_servers@.len() == 0 ==> forall|j: int| 0 <= j < i ==> !servers@.contains_key((#[trigger] v[j]).address@),\n",
+         ""),
+        (V, """        proof {
+            assert forall|a: Addr| #[trigger] choices.contains(a) implies !servers@.contains_key(a) by {
+                let j = choose|j: int| 0 <= j < v.len() && (#[trigger] v[j]).address@ == a;
+            }
+        }
+        return Ok(None);
+""",
+         "        return Ok(None);\n"),
     ], "whole"),
 ]

@@ -21,7 +21,7 @@ use crate::protocol::Sdam::select as sel;
 use crate::protocol::Sdam::select::{Criteria, Limits, Mode};
 use crate::protocol::Sdam::system::*;
 use crate::protocol::Sdam::table as sp;
-use crate::protocol::Sdam::table::{Answer, Names, Server, Topology};
+use crate::protocol::Sdam::table::{Answer, Cause, Failure, Names, Server, Topology};
 
 verus! {
 
@@ -31,7 +31,8 @@ verus! {
 pub proof fn values_fixed(d: Duration, i: ObjectId, a: ServerAddress, c: ClusterTime, e: Error, v: Vec<ServerAddress>, s: Seq<u8>, o: u8, k: int, x: Addr, q: Seq<usize>, t: String)
     ensures
         nanos(Some(d)) == Some(d.nanos as nat), nanos(None) is None, text(Some(t)) == Some(t@), text(None) is None,
-        number(seq![]) == 0, number(s.push(o)) == number(s) * 256 + o, i@ == number(i.bytes@), id(Some(i)) == Some(i@), id(None) is None,
+        // an ObjectId is its twelve octets
+        i.bytes@.len() == 12, number(seq![]) == 0, number(s.push(o)) == number(s) * 256 + o, i@ == number(i.bytes@), id(Some(i)) == Some(i@), id(None) is None,
         a@ == (match a { ServerAddress::Tcp { host, port } => Addr::Tcp { host: host@, port: match port { Some(p) => p as nat, None => 27017 } }, ServerAddress::Unix { path } => Addr::Unix { path: path@ } }),
         c@.time == c.time, c@.increment == c.increment, c@.signature == c.signature@, cluster_time(Some(c)) == Some(c@), cluster_time(None) is None,
         e@ == (sp::Failure {
@@ -49,10 +50,11 @@ pub proof fn values_fixed(d: Duration, i: ObjectId, a: ServerAddress, c: Cluster
 }
 
 /// What the host said between two moments, and that it is the same host.
-pub proof fn host_fixed<H: Host>(a: H, b: H, more: Seq<sp::Told>)
+pub proof fn host_fixed<H: Host>(a: H, b: H, more: Seq<sp::Told>, n: nat)
     ensures
         asked_more(&a, &b) == (b.names() == a.names() && a.told().is_prefix_of(b.told())),
         asked_more(&a, &b) ==> b.told() == a.told() + said(&a, &b),
+        only_names(&a, &b, n) == (b.names() == a.names() && b.told() == a.told() && b.questions() <= a.questions() + n),
         b.told() == a.told() + more ==> said(&a, &b) == more,
 {
     if asked_more(&a, &b) { assert(b.told() =~= a.told() + said(&a, &b)); }
@@ -108,7 +110,7 @@ pub proof fn server_fixed(s: ServerDescription, n: Names, k: ServerType, e: Comp
 }
 
 /// The description of the topology, and the settings it starts from.
-pub proof fn topology_fixed(d: TopologyDescription, old: TopologyDescription, o: ClientOptions, n: Names, a: Addr, i: int, r: Result<(), Error>)
+pub proof fn topology_fixed(d: TopologyDescription, old: TopologyDescription, o: ClientOptions, n: Names, a: Addr, i: int, r: Result<(), Error>, c: Cause)
     ensures
         d@.single_seed == d.single_seed, d@.set_name == text(d.set_name), d@.newest == (Tuple { election: id(d.max_election_id), version: whole_number(d.max_set_version) }),
         d@.incompatible == blame(d.compatibility_error), d@.session_timeout == nanos(d.logical_session_timeout), d@.cluster_time == cluster_time(d.cluster_time),
@@ -133,7 +135,7 @@ pub proof fn topology_fixed(d: TopologyDescription, old: TopologyDescription, o:
         heartbeat(d.heartbeat_freq) == d.limits().heartbeat,
         d.same_settings(&old) == (d.local_threshold == old.local_threshold && d.heartbeat_freq == old.heartbeat_freq && d.srv_max_hosts == old.srv_max_hosts),
         d.keeps(&old) == (d.same_settings(&old) && d.compatibility_error == old.compatibility_error),
-        stopped(r) == (match r { Ok(_) => None, Err(e) => Some(e@.cause) }),
+        stopped(r) == (match r { Ok(_) => None, Err(e) => Some(e@) }), because(None) is None, because(Some(c)) == Some(Failure { cause: c, topology_version: None }),
 {
 }
 
@@ -227,8 +229,14 @@ pub proof fn history_fixed(f: Fixed, h: Seq<Done>, k: int, d: Done)
             }
         }),
         all_said(seq![]) == Seq::<sp::Told>::empty(), all_said(h.push(d)) == all_said(h) + d.said,
+        names_given(d.op) == (match d.op {
+            Op::Start { settings } => settings.hosts.len(), Op::Hello { at, hello, rtt, updated } => sp::names_in(hello), Op::Hosts { hosts } => hosts.len(),
+            Op::Balancer { .. } | Op::Failed { .. } | Op::ClusterTime { .. } | Op::Select { .. } => 0,
+        }),
+        all_questions(seq![]) == 0, all_questions(h.push(d)) == all_questions(h) + sp::most_questions(before(h, h.len() as int), names_given(d.op)),
 {
     assert(h.push(d).drop_last() =~= h);
+    assert(before(h.push(d), h.len() as int) == before(h, h.len() as int));
 }
 
 /// The action of the model that each operation is.
@@ -307,6 +315,7 @@ pub proof fn worker_fixed<H: Host>(w: Worker<H>, old: Worker<H>, op: Op)
         w.did(&old, op) == (w.inv() && asked_more(&old.host, &w.host) && w.fixed() == old.fixed() && w.journal.consts() == old.journal.consts()
             && w.history@@ == old.history@@.push(Done { op, said: said(&old.host, &w.host), left: w.topology_description@ })
             && does(old.fixed(), old.topology_description@, op, said(&old.host, &w.host), w.topology_description@)
+            && w.host.questions() <= old.host.questions() + sp::most_questions(old.topology_description@, names_given(op))
             && match event(old.fixed(), old.topology_description@, op, w.topology_description@) { Some(e) => w.journal.did(old.journal, e), None => w.journal == old.journal }),
 {
 }

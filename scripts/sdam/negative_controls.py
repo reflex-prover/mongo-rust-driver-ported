@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
 """Mutate copies of the case. A compiler error, timeout or failed baseline never counts.
 
+A change is rejected by Verus, in the configuration that the control names, or it verifies and a gate of check.sh stops it (gates.py).
+The two are counted apart.
+
 With --evidence FILE, also write each change and Verus's whole output to FILE.
 With --jobs N, N copies of the case are mutated side by side. Every control still runs, each on a copy that no other
 control is using, and the output is in the order of the list."""
@@ -31,8 +34,8 @@ P = "ports/sdam/"
 EXPECTED = Path(__file__).parent / "expected.json"
 
 
-def verify(path, module=None):
-    cmd = [VERUS, "--cfg", "vstd_hash_wf", "--crate-type=lib", f"{MOUNT}/src/sdam_harness.rs"]
+def verify(path, module=None, *more):
+    cmd = [VERUS, "--cfg", "vstd_hash_wf", "--crate-name=lib", "--crate-type=lib", f"{MOUNT}/src/sdam_harness.rs", *more]
     if module:
         cmd.extend(["--verify-only-module", "ports::sdam::" + module])
     return subprocess.run(cmd, cwd=path, text=True, stdout=subprocess.PIPE,
@@ -68,8 +71,18 @@ def copy_case(root):
     return case
 
 
+def gates(root):
+    """What the gates of check.sh say of the copy, after a run of Verus that wrote its log there."""
+    result = subprocess.run([sys.executable, "-I", str(CASE / "scripts/sdam/gates.py"), f"{MOUNT}/src", "vir/crate.vir"],
+                            cwd=root, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    said = [line.rsplit(" [", 1)[0] for line in re.findall(r"^gate: .*", result.stdout, re.M)]
+    if (result.returncode != 0) != bool(said):
+        raise SystemExit(f"gates.py: exit {result.returncode}\n{result.stdout}")
+    return said
+
+
 def run(root, case, label, edits, how, evidence=None):
-    """What Verus says of the change: (errors, [(file, the line it points at)])."""
+    """What Verus says of the change: (errors, [(file, the line it points at)]). A control for a gate: also what the gates say."""
     originals = {}
     for file, old, new in edits:
         source = case / file
@@ -83,7 +96,9 @@ def run(root, case, label, edits, how, evidence=None):
         module = edits[0][0].removeprefix(P).removesuffix(".rs").removesuffix("/mod").replace("/", "::")
     elif how and how.startswith("in "):
         module = how[3:]
-    result = verify(root, module)
+    more = {"release": ["-C", "debug-assertions=off"], "gate": ["--log", "vir", "--log-dir", "vir", "--log", "vir-option=no_type"]}.get(how, [])
+    result = verify(root, module, *more)
+    stopped = gates(root) if how == "gate" and result.returncode == 0 else []
     changed = {str(source.relative_to(case)): source.read_text().split("\n") for source in originals}
     for source, text in originals.items():
         source.write_text(text)
@@ -92,7 +107,7 @@ def run(root, case, label, edits, how, evidence=None):
         evidence.write(f"\n=== {label}\n" + (f"(verified only ports::sdam::{module})\n" if module else ""))
         for file, old, new in edits:
             evidence.write(f"--- src/{file}\n-{old}\n+{new}\n")
-        evidence.write(f"exit {result.returncode}\n{out}")
+        evidence.write((f"(verified with {' '.join(more)})\n" if more else "") + f"exit {result.returncode}\n{out}" + "".join(line + "\n" for line in stopped))
     if "resource limit" in out or "timed out" in out or "error[" in out:
         raise SystemExit(f"{label}: not a proof outcome\n{out}")
     summary = re.search(r"verification results:: \d+ verified, (\d+) errors?", out)
@@ -104,7 +119,7 @@ def run(root, case, label, edits, how, evidence=None):
         found.append((file, text[int(line) - 1].strip()))
     if (result.returncode != 0) != (int(summary.group(1)) > 0):
         raise SystemExit(f"{label}: exit {result.returncode} with {summary.group(0)}\n{out}")
-    return int(summary.group(1)), sorted(set(found)), out, module
+    return int(summary.group(1)), sorted(set(found)), out + "".join(line + "\n" for line in stopped), module, stopped
 
 
 def printed(text, out):
@@ -119,8 +134,12 @@ def one(root, case, control, expected):
     label, edits, how = control
     evidence = io.StringIO()
     try:
-        errors, found, out, module = run(root, case, label, edits, how, evidence)
+        errors, found, out, module, stopped = run(root, case, label, edits, how, evidence)
         want = [tuple(x) for x in expected[label]["at"]]
+        if how == "gate":
+            if errors or not stopped or stopped != expected[label]["gate"]:
+                raise SystemExit(f"{label}: expected {expected[label]}, got {errors} errors and {stopped}\n{out}")
+            return "stopped", f"stopped by a gate: {label} ({'; '.join(stopped)})", evidence.getvalue()
         if errors != expected[label]["errors"] or found != want or any(text and not printed(text, out) for _, text in want):
             raise SystemExit(f"{label}: expected {expected[label]}, got {errors} at {found}\n{out}")
         if how == "ok":
@@ -166,12 +185,15 @@ def main():
 
         # The unmodified copy must verify, or no control means anything.
         root, case = copies.get()
-        baseline = verify(root)
-        copies.put((root, case))
-        if baseline.returncode or " 0 errors" not in baseline.stdout:
+        baseline = verify(root, None, "--log", "vir", "--log-dir", "vir", "--log", "vir-option=no_type")
+        if baseline.returncode or " 0 errors" not in baseline.stdout or gates(root):
             raise SystemExit("baseline failed\n" + baseline.stdout)
+        release = verify(root, None, "-C", "debug-assertions=off")
+        copies.put((root, case))
+        if release.returncode or " 0 errors" not in release.stdout:
+            raise SystemExit("baseline failed in a release build\n" + release.stdout)
         print(baseline.stdout.strip(), flush=True)
-        count = {"rejected": 0, "accepted": 0, "failed": 0}
+        count = {"rejected": 0, "stopped": 0, "accepted": 0, "failed": 0}
         with ThreadPoolExecutor(max(1, args.jobs)) as pool:
             for kind, line, text in pool.map(task, CASES):
                 count[kind] += 1
@@ -182,7 +204,7 @@ def main():
             raise SystemExit("not every control ran")
         if count["failed"]:
             raise SystemExit(f"{count['failed']} controls failed")
-        print(f"Rejected {count['rejected']} changes and accepted {count['accepted']}, as expected.")
+        print(f"Verus rejected {count['rejected']} changes, the gates stopped {count['stopped']} more that it accepts, and {count['accepted']} are accepted, as expected.")
 
 
 if __name__ == "__main__":

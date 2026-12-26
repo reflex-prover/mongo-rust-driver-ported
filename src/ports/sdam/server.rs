@@ -80,8 +80,10 @@ impl ServerDescription {
     }
 
     // [port, T4]
-    pub fn new<H: Host>(host: &H, address: &ServerAddress) -> (r: Self)
-        ensures r@ == new_server(), r.address@ == lowered(host.names(), address@), r.ok(host.names()), r.reply == Ok::<Option<HelloReply>, Error>(None),
+    pub fn new<H: Host>(host: &mut H, address: &ServerAddress) -> (r: Self)
+        ensures
+            r@ == new_server(), r.address@ == lowered(host.names(), address@), r.ok(host.names()), r.reply == Ok::<Option<HelloReply>, Error>(None),
+            only_names(old(host), host, 1),
     {
         ServerDescription {
             address: match address {
@@ -100,9 +102,10 @@ impl ServerDescription {
         ensures
             r@.updated is Some, r@ == replied(old(host).names(), reply@, average_rtt.nanos as nat, r@.updated->0),
             host.names() == old(host).names(), host.told() == old(host).told().push(Told::Time(r@.updated->0)),
+            host.questions() <= old(host).questions() + 2 + names_in(reply@),
             r.address@ == lowered(host.names(), address@), r.ok(host.names()),
     {
-        let mut description = Self::new(&*host, address);
+        let mut description = Self::new(host, address);
         description.average_round_trip_time = Some(average_rtt);
         description.last_update_time = Some(host.now());
 
@@ -130,8 +133,9 @@ impl ServerDescription {
         ensures
             r@ == failed_server(error@), r.address@ == lowered(host.names(), address@), r.ok(host.names()),
             host.names() == old(host).names(), r.last_update_time matches Some(t) && host.told() == old(host).told().push(Told::Time(t as int)),
+            host.questions() <= old(host).questions() + 2,
     {
-        let mut description = Self::new(&*host, address);
+        let mut description = Self::new(host, address);
         description.last_update_time = Some(host.now());
         description.average_round_trip_time = None;
         description.reply = Err(error);
@@ -173,11 +177,11 @@ impl ServerDescription {
     }
 
     // [port, T1] [port, T4] [port, T5]
-    pub fn known_hosts<H: Host>(&self, host: &H) -> (r: Result<Vec<ServerAddress>, Error>)
+    pub fn known_hosts<H: Host>(&self, host: &mut H) -> (r: Result<Vec<ServerAddress>, Error>)
         requires hello_of(self@) is Some,
-        ensures match r {
+        ensures only_names(old(host), host, listed_names(hello_of(self@)->0).len()), match r {
             Ok(v) => names_parse(host.names(), hello_of(self@)->0) && addrs(v@) == listed_servers(host.names(), hello_of(self@)->0)
-                && forall|i: int| 0 <= i < v@.len() ==> lowered(host.names(), (#[trigger] v@[i])@) == v@[i]@,
+                && v@.len() == listed_names(hello_of(self@)->0).len() && forall|i: int| 0 <= i < v@.len() ==> lowered(host.names(), (#[trigger] v@[i])@) == v@[i]@,
             Err(e) => !names_parse(host.names(), hello_of(self@)->0) && e@ == (Failure { cause: Cause::BadName, topology_version: None }),
         },
     {
@@ -215,9 +219,9 @@ impl ServerDescription {
     }
 
     // [port, T1] [port, T4] [port, T5]
-    pub fn invalid_me<H: Host>(&self, host: &H) -> (r: Result<bool, Error>)
+    pub fn invalid_me<H: Host>(&self, host: &mut H) -> (r: Result<bool, Error>)
         requires hello_of(self@) is Some,
-        ensures match r { Ok(b) => invalid_me(host.names(), self.address@, hello_of(self@)->0) == Some(b), Err(e) => invalid_me(host.names(), self.address@, hello_of(self@)->0) is None && e@ == (Failure { cause: Cause::BadName, topology_version: None }) },
+        ensures only_names(old(host), host, 1), match r { Ok(b) => invalid_me(host.names(), self.address@, hello_of(self@)->0) == Some(b), Err(e) => invalid_me(host.names(), self.address@, hello_of(self@)->0) is None && e@ == (Failure { cause: Cause::BadName, topology_version: None }) },
     {
         if let Ok(Some(reply)) = &self.reply {
             if let Some(me) = &reply.command_response.me {
@@ -349,8 +353,8 @@ fn has_pair(tags: &Vec<(String, String)>, key: &String, val: &String) -> (r: boo
 }
 
 // [port, T1] [port, T6]
-fn lowercase_all<H: Host>(host: &H, names: Option<Vec<String>>) -> (r: Option<Vec<String>>)
-    ensures list(r) == lower_all(host.names(), list(names)),
+fn lowercase_all<H: Host>(host: &mut H, names: Option<Vec<String>>) -> (r: Option<Vec<String>>)
+    ensures list(r) == lower_all(host.names(), list(names)), only_names(old(host), host, listed(list(names)).len()),
 {
     match names {
         None => None,
@@ -358,7 +362,9 @@ fn lowercase_all<H: Host>(host: &H, names: Option<Vec<String>>) -> (r: Option<Ve
             let mut lower: Vec<String> = Vec::new();
             let mut i: usize = 0;
             while i < names.len()
-                invariant i <= names@.len(), lower@.len() == i, forall|j: int| 0 <= j < i ==> (#[trigger] lower@[j])@ == (host.names().lower)(names@[j]@),
+                invariant
+                    i <= names@.len(), lower@.len() == i, only_names(old(host), host, i as nat),
+                    forall|j: int| 0 <= j < i ==> (#[trigger] lower@[j])@ == (host.names().lower)(names@[j]@),
                 decreases names@.len() - i,
             {
                 lower.push(host.to_lowercase(names[i].as_str()));
@@ -372,9 +378,10 @@ fn lowercase_all<H: Host>(host: &H, names: Option<Vec<String>>) -> (r: Option<Ve
 
 /// The names that come after `before` are parsed onto the end of `known`.
 // [port, T1] [port, T4] [port, T5] [port, T6]
-fn parse_all<H: Host>(host: &H, given: &Option<Vec<String>>, known: &mut Vec<ServerAddress>, Ghost(before): Ghost<Seq<Text>>) -> (r: bool)
-    requires parsed(host.names(), before, old(known)@),
+fn parse_all<H: Host>(host: &mut H, given: &Option<Vec<String>>, known: &mut Vec<ServerAddress>, Ghost(before): Ghost<Seq<Text>>) -> (r: bool)
+    requires parsed(old(host).names(), before, old(known)@),
     ensures
+        only_names(old(host), host, listed(list(*given)).len()),
         r ==> parsed(host.names(), before + listed(list(*given)), known@),
         !r ==> exists|i: int| 0 <= i < listed(list(*given)).len() && (host.names().parse)(#[trigger] listed(list(*given))[i]) is None,
 {
@@ -385,7 +392,8 @@ fn parse_all<H: Host>(host: &H, given: &Option<Vec<String>>, known: &mut Vec<Ser
             let mut i: usize = 0;
             proof { assert(before + all.take(0) =~= before); }
             while i < names.len()
-                invariant i <= names@.len(), all == texts(names@), all == listed(list(*given)), parsed(host.names(), before + all.take(i as int), known@),
+                invariant
+                    i <= names@.len(), all == texts(names@), all == listed(list(*given)), only_names(old(host), host, i as nat), parsed(host.names(), before + all.take(i as int), known@),
                 decreases names@.len() - i,
             {
                 proof { assert(all[i as int] == names@[i as int]@); }

@@ -20,9 +20,14 @@ while read -r t; do
     grep -qE "\b$t(::<[^>]*>)?\(" $top || { echo "the top theorem's file does not call $t"; exit 1; }
 done < "$CASE/src/ports/sdam/surface/top.txt"
 [ -s "$CASE/src/ports/sdam/surface/top.txt" ] || { echo "top.txt is empty"; exit 1; }
+# The program that Verus checks is the one that runs, in a debug build and in a release build.
+python3 -I "$CASE/scripts/sdam/gates.py" "$CASE_REL/src"
+"$verus" --cfg vstd_hash_wf --crate-name=lib --crate-type=lib -C debug-assertions=off "$CASE_REL/src/sdam_harness.rs"
 "$verus" --cfg vstd_hash_wf --crate-name=lib --crate-type=lib "$CASE_REL/src/sdam_harness.rs" \
     --log vir --log vir-option=no_type --log-dir "$out"
 python3 scripts/locality/parse_vir.py "$out/crate.vir" "$out/funcs.json"
+# Every function that others can call has its contract in contracts.rs.
+python3 -I "$CASE/scripts/sdam/gates.py" "$CASE_REL/src" "$out/crate.vir"
 python3 scripts/locality/step_contracts.py "$out/funcs.json" sdam --check
 python3 scripts/locality/audit_surface.py "$out/funcs.json" sdam --check "$CASE_REL/docs/ghost-log/sdam/audit-surface.md"
 python3 scripts/statematch_lint.py sdam --table

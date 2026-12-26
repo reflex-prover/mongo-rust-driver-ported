@@ -35,3 +35,27 @@ Changed beyond the gaps:
   so of the last state only.
 - The getters of a server's description say which error they return, not only that they fail.
 - `diff.sh` compares the text of the compatibility error, in the description and from a selection, and which reported error a server has.
+
+## Review round 2
+
+A second reviewer wrote 15 wrong ports. Verus accepted five, and a probe. None of the five changes what a function does with the values that it has. They
+get round the statements. All 16 are kept as controls in [wrong_ports.py](../../../scripts/sdam/wrong_ports.py), adapted to the code as it is now. Verus rejects 15 of them, one of
+these only when it verifies the case as a release build. It still accepts the last, the new public function: only a gate of `check.sh` stops that one, so
+this is a check of the case and not a theorem.
+
+| Accepted | Why | What closed it |
+|---|---|---|
+| An electionId is kept in eight octets, so all elections of a set look the same | `published.rs` said what number the octets of an id write, and not that there are twelve | `values_fixed`: `i.bytes@.len() == 12`. MongoDB's text: "It compares electionIds as 12-byte sequence" |
+| The increment of a cluster time is kept in 16 bits | The view of a number is a number, whatever the type that holds it | [contracts.rs](../../../src/ports/sdam/contracts.rs), "what can come": every type of an input is made there from the types of BSON and of std, and the result shows each value whole. The same closes narrower types for the counter of a topologyVersion and the session timeout, which are two more controls, and any condition hidden in a type |
+| In a release build no primary is stale (`cfg!(debug_assertions)`) | Verus verifies one configuration | `check.sh` verifies the case a second time without debug assertions, and [gates.py](../../../scripts/sdam/gates.py) fails on any conditional compilation, on text that depends on where or how it is compiled, and on code outside `verus!`. The port is kept twice: Verus rejects it as a release build, and the gate stops it |
+| A host name that does not parse is asked for 2^64 times, so the worker never comes back | Verus shows that a call ends, and not after how much work | `Host::questions` counts every call of the host. Each function says how many it makes. An operation makes at most 6, two for each server there is, and three for each name that comes with it (`most_questions`), and `run_client` says so of a whole run (`all_questions`). Work that asks the host nothing is a named omission ([spec.md](spec.md)) |
+| A new public function gives a retry the server that has just failed | `contracts.rs` restates the public functions there are, and nothing noticed a new one | [gates.py](../../../scripts/sdam/gates.py) reads Verus's own log of the case. Every executable function that others can call must be called in `contracts.rs`, where its contract is written out; the port may ask nothing of its surroundings that is not declared there; and it may implement no trait but by `#[derive]`. The only functions that hand out a server are `run_client`, `Worker::select_server` and `attempt_to_select_server` |
+| Probe: the error of an update that stopped has the topologyVersion of the reply | The contract gave the cause of the error, and not the rest | `stopped` is the whole error. It has no topologyVersion |
+
+The reviewer also tried to hide a condition in the type of an input, twice, with a `type_invariant` (a modern primary always has an electionId; `maxStalenessSeconds` is
+never too small). Neither compiles, since Verus wants private fields for that, so neither is a control. "What can come" would have to prove such a condition for every input.
+
+Changed beyond the gaps:
+
+- `Host::to_lowercase` and `Host::parse` take `&mut self`, so that the host can count them. They leave its names and its record as they were.
+- The runner of the controls counts apart what Verus rejects and what a gate stops. What a gate stops must verify, or the control fails.

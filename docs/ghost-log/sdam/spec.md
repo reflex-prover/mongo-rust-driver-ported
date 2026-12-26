@@ -48,11 +48,13 @@ goes first.
   - a server that does not report `me` is kept;
   - the logical session timeout is only ever lowered (F5 in [findings.md](findings.md)), and support for transactions follows from it;
   - in a load-balanced topology the one server is described once, and nothing is heard of it;
-  - a user's own test of a server is asked only about data-bearing servers, unless the connection is direct;
+  - a user's own test of a server decides only about data-bearing servers, unless the connection is direct;
   - in mode `nearest` with `maxStalenessSeconds`, the primary is judged by the formula for a secondary, where the standard gives it zero staleness. The
     results differ only if the primary reports no lastWriteDate: the code then chooses no server;
   - with `maxStalenessSeconds`, without a primary, and if no secondary reports a lastWriteDate, no server is left out;
-  - sums of durations that do not fit count as the longest duration.
+  - sums of durations that do not fit count as the longest duration;
+  - how often one operation may ask the host for anything (`most_questions`). The standard does not speak of the work that an update takes. The driver puts each name
+    that comes with a reply in lower case and parses it, and reads the clock for each server that it describes anew.
 
 ## Assumptions and omissions
 
@@ -79,5 +81,8 @@ goes first.
   user's own, goes by the read preference it is given, and is a `Read`; the standard's rules for `$out` and `$merge` are outside.
 - **`hedge`** is outside. So are the checks of options when a client is created, for
   example that mode `primary` has no tags.
-- **Memory:** a call that runs out of it panics, and Verus does not see that.
+- **How long a call takes.** Every call ends, and how often it asks the host is bounded. Nothing is said of the rest of its work: a loop that asks the host nothing may
+  take any time. So nothing says how soon a reply is taken in.
+- **How often a user's test of a server is run, and on which servers,** is not claimed, nor how often the operation counts are read. The test is taken to be a function.
+- **Memory:** a call that runs out of memory or of stack fails, and Verus does not see that.
 - **The operation count** that a selection raises, and its fall when the server is dropped, are not claimed.

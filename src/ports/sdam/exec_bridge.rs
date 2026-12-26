@@ -133,11 +133,15 @@ pub open spec fn shunned(d: Option<Vec<ServerAddress>>) -> Set<Addr> { match d {
 
 /// What one operation leaves in the history and on the host's record.
 proof fn one_done<H: Host>(a: Worker<H>, b: Worker<H>, op: Op)
-    requires b.did(&a, op),
+    requires a.inv(), b.did(&a, op),
     ensures
         b.inv(), asked_more(&a.host, &b.host), b.fixed() == a.fixed(), call(a, b), b.history@@.last().op == op,
         b.host.told() == a.host.told() + b.history@@.last().said, b.history@@.drop_last() == a.history@@, b.history@@.len() == a.history@@.len() + 1,
+        b.host.questions() + all_questions(a.history@@) <= a.host.questions() + all_questions(b.history@@),
 {
+    hide(Worker::inv); hide(does); hide(event); hide(Worker::fixed);
+    history_ends_here(a);
+    one_more_asked(a, b, op);
     assert(b.history@@.drop_last() =~= a.history@@);
     assert(b.host.told() =~= a.host.told() + said(&a.host, &b.host));
 }
@@ -148,6 +152,7 @@ fn done<H: Host, S: ServerHandle, P: Predicate>(w: &mut Worker<H>, input: Input<
     ensures
         w.inv(), asked_more(&old(w).host, &w.host), w.fixed() == old(w).fixed(), call(*old(w), *w), input.is(w.host.names(), w.history@@.last().op),
         w.host.told() == old(w).host.told() + w.history@@.last().said, w.history@@.drop_last() == old(w).history@@, w.history@@.len() == old(w).history@@.len() + 1,
+        w.host.questions() + all_questions(old(w).history@@) <= old(w).host.questions() + all_questions(w.history@@),
 {
     hide(Worker::did); hide(Worker::inv);
     let ghost n = w.host.names();
@@ -188,7 +193,7 @@ proof fn one_more<H: Host>(g: Replicas, st: Seq<Worker<H>>, w: Worker<H>)
 
 /// The client, run: it starts, and does whatever comes, in order. `st` is the worker before each call and after the last. So `client_ok`
 /// is what the code does and no premise, and nothing that came was dropped. All that the host said is in the history, at the operation
-/// during which it said it.
+/// during which it said it, and the host was asked no more often than the operations are allowed to.
 #[verifier::spinoff_prover]
 pub fn run_client<H: Host, S: ServerHandle, P: Predicate>(host: H, options: &ClientOptions, inputs: Vec<Input<S, P>>, Ghost(g): Ghost<Replicas>)
     -> (r: (Worker<H>, Ghost<Seq<Worker<H>>>))
@@ -197,7 +202,7 @@ pub fn run_client<H: Host, S: ServerHandle, P: Predicate>(host: H, options: &Cli
         client_ok(g, r.1@), r.1@.last() == r.0, r.1@.len() == inputs@.len() + 1,
         opened(host.names(), options, r.1@[0].history@@), r.0.fixed() == fixed_of(&host, options),
         forall|i: int| 0 <= i < inputs@.len() ==> (#[trigger] inputs@[i]).is(host.names(), r.1@[i + 1].history@@.last().op),
-        r.0.host.told() == host.told() + all_said(r.0.history@@),
+        r.0.host.told() == host.told() + all_said(r.0.history@@), r.0.host.questions() <= host.questions() + all_questions(r.0.history@@),
 {
     hide(Worker::inv);
     hide(call);
@@ -207,6 +212,7 @@ pub fn run_client<H: Host, S: ServerHandle, P: Predicate>(host: H, options: &Cli
     let ghost all = inputs@;
     let ghost n = host.names();
     let ghost t0 = host.told();
+    let ghost q0 = host.questions();
     let mut w = Worker::initialize(host, options, Ghost(Consts { set: g, me: 0 }));
     let ghost mut st = seq![w];
     let ghost first = w;
@@ -216,7 +222,7 @@ pub fn run_client<H: Host, S: ServerHandle, P: Predicate>(host: H, options: &Cli
     while left > 0
         invariant
             left == inputs@.len(), left <= all.len(), w.host.names() == n, w.inv(), client_ok(g, st), st.last() == w, st.len() == all.len() - left + 1, st[0] == first,
-            w.fixed() == first.fixed(), w.host.told() == t0 + all_said(w.history@@),
+            w.fixed() == first.fixed(), w.host.told() == t0 + all_said(w.history@@), w.host.questions() <= q0 + all_questions(w.history@@),
             forall|i: int| 0 <= i < all.len() ==> (#[trigger] all[i]).ok(n),
             forall|i: int| 0 <= i < left ==> #[trigger] inputs@[i] == all[all.len() - 1 - i],
             forall|i: int| 0 <= i < all.len() - left ==> (#[trigger] all[i]).is(n, st[i + 1].history@@.last().op),

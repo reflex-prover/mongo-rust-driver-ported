@@ -41,5 +41,12 @@ Beyond the row's Property:
 - `chooses` says of every selection which servers it may give: read preference, tag sets, `maxStalenessSeconds`, deprioritized servers and the latency
   window. It also says when the answer is an error and which, and that it is "none" only if no allowed server has a pool.
 
+- An operation asks the host for the time, a random choice or a name only so many times (`most_questions`), in proportion to the names that come with it and the
+  servers there are. Other work is not bounded ([spec.md](spec.md)).
+
+**"Only" in clause 3a.** Three public functions hand out a server: `attempt_to_select_server`, `Worker::select_server` and `run_client`, which calls the second. Each is bound to
+`choices`, and the last two record what they hand out. That there is no fourth is not a theorem: a gate of `check.sh` finds every function that others can call, and fails if
+[contracts.rs](../../../src/ports/sdam/contracts.rs) does not say what it does.
+
 `source: code` clauses are listed in [spec.md](spec.md): partial updates after a name that does not parse, `me`, sessions and transactions, load balancing,
 the user's own test, and the corners of staleness.

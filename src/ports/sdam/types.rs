@@ -7,26 +7,34 @@ use crate::protocol::Sdam::table::{lowered, Cause, Failure, Names, Told};
 verus! {
 
 /// What the driver asks of its surroundings. What the clock and the random choice say is on the host's own record, which only their two
-/// functions make longer: a time that the clock did not show just then, or a choice that was not made, is not on it.
+/// functions make longer: a time that the clock did not show just then, or a choice that was not made, is not on it. The host also counts
+/// how often it is asked, whichever of the four functions it is.
 pub trait Host {
     /// The host names' grammar: `str::to_lowercase` and `ServerAddress::parse`.
     spec fn names(&self) -> Names;
+    /// How many questions there have been.
+    spec fn questions(&self) -> nat;
     /// `str::to_lowercase`. Lower case stays as it is.
-    fn to_lowercase(&self, s: &str) -> (r: String)
-        ensures r@ == (self.names().lower)(s@), (self.names().lower)(r@) == r@;
+    fn to_lowercase(&mut self, s: &str) -> (r: String)
+        ensures
+            self.names() == old(self).names(), self.told() == old(self).told(), self.questions() == old(self).questions() + 1,
+            r@ == (self.names().lower)(s@), (self.names().lower)(r@) == r@;
     /// `ServerAddress::parse`. The host name in the result is in lower case.
-    fn parse(&self, s: &str) -> (r: Option<ServerAddress>)
-        ensures match r { Some(a) => (self.names().parse)(s@) == Some(a@) && lowered(self.names(), a@) == a@, None => (self.names().parse)(s@) is None };
+    fn parse(&mut self, s: &str) -> (r: Option<ServerAddress>)
+        ensures
+            self.names() == old(self).names(), self.told() == old(self).told(), self.questions() == old(self).questions() + 1,
+            match r { Some(a) => (self.names().parse)(s@) == Some(a@) && lowered(self.names(), a@) == a@, None => (self.names().parse)(s@) is None };
     /// Everything that `now` and `choose_n` have said, in order.
     spec fn told(&self) -> Seq<Told>;
     /// `DateTime::now()`, in milliseconds.
     fn now(&mut self) -> (r: i64)
-        ensures self.names() == old(self).names(), self.told() == old(self).told().push(Told::Time(r as int));
+        ensures self.names() == old(self).names(), self.told() == old(self).told().push(Told::Time(r as int)), self.questions() == old(self).questions() + 1;
     /// `choose_n`: `n` of the `len` positions in the list `from`, at random (all of them if there are no more).
     fn choose_n(&mut self, len: usize, n: usize, Ghost(from): Ghost<Seq<Addr>>) -> (r: Vec<usize>)
         requires from.len() == len,
         ensures
             self.names() == old(self).names(), self.told() == old(self).told().push(Told::Drawn { from, picked: positions(r@) }),
+            self.questions() == old(self).questions() + 1,
             r@.len() == if n <= len { n } else { len },
             forall|i: int| 0 <= i < r@.len() ==> #[trigger] r@[i] < len,
             forall|i: int, j: int| 0 <= i < j < r@.len() ==> #[trigger] r@[i] != #[trigger] r@[j];
@@ -36,6 +44,11 @@ pub open spec fn positions(v: Seq<usize>) -> Seq<int> { v.map_values(|i: usize| 
 
 /// The host is the one it was, and may have said more.
 pub open spec fn asked_more<H: Host>(old: &H, new: &H) -> bool { new.names() == old.names() && old.told().is_prefix_of(new.told()) }
+
+/// The host was asked about names, at most `n` times, and for nothing else.
+pub open spec fn only_names<H: Host>(old: &H, new: &H, n: nat) -> bool {
+    new.names() == old.names() && new.told() == old.told() && new.questions() <= old.questions() + n
+}
 
 /// What the host said in between.
 pub open spec fn said<H: Host>(old: &H, new: &H) -> Seq<Told> { new.told().skip(old.told().len() as int) }

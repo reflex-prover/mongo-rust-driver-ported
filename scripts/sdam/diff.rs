@@ -48,8 +48,9 @@ impl Host for Surroundings {
     // specification functions: never called
     fn names(&self) -> sdam_port::protocol::Sdam::table::Names { unreachable!() }
     fn told(&self) -> Seq<sdam_port::protocol::Sdam::table::Told> { unreachable!() }
-    fn to_lowercase(&self, s: &str) -> String { s.to_lowercase() }
-    fn parse(&self, s: &str) -> Option<ServerAddress> { up::parse(s).map(|a| address(&a)) }
+    fn questions(&self) -> vstd::prelude::nat { unreachable!() }
+    fn to_lowercase(&mut self, s: &str) -> String { s.to_lowercase() }
+    fn parse(&mut self, s: &str) -> Option<ServerAddress> { up::parse(s).map(|a| address(&a)) }
     fn now(&mut self) -> i64 { self.now.get() }
     fn choose_n(&mut self, len: usize, n: usize, _: Ghost<Seq<sdam_port::protocol::Sdam::hello::Addr>>) -> Vec<usize> {
         let mut r = Rng(self.random.get());

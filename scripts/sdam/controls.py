@@ -5,8 +5,10 @@ A case is (label, edits, how). An edit is (path under src/, old text, new text);
   "whole"  verify the whole case: the change breaks its users
   "in M"   verify module M only
   "ok"     the change must verify
+  "release" verify the whole case as it is compiled for a release, without debug assertions
+  "gate"   the change verifies, and a gate of check.sh must stop it (gates.py)
 What Verus must report for each is in expected.json."""
-from wrong_ports import ROUND_1
+from wrong_ports import ROUND_1, ROUND_2
 
 P = "ports/sdam/"
 M = "protocol/Sdam/"
@@ -202,13 +204,26 @@ CASES = [
     ("an error is viewed as what a check reported, whatever it is", [(Y, "                ErrorKind::InvalidAddress => Cause::BadName,\n", "                ErrorKind::InvalidAddress => Cause::Reported { error: 0 },\n")], "whole"),
     ("a compatibility error is viewed without its server", [(D, "ServerTooOld { address, max_wire_version } => Blame { at: address@,", "ServerTooOld { address, max_wire_version } => Blame { at: arbitrary(),")], "whole"),
     ("a second reading of the clock is not on the host's record", [
-        (Y, "self.told() == old(self).told().push(Told::Time(r as int));", "self.told() == old(self).told() || self.told() == old(self).told().push(Told::Time(r as int));")], "whole"),
+        (Y, "self.told() == old(self).told().push(Told::Time(r as int)), self", "(self.told() == old(self).told() || self.told() == old(self).told().push(Told::Time(r as int))), self")], "whole"),
+    ("the host does not count how often it is asked about a name", [
+        (Y, "self.told() == old(self).told(), self.questions() == old(self).questions() + 1,\n            r@ ==", "self.told() == old(self).told(),\n            r@ ==")], "whole"),
+    ("the claim forgets how often an operation may ask the host", [
+        (W, "        &&& self.host.questions() <= old.host.questions() + sp::most_questions(old.topology_description@, names_given(op))\n", "")], "whole"),
+    ("the specification lets an operation ask the host any number of times", [
+        (M + "table.rs", "{ 6 + 2 * t.servers.dom().len() + 3 * names }", "{ arbitrary() }")], "whole"),
     ("the host promises that every name parses", [(Y, "None => (self.names().parse)(s@) is None };", "None => false };")], "whole"),
     ("the host promises nothing of the positions it picks", [
         (Y, ",\n            forall|i: int, j: int| 0 <= i < j < r@.len() ==> #[trigger] r@[i] != #[trigger] r@[j];", ";")], "whole"),
     ("the worker asks for more: a reply with a set name", [
         (W, "    pub fn update_server(&mut self, address: &ServerAddress, reply: HelloReply, average_rtt: Duration)\n        requires old(self).inv(),",
          "    pub fn update_server(&mut self, address: &ServerAddress, reply: HelloReply, average_rtt: Duration)\n        requires old(self).inv(), reply.command_response.set_name is Some,")], "whole"),
+    # ---- the gates ----
+    ("a function of the port is not verified", [
+        (T, "\nverus! {\n", "\npub fn first(d: &TopologyDescription) -> &ServerDescription { &d.servers.entries[0].1 }\n\nverus! {\n")], "gate"),
+    ("the port implements a trait, and no contract speaks of it", [
+        (Y, "pub open spec fn nanos(", "impl Default for Duration {\n    fn default() -> Self { Duration { nanos: 1 } }\n}\n\npub open spec fn nanos(")], "gate"),
+    ("the port asks its surroundings for one thing more", [
+        (V, "    fn increment_operation_count(&self);\n", "    fn increment_operation_count(&self);\n    fn is_full(&self) -> bool { false }\n")], "gate"),
     # ---- the model ----
     ("the model lets any claim be trusted", [(M + "elections.rs", "claim_of(hello) is Some && !stale(claim_of(hello)->0, s.newest)", "claim_of(hello) is Some")], "whole"),
     ("the model lets a write go to any server", [(M + "elections.rs", "Event::Write { to } => s.is_set ==> s.primaries.contains_key(to),", "Event::Write { to } => true,")], "whole"),
@@ -247,4 +262,4 @@ CASES = [
         ("TopologyDescription::update", "topology.rs", "        // Record any compatibility error.\n", False),
         ("attempt_to_select_server", "server_selection.rs", "    let ghost picked = in_window_servers@[selected as int];\n", True),
     ]
-] + ROUND_1
+] + ROUND_1 + ROUND_2

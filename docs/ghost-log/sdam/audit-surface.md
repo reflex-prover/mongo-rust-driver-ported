@@ -13,27 +13,27 @@ The port's public entry points, with the names their `requires` clauses use: wha
 
 | Entry point | Where | Requires names | Ensures names |
 |---|---|---|---|
-| `run_client` | `src/ports/sdam/exec_bridge.rs:193` | `names`, `ok` | `all_said`, `client_ok`, `fixed`, `fixed_of`, `is`, `names`, `opened`, `told`, `view` |
-| `attempt_to_select_server` | `src/ports/sdam/server_selection.rs:641` | `filed`, `inv`, `sound`, `view` | `asked_more`, `avoided`, `choices`, `is_set`, `limits`, `staleness_ok`, `view` |
+| `run_client` | `src/ports/sdam/exec_bridge.rs:198` | `names`, `ok` | `all_questions`, `all_said`, `client_ok`, `fixed`, `fixed_of`, `is`, `names`, `opened`, `questions`, `told`, `view` |
+| `attempt_to_select_server` | `src/ports/sdam/server_selection.rs:641` | `filed`, `inv`, `sound`, `view` | `asked_more`, `avoided`, `choices`, `is_set`, `limits`, `questions`, `staleness_ok`, `view` |
 | `max_staleness` | `src/ports/sdam/server_selection.rs:73` | (none) | `nanos`, `view` |
 | `filter_servers_by_selection_criteria` | `src/ports/sdam/server_selection.rs:225` | `filed`, `sound`, `view` | `avoided`, `limits`, `lists`, `suitable`, `view` |
 | `retain_servers_within_latency_window` | `src/ports/sdam/server_selection.rs:552` | `lists`, `view` | `in_window`, `limits`, `lists`, `view` |
 | `verify_max_staleness` | `src/ports/sdam/server_selection.rs:199` | (none) | `no_longer` |
 | `advance_cluster_time` | `src/ports/sdam/topology.rs:339` | (none) | `keeps`, `view`, `with_cluster_time` |
 | `heartbeat_frequency` | `src/ports/sdam/topology.rs:198` | (none) | `heartbeat` |
-| `initialize` | `src/ports/sdam/topology.rs:117` | (none) | `initial`, `names`, `ok`, `view` |
+| `initialize` | `src/ports/sdam/topology.rs:117` | (none) | `initial`, `names`, `ok`, `only_names`, `view` |
 | `is_replica_set` | `src/ports/sdam/topology.rs:190` | (none) | `view` |
-| `primary` | `src/ports/sdam/topology.rs:529` | `inv` | `has_primary`, `view` |
-| `sync_hosts` | `src/ports/sdam/topology.rs:352` | `lowered`, `names`, `ok`, `view` | `addrs`, `asked_more`, `by_lot`, `keeps`, `names`, `ok`, `said`, `synced`, `view` |
-| `update` | `src/ports/sdam/topology.rs:883` | `names`, `ok` | `asked_more`, `names`, `ok`, `same_settings`, `stopped`, `updated`, `updates`, `view` |
-| `advance_cluster_time` | `src/ports/sdam/worker.rs:343` | `inv` | `did`, `inv`, `log_grows`, `view` |
-| `handle` | `src/ports/sdam/worker.rs:358` | `inv`, `names`, `ok` | `brings`, `did`, `inv`, `is`, `log_grows`, `names`, `recvd_gains`, `sent_same`, `view` |
-| `initialize` | `src/ports/sdam/worker.rs:244` | (none) | `all_said`, `consts`, `fixed`, `fixed_of`, `inv`, `names`, `opened`, `told`, `view` |
-| `mark_server_as_unknown` | `src/ports/sdam/worker.rs:310` | `inv` | `did`, `inv`, `log_grows`, `lowered`, `names`, `view` |
-| `select_server` | `src/ports/sdam/worker.rs:454` | `inv` | `avoided`, `choice_of`, `did`, `for_write`, `inv`, `log_grows`, `view` |
-| `start` | `src/ports/sdam/worker.rs:393` | `inv`, `names`, `ok` | `all_said`, `asked_more`, `fixed`, `inv`, `is`, `log_grows`, `names`, `recvd_gains`, `replies`, `sent_same`, `told`, `view` |
-| `sync_hosts` | `src/ports/sdam/worker.rs:327` | `inv`, `names`, `ok` | `addrs`, `did`, `inv`, `log_grows`, `view` |
-| `update_server` | `src/ports/sdam/worker.rs:285` | `inv` | `did`, `hello_op`, `inv`, `log_grows`, `names`, `view` |
+| `primary` | `src/ports/sdam/topology.rs:530` | `inv` | `has_primary`, `view` |
+| `sync_hosts` | `src/ports/sdam/topology.rs:352` | `lowered`, `names`, `ok`, `view` | `addrs`, `asked_more`, `by_lot`, `keeps`, `names`, `ok`, `questions`, `said`, `synced`, `view` |
+| `update` | `src/ports/sdam/topology.rs:891` | `names`, `ok` | `asked_more`, `because`, `names`, `names_with`, `ok`, `questions`, `same_settings`, `stopped`, `updated`, `updates`, `view` |
+| `advance_cluster_time` | `src/ports/sdam/worker.rs:369` | `inv` | `did`, `inv`, `log_grows`, `view` |
+| `handle` | `src/ports/sdam/worker.rs:384` | `inv`, `names`, `ok` | `brings`, `did`, `inv`, `is`, `log_grows`, `names`, `recvd_gains`, `sent_same`, `view` |
+| `initialize` | `src/ports/sdam/worker.rs:263` | (none) | `all_questions`, `all_said`, `consts`, `fixed`, `fixed_of`, `inv`, `names`, `opened`, `questions`, `told`, `view` |
+| `mark_server_as_unknown` | `src/ports/sdam/worker.rs:336` | `inv` | `did`, `inv`, `log_grows`, `lowered`, `names`, `view` |
+| `select_server` | `src/ports/sdam/worker.rs:482` | `inv` | `avoided`, `choice_of`, `did`, `for_write`, `inv`, `log_grows`, `view` |
+| `start` | `src/ports/sdam/worker.rs:419` | `inv`, `names`, `ok` | `all_questions`, `all_said`, `asked_more`, `fixed`, `inv`, `is`, `log_grows`, `names`, `questions`, `recvd_gains`, `replies`, `sent_same`, `told`, `view` |
+| `sync_hosts` | `src/ports/sdam/worker.rs:353` | `inv`, `names`, `ok` | `addrs`, `did`, `inv`, `log_grows`, `view` |
+| `update_server` | `src/ports/sdam/worker.rs:310` | `inv` | `did`, `hello_op`, `inv`, `log_grows`, `names`, `view` |
 
 ## Host contracts: traits implemented outside the verified region
 
@@ -45,23 +45,24 @@ Method declarations whose contracts every implementation the host supplies is as
 | `Predicate::says` | `src/ports/sdam/server_selection.rs:82` | (none) | (none) |
 | `ServerHandle::increment_operation_count` | `src/ports/sdam/server_selection.rs:104` | (none) | (none) |
 | `ServerHandle::operation_count` | `src/ports/sdam/server_selection.rs:103` | (none) | (none) |
-| `Host::choose_n` | `src/ports/sdam/types.rs:26` | (none) | `names`, `positions`, `told` |
-| `Host::names` | `src/ports/sdam/types.rs:13` | (none) | (none) |
-| `Host::now` | `src/ports/sdam/types.rs:23` | (none) | `names`, `told` |
-| `Host::parse` | `src/ports/sdam/types.rs:18` | (none) | `lowered`, `names`, `view` |
-| `Host::to_lowercase` | `src/ports/sdam/types.rs:15` | (none) | `names` |
-| `Host::told` | `src/ports/sdam/types.rs:21` | (none) | (none) |
+| `Host::choose_n` | `src/ports/sdam/types.rs:33` | (none) | `names`, `positions`, `questions`, `told` |
+| `Host::names` | `src/ports/sdam/types.rs:14` | (none) | (none) |
+| `Host::now` | `src/ports/sdam/types.rs:30` | (none) | `names`, `questions`, `told` |
+| `Host::parse` | `src/ports/sdam/types.rs:23` | (none) | `lowered`, `names`, `questions`, `told`, `view` |
+| `Host::questions` | `src/ports/sdam/types.rs:16` | (none) | (none) |
+| `Host::to_lowercase` | `src/ports/sdam/types.rs:18` | (none) | `names`, `questions`, `told` |
+| `Host::told` | `src/ports/sdam/types.rs:28` | (none) | (none) |
 
 | Category | Items | Lines | What it is |
 |---|---|---|---|
 | views | 32 | 163 | how the code's values read as the spec's (the meaning of every comparison the theorem makes) |
-| coupling | 29 | 184 | the invariant tying the code to the log and the log to the spec (`Couple`), with its certificates |
+| coupling | 31 | 198 | the invariant tying the code to the log and the log to the spec (`Couple`), with its certificates |
 | bindings | 28 | 100 | what the code emits or consumes against what the log records (the framework's obligations 2 and 3) |
-| other | 16 | 29 | definitions the name table did not place: read them |
+| other | 19 | 34 | definitions the name table did not place: read them |
 | library | 65 | 280 | the common library's visible definitions (shared by the four cases, read once) |
-| spec | 134 | 544 | the protocol specification (hand-written) |
+| spec | 137 | 547 | the protocol specification (hand-written) |
 | spec-generated | 2 | 2 | generated accessors of the specification (from the schema) |
-| **the case's own (views + scope + obligations + promises + coupling + bindings + trusted + other)** | | **476** | |
+| **the case's own (views + scope + obligations + promises + coupling + bindings + trusted + other)** | | **495** | |
 
 ## views (32 items, 163 lines)
 
@@ -73,36 +74,36 @@ how the code's values read as the spec's (the meaning of every comparison the th
 | `view` | `src/ports/sdam/hello.rs:14` | 13 |  |
 | `view` | `src/ports/sdam/server_selection.rs:47` | 13 |  |
 | `view` | `src/ports/sdam/topology.rs:87` | 13 |  |
-| `view` | `src/ports/sdam/types.rs:288` | 13 |  |
+| `view` | `src/ports/sdam/types.rs:301` | 13 |  |
 | `view` | `src/ports/sdam/topology.rs:20` | 10 |  |
-| `state` | `src/ports/sdam/worker.rs:184` | 9 | The state of the model's client, read off the code. |
+| `state` | `src/ports/sdam/worker.rs:201` | 9 | The state of the model's client, read off the code. |
 | `view` | `src/ports/sdam/server.rs:67` | 8 |  |
 | `view` | `src/ports/sdam/topology.rs:57` | 8 |  |
 | `view` | `src/ports/sdam/topology.rs:36` | 7 |  |
 | `view` | `src/ports/sdam/server.rs:37` | 6 |  |
 | `view` | `src/ports/sdam/server_selection.rs:93` | 6 |  |
-| `view` | `src/ports/sdam/types.rs:205` | 6 |  |
-| `number` | `src/ports/sdam/types.rs:97` | 5 | The number that the octets write. |
-| `topology_version` | `src/ports/sdam/types.rs:162` | 3 |  |
-| `addrs` | `src/ports/sdam/types.rs:237` | 1 |  |
-| `cluster_time` | `src/ports/sdam/types.rs:194` | 1 |  |
-| `id` | `src/ports/sdam/types.rs:154` | 1 |  |
-| `keys` | `src/ports/sdam/types.rs:312` | 1 |  |
+| `view` | `src/ports/sdam/types.rs:218` | 6 |  |
+| `number` | `src/ports/sdam/types.rs:110` | 5 | The number that the octets write. |
+| `topology_version` | `src/ports/sdam/types.rs:175` | 3 |  |
+| `addrs` | `src/ports/sdam/types.rs:250` | 1 |  |
+| `cluster_time` | `src/ports/sdam/types.rs:207` | 1 |  |
+| `id` | `src/ports/sdam/types.rs:167` | 1 |  |
+| `keys` | `src/ports/sdam/types.rs:325` | 1 |  |
 | `list` | `src/ports/sdam/hello.rs:61` | 1 |  |
-| `nanos` | `src/ports/sdam/types.rs:90` | 1 |  |
+| `nanos` | `src/ports/sdam/types.rs:103` | 1 |  |
 | `pairs` | `src/ports/sdam/hello.rs:62` | 1 |  |
-| `position` | `src/ports/sdam/types.rs:313` | 1 |  |
+| `position` | `src/ports/sdam/types.rs:326` | 1 |  |
 | `sets` | `src/ports/sdam/server_selection.rs:36` | 1 |  |
 | `state` | `src/ports/sdam/journal.rs:37` | 1 |  |
-| `text` | `src/ports/sdam/types.rs:43` | 1 |  |
+| `text` | `src/ports/sdam/types.rs:56` | 1 |  |
 | `texts` | `src/ports/sdam/hello.rs:60` | 1 |  |
-| `view` | `src/ports/sdam/types.rs:122` | 1 |  |
-| `view` | `src/ports/sdam/types.rs:174` | 1 |  |
-| `view` | `src/ports/sdam/types.rs:324` | 1 |  |
+| `view` | `src/ports/sdam/types.rs:135` | 1 |  |
+| `view` | `src/ports/sdam/types.rs:187` | 1 |  |
+| `view` | `src/ports/sdam/types.rs:337` | 1 |  |
 | `views` | `src/ports/sdam/topology.rs:84` | 1 |  |
 | `whole_number` | `src/ports/sdam/hello.rs:63` | 1 |  |
 
-## coupling (29 items, 184 lines)
+## coupling (31 items, 198 lines)
 
 the invariant tying the code to the log and the log to the spec (`Couple`), with its certificates.
 
@@ -114,28 +115,30 @@ the invariant tying the code to the log and the log to the spec (`Couple`), with
 | `arrow_servers` | `src/ports/sdam/worker.rs:35` | 16 |  |
 | `inv` | `src/ports/sdam/journal.rs:47` | 12 |  |
 | `does` | `src/ports/sdam/worker.rs:69` | 11 | The operation `op`, during which the host said `said`, is allowed to turn the description `t` into `u`, with the result it names. |
+| `did` | `src/ports/sdam/worker.rs:227` | 10 | The operation `op` was done, whole, and nothing else. |
 | `event` | `src/ports/sdam/worker.rs:94` | 10 | The action of the model that an operation is, if it is one. A selection that chose no server is none. An operation that asks for the primary is a write to th... |
 | `chooses` | `src/ports/sdam/worker.rs:81` | 9 |  |
-| `did` | `src/ports/sdam/worker.rs:210` | 9 | The operation `op` was done, whole, and nothing else. |
 | `did` | `src/ports/sdam/journal.rs:61` | 8 | The one action `e` was recorded, with what it took in and sent. |
-| `inv` | `src/ports/sdam/worker.rs:200` | 8 |  |
-| `fixed` | `src/ports/sdam/worker.rs:176` | 6 |  |
-| `nowhere` | `src/ports/sdam/worker.rs:120` | 6 |  |
+| `inv` | `src/ports/sdam/worker.rs:217` | 8 |  |
+| `names_given` | `src/ports/sdam/worker.rs:121` | 8 | How many host names come with an operation. |
+| `fixed` | `src/ports/sdam/worker.rs:193` | 6 |  |
+| `nowhere` | `src/ports/sdam/worker.rs:137` | 6 |  |
+| `all_questions` | `src/ports/sdam/worker.rs:131` | 5 | How often the host may have been asked for anything during all of them. |
 | `all_said` | `src/ports/sdam/worker.rs:114` | 5 | What the host said during all of them. |
-| `opened` | `src/ports/sdam/worker.rs:495` | 5 | The operations of the start: the settings, and in a load-balanced topology its one server. |
+| `opened` | `src/ports/sdam/worker.rs:523` | 5 | The operations of the start: the settings, and in a load-balanced topology its one server. |
 | `all_done` | `src/ports/sdam/worker.rs:105` | 4 |  |
 | `ok` | `src/ports/sdam/server.rs:77` | 4 | A type other than Unknown and LoadBalancer comes from a reply, and the address is in lower case. |
 | `ok` | `src/ports/sdam/topology.rs:102` | 4 | Every server is filed under its own address, in lower case. |
-| `inv` | `src/ports/sdam/types.rs:327` | 3 | No address twice. |
+| `inv` | `src/ports/sdam/types.rs:340` | 3 | No address twice. |
 | `ok` | `src/ports/sdam/exec_bridge.rs:114` | 3 |  |
-| `ok` | `src/ports/sdam/worker.rs:147` | 3 | The host names of a resolved seed list are in lower case. |
+| `ok` | `src/ports/sdam/worker.rs:164` | 3 | The host names of a resolved seed list are in lower case. |
 | `same_settings` | `src/ports/sdam/topology.rs:108` | 3 | What an update never changes. |
 | `before` | `src/ports/sdam/worker.rs:111` | 1 | The description that operation `k` found. |
 | `consts` | `src/ports/sdam/journal.rs:38` | 1 |  |
 | `filed` | `src/ports/sdam/server_selection.rs:248` | 1 | Every server is filed under its own address. |
 | `gained` | `src/ports/sdam/journal.rs:34` | 1 | What an action adds to the receive record. |
 | `handed` | `src/ports/sdam/journal.rs:18` | 1 |  |
-| `state_match` | `src/ports/sdam/worker.rs:198` | 1 | StateMatch: the state read off the code is the state that the log replays to. Two parts of it are the log's alone, because the driver keeps neither: - `trust... |
+| `state_match` | `src/ports/sdam/worker.rs:215` | 1 | StateMatch: the state read off the code is the state that the log replays to. Two parts of it are the log's alone, because the driver keeps neither: - `trust... |
 | `taken` | `src/ports/sdam/journal.rs:17` | 1 |  |
 
 ## bindings (28 items, 100 lines)
@@ -145,35 +148,35 @@ what the code emits or consumes against what the log records (the framework's ob
 | Definition | Where | Lines | Says |
 |---|---|---|---|
 | `client_run` | `src/ports/sdam/exec_bridge.rs:68` | 9 | The client's run: `st[c]` is the worker before its call `c`, and the last one is the worker at the end. |
-| `is` | `src/ports/sdam/worker.rs:157` | 9 | `op` is this message, taken in at some time. |
-| `choice_of` | `src/ports/sdam/worker.rs:485` | 8 |  |
+| `is` | `src/ports/sdam/worker.rs:174` | 9 | `op` is this message, taken in at some time. |
+| `choice_of` | `src/ports/sdam/worker.rs:513` | 8 |  |
 | `is` | `src/ports/sdam/exec_bridge.rs:119` | 8 | `op` is this input, done. |
-| `no_stale_server` | `src/ports/sdam/exec_bridge.rs:300` | 8 | Clause 2 on the description: a server of a replica set that it calls RSPrimary is not below (maxElectionId, maxSetVersion), but for the corner before 6.0 tha... |
-| `fixed_of` | `src/ports/sdam/worker.rs:503` | 7 |  |
+| `no_stale_server` | `src/ports/sdam/exec_bridge.rs:306` | 8 | Clause 2 on the description: a server of a replica set that it calls RSPrimary is not below (maxElectionId, maxSetVersion), but for the corner before 6.0 tha... |
+| `fixed_of` | `src/ports/sdam/worker.rs:531` | 7 |  |
 | `dst` | `src/ports/sdam/exec_bridge.rs:36` | 6 | A reply goes to the client, an operation to the member at its address. |
 | `io_ok` | `src/ports/sdam/journal.rs:40` | 6 |  |
-| `is_world` | `src/ports/sdam/exec_bridge.rs:352` | 6 | What the run is an instance of: a behavior of the model, which starts at the start, takes one step after another, and in which the client ends as the worker ... |
+| `is_world` | `src/ports/sdam/exec_bridge.rs:358` | 6 | What the run is an instance of: a behavior of the model, which starts at the start, takes one step after another, and in which the client ends as the worker ... |
 | `client_ok` | `src/ports/sdam/exec_bridge.rs:88` | 5 | What the worker's own code guarantees over a run: it started, and then each call did one operation. |
-| `members_ok` | `src/ports/sdam/exec_bridge.rs:341` | 5 | The members' part: each is a contract node (docs/ghost-log/sdam/host-contract.md). Its log is certified against the model's member: it wins elections in late... |
-| `replies` | `src/ports/sdam/worker.rs:169` | 5 | The replies among the messages, in order. |
-| `brings` | `src/ports/sdam/worker.rs:152` | 3 | The reply that this message brings, if it is one. |
+| `members_ok` | `src/ports/sdam/exec_bridge.rs:347` | 5 | The members' part: each is a contract node (docs/ghost-log/sdam/host-contract.md). Its log is certified against the model's member: it wins elections in late... |
+| `replies` | `src/ports/sdam/worker.rs:186` | 5 | The replies among the messages, in order. |
+| `brings` | `src/ports/sdam/worker.rs:169` | 3 | The reply that this message brings, if it is one. |
 | `asked` | `src/ports/sdam/exec_bridge.rs:130` | 1 | The criteria of an operation. Without any it asks for the primary. |
 | `at_close` | `src/ports/sdam/exec_bridge.rs:44` | 1 |  |
 | `call` | `src/ports/sdam/exec_bridge.rs:79` | 1 | One call of the worker did one operation. |
 | `called` | `src/ports/sdam/exec_bridge.rs:82` | 1 | Call `c` of a run did one operation. |
 | `carries` | `src/ports/sdam/exec_bridge.rs:25` | 1 |  |
 | `grew` | `src/ports/sdam/exec_bridge.rs:85` | 1 | Clause 1 at call `c`. |
-| `hello_op` | `src/ports/sdam/worker.rs:501` | 1 |  |
+| `hello_op` | `src/ports/sdam/worker.rs:529` | 1 |  |
 | `is_rcv` | `src/ports/sdam/exec_bridge.rs:42` | 1 |  |
 | `rcv_pos` | `src/ports/sdam/exec_bridge.rs:43` | 1 |  |
 | `reads` | `src/ports/sdam/exec_bridge.rs:33` | 1 |  |
 | `recorded` | `src/ports/sdam/exec_bridge.rs:34` | 1 |  |
 | `rx` | `src/ports/sdam/journal.rs:21` | 1 | The replies the log says were taken in. |
 | `shunned` | `src/ports/sdam/exec_bridge.rs:132` | 1 |  |
-| `stepped` | `src/ports/sdam/exec_bridge.rs:348` | 1 | World `k` takes one step of the model to the next. |
+| `stepped` | `src/ports/sdam/exec_bridge.rs:354` | 1 | World `k` takes one step of the model to the next. |
 | `tx` | `src/ports/sdam/journal.rs:23` | 1 | The operations the log says were sent. |
 
-## other (16 items, 29 lines)
+## other (19 items, 34 lines)
 
 definitions the name table did not place: read them.
 
@@ -182,19 +185,22 @@ definitions the name table did not place: read them.
 | `options_spec` | `src/ports/sdam/server_selection.rs:39` | 7 |  |
 | `lists` | `src/ports/sdam/server_selection.rs:131` | 4 | `v` lists the servers of `s`, by their descriptions in `m`. |
 | `limits` | `src/ports/sdam/server_selection.rs:219` | 3 |  |
+| `only_names` | `src/ports/sdam/types.rs:49` | 3 | The host was asked about names, at most `n` times, and for nothing else. |
 | `staleness_ok` | `src/ports/sdam/server_selection.rs:214` | 3 | The read preference asks for no staleness below the least that is allowed. `staleness_allowed` of the standard, but for sums that no `Duration` holds. |
-| `asked_more` | `src/ports/sdam/types.rs:38` | 1 | The host is the one it was, and may have said more. |
+| `asked_more` | `src/ports/sdam/types.rs:46` | 1 | The host is the one it was, and may have said more. |
 | `avoided` | `src/ports/sdam/server_selection.rs:195` | 1 |  |
+| `because` | `src/ports/sdam/topology.rs:979` | 1 | The error that has this cause. No topologyVersion comes with it: no command failed. |
 | `blame` | `src/ports/sdam/server.rs:55` | 1 |  |
-| `heartbeat` | `src/ports/sdam/topology.rs:1035` | 1 |  |
+| `heartbeat` | `src/ports/sdam/topology.rs:1056` | 1 |  |
 | `keeps` | `src/ports/sdam/topology.rs:113` | 1 | Neither the settings nor the compatibility error are touched. |
-| `names` | `src/ports/sdam/types.rs:13` | 1 | The host names' grammar: `str::to_lowercase` and `ServerAddress::parse`. |
+| `names` | `src/ports/sdam/types.rs:14` | 1 | The host names' grammar: `str::to_lowercase` and `ServerAddress::parse`. |
 | `no_longer` | `src/ports/sdam/server_selection.rs:210` | 1 | A sum that no `Duration` holds counts as the longest one. |
-| `positions` | `src/ports/sdam/types.rs:35` | 1 |  |
-| `said` | `src/ports/sdam/types.rs:41` | 1 | What the host said in between. |
+| `positions` | `src/ports/sdam/types.rs:43` | 1 |  |
+| `questions` | `src/ports/sdam/types.rs:16` | 1 | How many questions there have been. |
+| `said` | `src/ports/sdam/types.rs:54` | 1 | What the host said in between. |
 | `says` | `src/ports/sdam/server_selection.rs:82` | 1 |  |
-| `stopped` | `src/ports/sdam/topology.rs:958` | 1 | Why an update stopped, if it did. |
-| `told` | `src/ports/sdam/types.rs:21` | 1 | Everything that `now` and `choose_n` have said, in order. |
+| `stopped` | `src/ports/sdam/topology.rs:976` | 1 | What an update that stopped says. |
+| `told` | `src/ports/sdam/types.rs:28` | 1 | Everything that `now` and `choose_n` have said, in order. |
 
 ## library (65 items, 280 lines)
 
@@ -268,88 +274,88 @@ the common library's visible definitions (shared by the four cases, read once).
 | `view` | `src/protocol/ghost_log_handle.rs:470` | 1 | The history's records. |
 | `view` | `src/protocol/ghost_log_io.rs:34` | 1 | The messages, in the order they crossed. |
 
-## spec (134 items, 544 lines)
+## spec (137 items, 547 lines)
 
 the protocol specification (hand-written).
 
 | Definition | Where | Lines | Says |
 |---|---|---|---|
-| `acted` | `src/protocol/Sdam/table.rs:338` | 24 | The table: the topology type against the type of the server that was checked. `h` is its reply. |
+| `acted` | `src/protocol/Sdam/table.rs:348` | 24 | The table: the topology type against the type of the server that was checked. `h` is its reply. |
 | `client_after` | `src/protocol/Sdam/elections.rs:152` | 16 |  |
-| `update_rs_from_primary` | `src/protocol/Sdam/table.rs:295` | 13 |  |
+| `update_rs_from_primary` | `src/protocol/Sdam/table.rs:305` | 13 |  |
 | `client_can` | `src/protocol/Sdam/elections.rs:139` | 12 |  |
 | `suitable_among` | `src/protocol/Sdam/select.rs:118` | 12 | The suitable servers among `among`, for each topology type. |
 | `type_of` | `src/protocol/Sdam/hello.rs:75` | 12 | The table of section "type". A hidden member is RSOther whatever else it says. |
 | `members` | `src/protocol/Sdam/select.rs:105` | 11 | The members of a replica set that a read preference allows. |
-| `update_rs_with_primary_from_member` | `src/protocol/Sdam/table.rs:321` | 11 |  |
-| `update_rs_without_primary` | `src/protocol/Sdam/table.rs:309` | 11 |  |
+| `update_rs_with_primary_from_member` | `src/protocol/Sdam/table.rs:331` | 11 |  |
+| `update_rs_without_primary` | `src/protocol/Sdam/table.rs:319` | 11 |  |
 | `member_can` | `src/protocol/Sdam/elections.rs:182` | 9 |  |
-| `with_session_timeout` | `src/protocol/Sdam/table.rs:249` | 9 | `source: code`. The standard wants the least timeout of the data-bearing servers there are now; the code only ever lowers the one it has (findings.md, F5). |
+| `with_session_timeout` | `src/protocol/Sdam/table.rs:259` | 9 | `source: code`. The standard wants the least timeout of the data-bearing servers there are now; the code only ever lowers the one it has (findings.md, F5). |
 | `world_ok` | `src/protocol/Sdam/system.rs:107` | 9 |  |
 | `claim_of` | `src/protocol/Sdam/elections.rs:58` | 8 | What the reply claims, if it is a primary's. |
 | `first_tagged` | `src/protocol/Sdam/select.rs:87` | 8 | "tag sets are tried in order until a tag set matches at least one candidate server". |
 | `holds` | `src/protocol/Sdam/elections.rs:229` | 8 |  |
-| `initial` | `src/protocol/Sdam/table.rs:436` | 8 | "The hostname portion of each address MUST be normalized to lower-case." |
+| `initial` | `src/protocol/Sdam/table.rs:451` | 8 | "The hostname portion of each address MUST be normalized to lower-case." |
 | `member_after` | `src/protocol/Sdam/elections.rs:192` | 8 |  |
-| `named` | `src/protocol/Sdam/table.rs:173` | 8 | The servers that some names name. |
+| `named` | `src/protocol/Sdam/table.rs:183` | 8 | The servers that some names name. |
 | `newer` | `src/protocol/Sdam/elections.rs:48` | 8 | The newest tuple once a claim is trusted. Before 6.0 the version only grows, and the electionId is taken only with a version. |
 | `no_older_write` | `src/protocol/Sdam/elections.rs:258` | 8 | Clause 3: a write went to the server held to be the primary by the last claim trusted, and none that had been trusted before was newer. The order is the one ... |
 | `no_stale_primary` | `src/protocol/Sdam/elections.rs:247` | 8 | Clause 2: no server whose tuple is below the newest is held to be the primary. Before 6.0 the standard trusts a primary after one that reported a setVersion ... |
-| `synced` | `src/protocol/Sdam/table.rs:447` | 8 | Polling SRV Records, "For all verified host names": those that are gone are removed, "Hosts that have not changed, MUST be left alone", and new ones are adde... |
-| `updated` | `src/protocol/Sdam/table.rs:396` | 8 | The whole update with one new ServerDescription, but for the compatibility error, and why it stopped, if it did. |
+| `synced` | `src/protocol/Sdam/table.rs:462` | 8 | Polling SRV Records, "For all verified host names": those that are gone are removed, "Hosts that have not changed, MUST be left alone", and new ones are adde... |
+| `updated` | `src/protocol/Sdam/table.rs:406` | 8 | The whole update with one new ServerDescription, but for the compatibility error, and why it stopped, if it did. |
 | `writes_follow_elections` | `src/protocol/Sdam/system.rs:125` | 8 | What a write tells about elections, in a set of servers from 6.0 on: it went to a member that won the election of some term, no claim trusted before was of a... |
 | `below` | `src/protocol/Sdam/elections.rs:32` | 7 | The version-appropriate order. "Server versions 6.0 and beyond MUST order the tuple by `electionId` then `setVersion`"; before that, "ordering the tuple by `... |
 | `client_sends` | `src/protocol/Sdam/elections.rs:169` | 7 |  |
-| `with_cluster_time` | `src/protocol/Sdam/table.rs:269` | 7 | Driver Sessions, "Gossipping the cluster time": the greatest one that was seen. |
+| `with_cluster_time` | `src/protocol/Sdam/table.rs:279` | 7 | Driver Sessions, "Gossipping the cluster time": the greatest one that was seen. |
 | `world_step` | `src/protocol/Sdam/system.rs:88` | 7 | Node `i` takes the action `e`. |
-| `by_lot` | `src/protocol/Sdam/table.rs:459` | 6 | The same: "If srvMaxHosts is greater than zero and less than the number of valid hosts, valid new hosts MUST be randomly selected". The surroundings were ask... |
+| `by_lot` | `src/protocol/Sdam/table.rs:474` | 6 | The same: "If srvMaxHosts is greater than zero and less than the number of valid hosts, valid new hosts MUST be randomly selected". The surroundings were ask... |
 | `can` | `src/protocol/Sdam/system.rs:30` | 6 |  |
-| `checked` | `src/protocol/Sdam/table.rs:381` | 6 | The compatibility error is true of the servers there are now: it names one of those that the driver cannot talk to, and there is none only if the driver can ... |
+| `checked` | `src/protocol/Sdam/table.rs:391` | 6 | The compatibility error is true of the servers there are now: it names one of those that the driver cannot talk to, and there is none only if the driver can ... |
 | `fresh` | `src/protocol/Sdam/select.rs:66` | 6 | No staler than the read preference allows, judged by the primary, or without one by the secondary that wrote last. `source: code` for the primary itself: "No... |
 | `in_window` | `src/protocol/Sdam/select.rs:139` | 6 | "A ≤ RTT ≤ B", with A the shortest round trip time of a suitable server and B = A + localThresholdMS. A load balancer has none. |
-| `initial_type` | `src/protocol/Sdam/table.rs:424` | 6 | "Initial TopologyType", "Initial setName". |
-| `is_why` | `src/protocol/Sdam/table.rs:372` | 6 | The reason is true of the server. |
+| `initial_type` | `src/protocol/Sdam/table.rs:439` | 6 | "Initial TopologyType", "Initial setName". |
+| `is_why` | `src/protocol/Sdam/table.rs:382` | 6 | The reason is true of the server. |
 | `normalized` | `src/protocol/Sdam/table.rs:125` | 6 | "all hostnames in the hello or legacy hello response's "me", "hosts", "passives", and "arbiters" entries MUST be lower-cased." |
-| `session_timeout_of` | `src/protocol/Sdam/table.rs:232` | 6 | Minutes in nanoseconds; no more seconds than 64 bits hold. |
+| `session_timeout_of` | `src/protocol/Sdam/table.rs:242` | 6 | Minutes in nanoseconds; no more seconds than 64 bits hold. |
 | `sound` | `src/protocol/Sdam/link.rs:28` | 6 | Every RSPrimary said that it is one; there is at most one in a replica set, and none in a topology that is not known. |
 | `trusts` | `src/protocol/Sdam/link.rs:36` | 6 | The claim in a reply is trusted. |
 | `in_order` | `src/protocol/Sdam/elections.rs:215` | 5 | None of the claims was stale when it was trusted. |
 | `newest_grows` | `src/protocol/Sdam/elections.rs:239` | 5 | Clause 1: one step. The newest tuple does not go down, in the order of the primary that changed it. |
 | `newest_of` | `src/protocol/Sdam/elections.rs:208` | 5 | The newest tuple after a run of trusted claims. |
-| `updates` | `src/protocol/Sdam/table.rs:407` | 5 | The update turns `t` into `u`. One that was taken and ran to its end checks the compatibility error; any other leaves it as it was (`source: code`). |
-| `with_transactions` | `src/protocol/Sdam/table.rs:260` | 5 | `source: code`. |
+| `updates` | `src/protocol/Sdam/table.rs:417` | 5 | The update turns `t` into `u`. One that was taken and ran to its end checks the compatibility error; any other leaves it as it was (`source: code`). |
+| `with_transactions` | `src/protocol/Sdam/table.rs:270` | 5 | `source: code`. |
 | `eligible` | `src/protocol/Sdam/select.rs:97` | 4 | "Filter the suitable servers": by `maxStalenessSeconds` first, then by `tag_sets`. |
 | `greatest_write` | `src/protocol/Sdam/select.rs:53` | 4 | "the secondary with the greatest lastWriteDate" |
-| `least_timeout` | `src/protocol/Sdam/table.rs:242` | 4 | The least timeout among the data-bearing servers, where a server without one has the least. |
+| `least_timeout` | `src/protocol/Sdam/table.rs:252` | 4 | The least timeout among the data-bearing servers, where a server without one has the least. |
 | `suitable` | `src/protocol/Sdam/select.rs:133` | 4 | "Filter out any deprioritized server addresses. [...] If there are no suitable servers, perform the previous step again without filtering out deprioritized s... |
-| `verified` | `src/protocol/Sdam/table.rs:390` | 4 | "Verifying setName with TopologyType Single": "If the ServerDescription's setName is null or wrong, the ServerDescription MUST be replaced with a default Ser... |
+| `verified` | `src/protocol/Sdam/table.rs:400` | 4 | "Verifying setName with TopologyType Single": "If the ServerDescription's setName is null or wrong, the ServerDescription MUST be replaced with a default Ser... |
 | `won` | `src/protocol/Sdam/system.rs:97` | 4 | The member at `at` won the election of `term`, and the claim is that election's. |
-| `add_new` | `src/protocol/Sdam/table.rs:205` | 3 | "if address is not in topologyDescription.servers: add new default ServerDescription of type "Unknown"" |
+| `add_new` | `src/protocol/Sdam/table.rs:215` | 3 | "if address is not in topologyDescription.servers: add new default ServerDescription of type "Unknown"" |
 | `after` | `src/protocol/Sdam/system.rs:37` | 3 |  |
-| `check_if_has_primary` | `src/protocol/Sdam/table.rs:158` | 3 | "Set TopologyType to ReplicaSetWithPrimary if there is an RSPrimary in TopologyDescription.servers, otherwise set it to ReplicaSetNoPrimary." |
+| `check_if_has_primary` | `src/protocol/Sdam/table.rs:164` | 3 | "Set TopologyType to ReplicaSetWithPrimary if there is an RSPrimary in TopologyDescription.servers, otherwise set it to ReplicaSetNoPrimary." |
 | `choices` | `src/protocol/Sdam/select.rs:147` | 3 | The servers an operation may be given. |
 | `client_start` | `src/protocol/Sdam/elections.rs:91` | 3 |  |
-| `data_bearing` | `src/protocol/Sdam/table.rs:227` | 3 |  |
+| `data_bearing` | `src/protocol/Sdam/table.rs:237` | 3 |  |
 | `fresh_enough` | `src/protocol/Sdam/select.rs:82` | 3 |  |
 | `half_told` | `src/protocol/Sdam/elections.rs:222` | 3 | Some primary reported a setVersion without an electionId. |
 | `heard` | `src/protocol/Sdam/link.rs:44` | 3 | The description was `t`, and is `u` after the reply. |
-| `invalid_me` | `src/protocol/Sdam/table.rs:221` | 3 | "description.address != description.me". `None` if `me` names no server. A server that does not report `me` is kept (`source: code`). |
-| `invalidate_others` | `src/protocol/Sdam/table.rs:216` | 3 | "if server.address != serverDescription.address: if server.type is RSPrimary: [...] replace the server with a default ServerDescription of type "Unknown"" |
-| `keep_only` | `src/protocol/Sdam/table.rs:210` | 3 | "if server.address not in serverDescription's "hosts", "passives", or "arbiters": remove the server" |
+| `invalid_me` | `src/protocol/Sdam/table.rs:231` | 3 | "description.address != description.me". `None` if `me` names no server. A server that does not report `me` is kept (`source: code`). |
+| `invalidate_others` | `src/protocol/Sdam/table.rs:226` | 3 | "if server.address != serverDescription.address: if server.type is RSPrimary: [...] replace the server with a default ServerDescription of type "Unknown"" |
+| `keep_only` | `src/protocol/Sdam/table.rs:220` | 3 | "if server.address not in serverDescription's "hosts", "passives", or "arbiters": remove the server" |
 | `lag` | `src/protocol/Sdam/select.rs:38` | 3 | `S.lastUpdateTime - S.lastWriteDate`, in milliseconds. |
 | `lower_all` | `src/protocol/Sdam/table.rs:120` | 3 |  |
 | `lower_version` | `src/protocol/Sdam/elections.rs:26` | 3 |  |
-| `lowered` | `src/protocol/Sdam/table.rs:431` | 3 |  |
+| `lowered` | `src/protocol/Sdam/table.rs:446` | 3 |  |
 | `member_sends` | `src/protocol/Sdam/elections.rs:201` | 3 |  |
-| `names_parse` | `src/protocol/Sdam/table.rs:168` | 3 | Every one of them names a server. |
-| `noted` | `src/protocol/Sdam/table.rs:277` | 3 |  |
+| `names_parse` | `src/protocol/Sdam/table.rs:178` | 3 | Every one of them names a server. |
+| `noted` | `src/protocol/Sdam/table.rs:287` | 3 |  |
 | `older_election` | `src/protocol/Sdam/elections.rs:22` | 3 |  |
-| `outdated` | `src/protocol/Sdam/table.rs:144` | 3 | "topologyVersion Comparison": the new one is older only if both are there, of one process, and its counter is smaller. |
+| `outdated` | `src/protocol/Sdam/table.rs:150` | 3 | "topologyVersion Comparison": the new one is older only if both are there, of one process, and its counter is smaller. |
 | `primaries` | `src/protocol/Sdam/link.rs:14` | 3 | The servers that the description calls RSPrimary, each with its claim. |
-| `replied` | `src/protocol/Sdam/table.rs:133` | 3 | The description of a server that replied. |
+| `replied` | `src/protocol/Sdam/table.rs:139` | 3 | The description of a server that replied. |
 | `says_primary` | `src/protocol/Sdam/hello.rs:70` | 3 | "drivers MUST first check for the `isWritablePrimary` field and fall back to checking for an `ismaster` field if `isWritablePrimary` was not found." |
 | `sends` | `src/protocol/Sdam/system.rs:41` | 3 |  |
-| `server_incompatible` | `src/protocol/Sdam/table.rs:367` | 3 | "Checking wire protocol compatibility". |
+| `server_incompatible` | `src/protocol/Sdam/table.rs:377` | 3 | "Checking wire protocol compatibility". |
 | `set_ok` | `src/protocol/Sdam/system.rs:119` | 3 | Later elections have greater electionIds: "the electionId is guaranteed monotonic without relying on any clock synchronization" (from MongoDB 3.2.1 on). |
 | `shows` | `src/protocol/Sdam/link.rs:19` | 3 | The description is what the client believes. |
 | `stale` | `src/protocol/Sdam/elections.rs:43` | 3 | The claim is a stale primary's. Before 6.0 the two are compared only if neither lacks a part. |
@@ -358,8 +364,8 @@ the protocol specification (hand-written).
 | `tagged` | `src/protocol/Sdam/select.rs:31` | 3 | "`T` is a subset of `S`". A server without tags has none. |
 | `tells` | `src/protocol/Sdam/elections.rs:178` | 3 | The reply tells what the member is: a primary, in the election it won last and with its configuration, or none. |
 | `trigger_of` | `src/protocol/Sdam/system.rs:46` | 3 | What starts an action: a reply, or nothing from outside. The index of a log entry is not used: a message names its addresses. |
-| `update_unknown_with_standalone` | `src/protocol/Sdam/table.rs:333` | 3 |  |
-| `version_of` | `src/protocol/Sdam/table.rs:139` | 3 |  |
+| `update_unknown_with_standalone` | `src/protocol/Sdam/table.rs:343` | 3 |  |
+| `version_of` | `src/protocol/Sdam/table.rs:145` | 3 |  |
 | `all_before` | `src/protocol/Sdam/elections.rs:227` | 1 |  |
 | `all_modern` | `src/protocol/Sdam/elections.rs:226` | 1 |  |
 | `all_say_so` | `src/protocol/Sdam/link.rs:25` | 1 |  |
@@ -373,40 +379,43 @@ the protocol specification (hand-written).
 | `client_safe` | `src/protocol/Sdam/elections.rs:267` | 1 |  |
 | `dinit` | `src/protocol/Sdam/system.rs:306` | 1 |  |
 | `dnext` | `src/protocol/Sdam/system.rs:310` | 1 |  |
-| `drawn` | `src/protocol/Sdam/table.rs:467` | 1 | The members of the list at the positions that were picked. |
+| `drawn` | `src/protocol/Sdam/table.rs:482` | 1 | The members of the list at the positions that were picked. |
 | `dst_ok` | `src/protocol/Sdam/system.rs:73` | 1 |  |
 | `enabled` | `src/protocol/Sdam/system.rs:61` | 1 |  |
 | `failed_server` | `src/protocol/Sdam/table.rs:113` | 1 | "replace [it] with a default ServerDescription of type "Unknown"", with the reason. |
 | `for_write` | `src/protocol/Sdam/select.rs:80` | 1 | "Write operations": "only an available primary is suitable for write operations", as for a read of mode Primary. |
 | `forgot` | `src/protocol/Sdam/link.rs:48` | 1 |  |
 | `has` | `src/protocol/Sdam/select.rs:26` | 1 |  |
-| `has_primary` | `src/protocol/Sdam/table.rs:154` | 1 |  |
+| `has_primary` | `src/protocol/Sdam/table.rs:160` | 1 |  |
 | `has_tag` | `src/protocol/Sdam/select.rs:28` | 1 |  |
-| `hello_of` | `src/protocol/Sdam/table.rs:137` | 1 |  |
+| `hello_of` | `src/protocol/Sdam/table.rs:143` | 1 |  |
 | `init` | `src/protocol/Sdam/system.rs:59` | 1 |  |
 | `is_set` | `src/protocol/Sdam/link.rs:11` | 1 |  |
 | `label_compatible` | `src/protocol/Sdam/system.rs:72` | 1 |  |
 | `last_write` | `src/protocol/Sdam/select.rs:35` | 1 |  |
-| `later` | `src/protocol/Sdam/table.rs:266` | 1 |  |
-| `listed` | `src/protocol/Sdam/table.rs:162` | 1 |  |
-| `listed_names` | `src/protocol/Sdam/table.rs:165` | 1 | "hosts", "passives", and "arbiters". |
-| `listed_servers` | `src/protocol/Sdam/table.rs:182` | 1 |  |
+| `later` | `src/protocol/Sdam/table.rs:276` | 1 |  |
+| `listed` | `src/protocol/Sdam/table.rs:168` | 1 |  |
+| `listed_names` | `src/protocol/Sdam/table.rs:171` | 1 | "hosts", "passives", and "arbiters". |
+| `listed_servers` | `src/protocol/Sdam/table.rs:192` | 1 |  |
 | `marked` | `src/protocol/Sdam/table.rs:118` | 1 |  |
 | `member_in` | `src/protocol/Sdam/system.rs:83` | 1 |  |
 | `member_start` | `src/protocol/Sdam/elections.rs:106` | 1 |  |
 | `millis` | `src/protocol/Sdam/select.rs:58` | 1 |  |
+| `most_questions` | `src/protocol/Sdam/table.rs:426` | 1 | How often the driver may ask its surroundings for anything (the time, a random choice, or what a name is) during one operation, given the number of host name... |
+| `names_in` | `src/protocol/Sdam/table.rs:174` | 1 | How many host names a reply has. |
+| `names_with` | `src/protocol/Sdam/table.rs:175` | 1 |  |
 | `new_server` | `src/protocol/Sdam/table.rs:110` | 1 | "add new default ServerDescription of type "Unknown"" |
-| `no_more` | `src/protocol/Sdam/table.rs:239` | 1 |  |
+| `no_more` | `src/protocol/Sdam/table.rs:249` | 1 |  |
 | `nothing` | `src/protocol/Sdam/elections.rs:89` | 1 |  |
 | `of_type` | `src/protocol/Sdam/select.rs:102` | 1 |  |
-| `put` | `src/protocol/Sdam/table.rs:150` | 1 |  |
-| `remove` | `src/protocol/Sdam/table.rs:151` | 1 |  |
+| `put` | `src/protocol/Sdam/table.rs:156` | 1 |  |
+| `remove` | `src/protocol/Sdam/table.rs:157` | 1 |  |
 | `says_so` | `src/protocol/Sdam/link.rs:23` | 1 |  |
 | `start_of` | `src/protocol/Sdam/system.rs:85` | 1 |  |
 | `term` | `src/protocol/Sdam/elections.rs:109` | 1 | The term of the last election it won. |
-| `typed` | `src/protocol/Sdam/table.rs:152` | 1 |  |
+| `typed` | `src/protocol/Sdam/table.rs:158` | 1 |  |
 | `whole` | `src/protocol/Sdam/elections.rs:40` | 1 |  |
-| `wire` | `src/protocol/Sdam/table.rs:364` | 1 | A version that is not reported counts as 0. |
+| `wire` | `src/protocol/Sdam/table.rs:374` | 1 | A version that is not reported counts as 0. |
 | `won_by` | `src/protocol/Sdam/system.rs:105` | 1 |  |
 
 ## spec-generated (2 items, 2 lines)
