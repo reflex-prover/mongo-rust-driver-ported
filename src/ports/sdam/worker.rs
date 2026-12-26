@@ -1,9 +1,10 @@
 //! The operations on the topology, one at a time: `TopologyWorker` of driver/src/sdam/topology.rs, as far as it changes the topology
 //! description, and `select_server` of driver/src/client.rs, one attempt. Each operation is recorded with the description it left.
 use vstd::prelude::*;
-use crate::protocol::ghost_log_core::log_grows;
+use crate::protocol::ghost_log_core::{lemma_log_grows_refl, lemma_log_grows_trans, log_grows};
 use crate::protocol::ghost_log_handle::GHist;
-use crate::protocol::Sdam::elections::{client_after, client_can, client_sends, client_start, newest_grows, Event, Msg};
+use crate::protocol::ghost_log_io::{recvd_gains, sent_same};
+use crate::protocol::Sdam::elections::{Client, Event, Msg};
 use crate::protocol::Sdam::hello::{Addr, ClusterTime as SpecClusterTime, Hello};
 use crate::protocol::Sdam::link::*;
 use crate::protocol::Sdam::select as sel;
@@ -127,6 +128,11 @@ impl UpdateMessage {
         self matches UpdateMessage::SyncHosts(hosts) ==> forall|i: int| 0 <= i < hosts@.len() ==> lowered(n, (#[trigger] hosts@[i])@) == hosts@[i]@
     }
 
+    /// The reply that this message brings, if it is one.
+    pub open spec fn brings(&self, n: Names) -> Seq<Msg> {
+        match self { UpdateMessage::ServerUpdate { address, reply, .. } => seq![Msg::Hello { at: lowered(n, address@), hello: reply@ }], _ => seq![] }
+    }
+
     /// `op` is this message, taken in at some time.
     pub open spec fn is(&self, n: Names, op: Op) -> bool {
         match self {
@@ -139,6 +145,13 @@ impl UpdateMessage {
     }
 }
 
+/// The replies among the messages, in order.
+pub open spec fn replies(n: Names, messages: Seq<UpdateMessage>) -> Seq<Msg>
+    decreases messages.len(),
+{
+    if messages.len() == 0 { seq![] } else { replies(n, messages.drop_last()) + messages.last().brings(n) }
+}
+
 impl<H: Host> Worker<H> {
     pub open spec fn fixed(&self) -> Fixed {
         Fixed {
@@ -147,11 +160,28 @@ impl<H: Host> Worker<H> {
         }
     }
 
+    /// The state of the model's client, read off the code.
+    pub open spec fn state(&self) -> Client {
+        Client {
+            is_set: is_set(self.topology_description@), // [code]
+            newest: self.topology_description@.newest, // [code]
+            primaries: primaries(self.topology_description@), // [code]
+            trusted: self.journal.state().trusted, // [replay]
+            writes: self.journal.state().writes, // [replay]
+        }
+    }
+
+    /// StateMatch: the state read off the code is the state that the log replays to. Two parts of it are the log's alone, because the
+    /// driver keeps neither:
+    /// - `trusted`: every claim that was believed. when: always. relation: the greatest of them is `newest`, which the code has.
+    /// - `writes`: every write that was sent. when: always. relation: each went to a server that was in `primaries` then.
+    pub open spec fn state_match(&self) -> bool { self.state() == self.journal.state() }
+
     pub open spec fn inv(&self) -> bool {
         &&& self.topology_description.ok(self.host.names())
         &&& sound(self.topology_description@)
         &&& self.journal.inv()
-        &&& shows(self.topology_description@, self.journal.state())
+        &&& self.state_match()
         &&& all_done(self.fixed(), self.history@@)
         &&& self.history@@.last().1 == self.topology_description@
     }
@@ -167,26 +197,24 @@ impl<H: Host> Worker<H> {
         }
     }
 
-    /// The end of every operation: the action it is, and the operation itself, are recorded.
+    /// The end of every operation: it is recorded with the description that it left.
     // [port, T8]
     fn close(&mut self, Ghost(was): Ghost<Self>, Ghost(op): Ghost<Op>)
         requires
-            was.inv(), old(self).host == was.host, old(self).fixed() == was.fixed(), old(self).journal == was.journal, old(self).history == was.history,
-            old(self).topology_description.ok(was.host.names()),
+            was.inv(), old(self).host == was.host, old(self).fixed() == was.fixed(), old(self).history == was.history,
+            old(self).topology_description.ok(was.host.names()), sound(old(self).topology_description@), old(self).journal.inv(), old(self).state_match(),
+            old(self).journal.consts() == was.journal.consts(),
             does(was.fixed(), was.topology_description@, op, old(self).topology_description@),
-            !(op is Start) && !(op is Select),
-            ({
-                let e = event(was.fixed(), was.topology_description@, op, old(self).topology_description@)->0;
-                &&& client_can(was.journal.state(), e) && shows(old(self).topology_description@, client_after(was.journal.state(), e)) && sound(old(self).topology_description@)
-            }),
-        ensures self.did(&was, op), self.topology_description == old(self).topology_description,
+            !(op is Start),
+            match event(was.fixed(), was.topology_description@, op, old(self).topology_description@) {
+                Some(e) => old(self).journal.did(was.journal, e),
+                None => old(self).journal == was.journal,
+            },
+        ensures self.did(&was, op), self.topology_description == old(self).topology_description, self.journal == old(self).journal,
     {
-        let ghost t = was.topology_description@;
-        let ghost u = self.topology_description@;
-        self.journal.act(Ghost(event(was.fixed(), t, op, u)->0));
         proof {
-            self.history.borrow_mut().push((op, u));
-            lemma_longer(self.fixed(), was.history@@, op, u);
+            self.history.borrow_mut().push((op, self.topology_description@));
+            lemma_longer(self.fixed(), was.history@@, op, self.topology_description@);
         }
     }
 
@@ -205,7 +233,7 @@ impl<H: Host> Worker<H> {
         let mut journal = Journal::new(Ghost(c));
         let ghost u = topology_description@;
         proof { starts(host.names(), options@); }
-        journal.act(Ghost(forgot(u)));
+        journal.note(Ghost(forgot(u)));
         let ghost first = (Op::Start { settings: options@ }, u);
         let tracked history = GHist::<(Op, Topology)>::new(seq![first]);
         let mut r = Worker { host, topology_description, journal, history: Tracked(history) };
@@ -221,6 +249,7 @@ impl<H: Host> Worker<H> {
             let ghost at = base.address@;
             let _ = r.topology_description.update(&r.host, base);
             proof { balancer_is_forgotten(r.host.names(), was.topology_description@, at, was.journal.state()); }
+            r.journal.note(Ghost(forgot(r.topology_description@)));
             r.close(Ghost(was), Ghost(Op::Balancer { at }));
             proof { assert(r.journal.received@@ =~= Seq::<Msg>::empty() && r.journal.sent@@ =~= Seq::<Msg>::empty()); }
         }
@@ -240,6 +269,7 @@ impl<H: Host> Worker<H> {
         let ghost at = sd.address@;
         let _ = self.topology_description.update(&self.host, sd);
         proof { hello_is_heard(self.host.names(), was.topology_description@, at, hello, average_rtt.nanos as nat, updated, was.journal.state()); }
+        self.journal.hear(Ghost(heard(self.host.names(), was.topology_description@, at, hello, average_rtt.nanos as nat, updated)));
         self.close(Ghost(was), Ghost(hello_op(was.host.names(), address@, hello, average_rtt, updated)));
     }
 
@@ -254,6 +284,7 @@ impl<H: Host> Worker<H> {
         let ghost at = description.address@;
         let _ = self.topology_description.update(&self.host, description);
         proof { failure_is_forgotten(self.host.names(), was.topology_description@, at, error@, was.journal.state()); }
+        self.journal.note(Ghost(forgot(self.topology_description@)));
         self.close(Ghost(was), Ghost(Op::Failed { at, failure: error@ }));
     }
 
@@ -267,6 +298,7 @@ impl<H: Host> Worker<H> {
         let ghost wanted = addrs(hosts@);
         self.topology_description.sync_hosts(&self.host, hosts);
         proof { sync_is_forgotten(was.topology_description@, wanted, was.fixed().max_hosts, self.topology_description@, was.journal.state()); }
+        self.journal.note(Ghost(forgot(self.topology_description@)));
         self.close(Ghost(was), Ghost(Op::Hosts { hosts: wanted }));
     }
 
@@ -279,6 +311,7 @@ impl<H: Host> Worker<H> {
         let ghost was = *self;
         self.topology_description.advance_cluster_time(to);
         proof { time_is_forgotten(was.topology_description@, to@, was.journal.state()); }
+        self.journal.note(Ghost(forgot(self.topology_description@)));
         self.close(Ghost(was), Ghost(Op::ClusterTime { time: to@ }));
     }
 
@@ -287,6 +320,7 @@ impl<H: Host> Worker<H> {
     pub fn handle(&mut self, message: UpdateMessage)
         requires old(self).inv(), message.ok(old(self).host.names()),
         ensures exists|op: Op| #[trigger] message.is(old(self).host.names(), op) && self.did(old(self), op),
+            recvd_gains(old(self).journal.received@@, self.journal.received@@, message.brings(old(self).host.names())), sent_same(old(self).journal.sent@@, self.journal.sent@@),
     {
         let ghost n = self.host.names();
         let ghost m = message;
@@ -322,6 +356,8 @@ impl<H: Host> Worker<H> {
             self.history@@.len() == old(self).history@@.len() + messages@.len(),
             old(self).history@@.is_prefix_of(self.history@@),
             forall|i: int| 0 <= i < messages@.len() ==> (#[trigger] messages@[i]).is(self.host.names(), self.history@@[old(self).history@@.len() + i].0),
+            log_grows(old(self).journal.log@@, self.journal.log@@), sent_same(old(self).journal.sent@@, self.journal.sent@@),
+            recvd_gains(old(self).journal.received@@, self.journal.received@@, replies(self.host.names(), messages@)),
     {
         let mut messages = messages;
         let ghost all = messages@;
@@ -329,6 +365,10 @@ impl<H: Host> Worker<H> {
         let ghost h0 = self.history@@;
         let mut left = messages.len();
         messages.reverse();
+        proof {
+            lemma_log_grows_refl(self.journal.log@@);
+            assert(self.journal.received@@ =~= old(self).journal.received@@ + replies(n, all.take(0)));
+        }
         while left > 0
             invariant
                 left == messages@.len(), left <= all.len(), self.inv(), self.host == old(self).host, self.fixed() == old(self).fixed(), n == self.host.names(),
@@ -336,6 +376,8 @@ impl<H: Host> Worker<H> {
                 forall|i: int| 0 <= i < left ==> #[trigger] messages@[i] == all[all.len() - 1 - i],
                 self.history@@.len() == h0.len() + (all.len() - left), h0.is_prefix_of(self.history@@), h0 == old(self).history@@,
                 forall|i: int| 0 <= i < all.len() - left ==> (#[trigger] all[i]).is(n, self.history@@[h0.len() + i].0),
+                log_grows(old(self).journal.log@@, self.journal.log@@), sent_same(old(self).journal.sent@@, self.journal.sent@@),
+                self.journal.received@@ == old(self).journal.received@@ + replies(n, all.take(all.len() - left)),
             decreases left,
         {
             let ghost before = *self;
@@ -345,6 +387,9 @@ impl<H: Host> Worker<H> {
                 self.handle(message);
                 proof {
                     let op = choose|op: Op| #[trigger] message.is(n, op) && self.did(&before, op);
+                    lemma_log_grows_trans(old(self).journal.log@@, before.journal.log@@, self.journal.log@@);
+                    assert(all.take(k + 1).drop_last() =~= all.take(k) && all.take(k + 1).last() == message);
+                    assert(self.journal.received@@ =~= old(self).journal.received@@ + replies(n, all.take(k + 1)));
                     assert(self.history@@[h0.len() + k].0 == op);
                     assert forall|i: int| 0 <= i < k + 1 implies (#[trigger] all[i]).is(n, self.history@@[h0.len() + i].0) by {
                         if i < k { assert(self.history@@[h0.len() + i] == before.history@@[h0.len() + i]); }
@@ -353,6 +398,7 @@ impl<H: Host> Worker<H> {
             }
             left -= 1;
         }
+        proof { assert(all.take(all.len() as int) =~= all); }
     }
 
     /// One attempt of `select_server`. No criteria: the operation is a write, or a read with the default read preference.
@@ -378,12 +424,9 @@ impl<H: Host> Worker<H> {
             let ghost a = selected.address@;
             let ghost e = if criteria is None { Event::Write { to: a } } else { Event::Read { to: a } };
             proof { if criteria is None { write_is_allowed(t, avoided(deprioritized), was.fixed().limits, a, was.journal.state()); } }
-            self.journal.act(Ghost(e));
+            self.journal.hand_out(Ghost(e));
         }
-        proof {
-            self.history.borrow_mut().push((op, t));
-            lemma_longer(self.fixed(), was.history@@, op, t);
-        }
+        self.close(Ghost(was), Ghost(op));
         r
     }
 }

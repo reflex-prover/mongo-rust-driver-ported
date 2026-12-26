@@ -62,8 +62,8 @@ impl Journal {
         &&& self.inv() && self.consts() == old.consts()
         &&& self.state() == client_after(old.state(), e)
         &&& newest_grows(old.state(), self.state())
-        &&& self.received@@ == old.received@@ + gained(e)
-        &&& self.sent@@ == old.sent@@ + client_sends(e)
+        &&& recvd_gains(old.received@@, self.received@@, gained(e))
+        &&& sent_gains(old.sent@@, self.sent@@, client_sends(e))
         &&& log_grows::<P>(old.log@@, self.log@@)
     }
 
@@ -84,8 +84,29 @@ impl Journal {
         Journal { log: Tracked(log), received: Tracked(received), sent: Tracked(sent), input: Tracked(input), output: Tracked(output) }
     }
 
-    /// Records the action `e`. The driver calls it where the reply was handed to it, or where it hands the selected server out.
-    pub fn act(&mut self, Ghost(e): Ghost<Event>)
+    /// A reply was handed to the driver.
+    pub fn hear(&mut self, Ghost(e): Ghost<Event>)
+        requires old(self).inv(), client_can(old(self).state(), e), e is Hear,
+        ensures self.did(*old(self), e),
+    { self.act(Ghost(e)); }
+
+    /// The driver hands out the server that it chose for an operation.
+    pub fn hand_out(&mut self, Ghost(e): Ghost<Event>)
+        requires old(self).inv(), client_can(old(self).state(), e), e is Write || e is Read,
+        ensures self.did(*old(self), e),
+    { self.act(Ghost(e)); }
+
+    /// Something happened inside the driver. Nothing crosses.
+    pub fn note(&mut self, Ghost(e): Ghost<Event>)
+        requires old(self).inv(), client_can(old(self).state(), e), e is Forget,
+        ensures self.did(*old(self), e), self.received@@ == old(self).received@@, self.sent@@ == old(self).sent@@,
+    {
+        self.act(Ghost(e));
+        proof { assert(self.received@@ =~= old(self).received@@ && self.sent@@ =~= old(self).sent@@); }
+    }
+
+    /// Records the action `e`.
+    fn act(&mut self, Ghost(e): Ghost<Event>)
         requires old(self).inv(), client_can(old(self).state(), e),
         ensures self.did(*old(self), e),
     {
