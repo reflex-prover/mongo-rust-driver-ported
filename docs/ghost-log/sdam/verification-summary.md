@@ -44,7 +44,7 @@ history has all that the host said.
 
 ## Results
 
-Run on 2026-12-26 with Verus 0.2026.12.20.7c69201. The logs are in [evidence/](evidence/). Everything ran on this repository's commit `f0c3359`; the next one adds
+Run on 2026-12-26 with Verus 0.2026.12.20.7c69201. The logs are in [evidence/](evidence/). Everything ran on this repository's commit `15dda99`; the next one adds
 the logs and this section.
 
 - `check.sh`: 601 verified, 0 errors, with debug assertions and without; no trusted items; 61 public functions of the port, each with its contract in `contracts.rs`, and
@@ -53,9 +53,9 @@ the logs and this section.
   these. The 6 alternative fixes are accepted. Among the wrong versions are all wrong ports of the reviews: 25 of round 1, 15 of round 2, 18 of round 3, 20 of round 4, and the reviewers' five
   probes ([spec-changes.md](spec-changes.md)). Of the 78, Verus accepts five and a gate stops them: two from round 2, one of which Verus rejects as a release build, two from round 3 and one from
   round 4. Two of the probes are stopped by a gate too.
-- `diff.sh`: the port and unmodified upstream agree after every step of 20,000 random histories (182,982 steps, 176,597 selections, of which 41,767 had a server to
-  choose). A history ends early where a fix makes the two differ (F1 3,188 times, F2 2,410, F6 622, F7 386), where upstream's random choice of hosts
-  differs from the port's (360), and where the two blame different servers of several incompatible ones (79). Upstream's choices are not seeded, so these numbers vary
+- `diff.sh`: the port and unmodified upstream agree after every step of 20,000 random histories (183,215 steps, 176,863 selections, of which 41,784 had a server to
+  choose). A history ends early where a fix makes the two differ (F1 3,194 times, F2 2,405, F6 622, F7 389), where upstream's random choice of hosts
+  differs from the port's (334), and where the two blame different servers of several incompatible ones (69). Upstream's choices are not seeded, so these numbers vary
   a little from run to run. The texts of the compatibility errors are compared too.
 - The standard's test files, in `diff.sh`: the port passes 106 files for discovery and 119 for selection and staleness. Upstream fails five of the 106: the ones
   that it skips itself under RUST-1081 (F1). Not run: 72 files about errors of operations, one file whose options the driver rejects, and the tests of

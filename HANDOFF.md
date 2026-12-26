@@ -36,7 +36,7 @@ a selection. For any replies, in any order, late or repeated, the clauses of the
 - **Fixes in the port:** F1, F2, F3, F4, F6 and F7 ([findings](docs/ghost-log/sdam/findings.md)). F1 breaks clauses 1 and 3 upstream. The others
   break the standard's table or its rules for a selection, which the claim has too.
 - **Trusted items:** none.
-- **What ran:** every check, on commit `f0c3359`, with Verus 0.2026.12.20.7c69201: 601 verified, 0 errors. The numbers and logs are in the [results](docs/ghost-log/sdam/verification-summary.md#results).
+- **What ran:** every check, on commit `15dda99`, with Verus 0.2026.12.20.7c69201: 601 verified, 0 errors. The numbers and logs are in the [results](docs/ghost-log/sdam/verification-summary.md#results).
 
 ## Assumptions and omissions
 
