@@ -543,6 +543,7 @@ impl TopologyDescription {
 
     /// `retain_servers_within_latency_window`.
     // [port, T1] [port, T3]
+    #[verifier::spinoff_prover]
     pub fn retain_servers_within_latency_window<'a>(&'a self, suitable_servers: Vec<&'a ServerDescription>, Ghost(among): Ghost<Set<Addr>>) -> (r: Vec<&'a ServerDescription>)
         requires lists(suitable_servers@, self.servers@, among),
         ensures lists(r@, self.servers@, sp::in_window(self@, among, self.limits())),

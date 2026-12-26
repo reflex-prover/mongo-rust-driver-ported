@@ -291,6 +291,7 @@ pub proof fn runs_fixed<H: Host>(g: Replicas, st: Seq<Worker<H>>, runs: Seq<Node
 }
 
 /// The top theorem with its premises written out: it asks nothing else of a run.
+#[verifier::spinoff_prover]
 pub proof fn theorem_stated<H: Host>(g: Replicas, st: Seq<Worker<H>>, runs: Seq<NodeRun<S, Msg>>, c: int, a: Addr) -> (worlds: Seq<World>)
     requires
         // the replica set: later elections have greater electionIds

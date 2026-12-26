@@ -794,6 +794,7 @@ impl TopologyDescription {
 
     /// The four `update_*_topology` functions: the standard's table.
     // [port, T6]
+    #[verifier::spinoff_prover]
     fn act<H: Host>(&mut self, host: &H, server_description: &ServerDescription) -> (r: Result<(), Error>)
         requires
             old(self).ok(host.names()), server_description.ok(host.names()),
@@ -803,6 +804,7 @@ impl TopologyDescription {
             self@ == sp::acted(host.names(), old(self)@, server_description.address@, server_description@).0,
             r is Ok == sp::acted(host.names(), old(self)@, server_description.address@, server_description@).1,
     {
+        hide(sp::update_rs_from_primary); hide(sp::update_rs_without_primary); hide(sp::update_rs_with_primary_from_member);
         let server_type = server_description.server_type;
         match self.topology_type {
             TopologyType::Single | TopologyType::LoadBalanced => {}
@@ -860,6 +862,7 @@ impl TopologyDescription {
 
     /// `update`.
     // [port, T1] [port, T2] [port, T4] [port, T5] [port, T6]
+    #[verifier::spinoff_prover]
     pub fn update<H: Host>(&mut self, host: &H, server_description: ServerDescription) -> (r: Result<(), Error>)
         requires old(self).ok(host.names()), server_description.ok(host.names()),
         ensures
@@ -867,6 +870,7 @@ impl TopologyDescription {
             self@ == sp::updated(host.names(), old(self)@, server_description.address@, server_description@).0,
             r is Ok == sp::updated(host.names(), old(self)@, server_description.address@, server_description@).1,
     {
+        hide(sp::acted); hide(sp::checked);
         let ghost n = host.names();
         let ghost a = server_description.address@;
         let ghost given = server_description@;
