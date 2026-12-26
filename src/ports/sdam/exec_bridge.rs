@@ -9,10 +9,13 @@ use crate::protocol::ghost_log_run::RunProtocol;
 use crate::protocol::Sdam::elections::*;
 use crate::protocol::Sdam::hello::{Addr, Hello};
 use crate::protocol::Sdam::link::{is_set, no_stale_primary_in, shows};
+use crate::protocol::Sdam::select::{for_write, Criteria};
 use crate::protocol::Sdam::system::*;
-use crate::protocol::Sdam::table::hello_of;
+use crate::protocol::Sdam::table::{hello_of, Names};
 use super::journal::*;
-use super::types::Host;
+use super::server_selection::{Predicate, SelectionCriteria, ServerHandle};
+use super::topology::ClientOptions;
+use super::types::{addrs, AddressMap, Host, ServerAddress};
 use super::worker::*;
 
 verus! {
@@ -92,6 +95,114 @@ proof fn kept<H: Host>(g: Replicas, st: Seq<Worker<H>>, c: int)
         kept(g, st, c - 1);
         assert(call(st[c - 1], st[c - 1 + 1]));
     }
+}
+
+/// What reaches the worker: a message on its channel, or an operation that needs a server.
+pub enum Input<S: ServerHandle, P: Predicate> {
+    Message(UpdateMessage),
+    Select { criteria: Option<SelectionCriteria<P>>, servers: AddressMap<S>, deprioritized: Option<Vec<ServerAddress>> },
+}
+
+impl<S: ServerHandle, P: Predicate> Input<S, P> {
+    pub open spec fn ok(&self, n: Names) -> bool {
+        match self { Input::Message(m) => m.ok(n), Input::Select { servers, .. } => servers.inv() }
+    }
+
+    /// `op` is this input, done.
+    pub open spec fn is(&self, n: Names, op: Op) -> bool {
+        match self {
+            Input::Message(m) => m.is(n, op),
+            Input::Select { criteria, servers, deprioritized } => op matches Op::Select { write, criteria: c, avoid, servers: pools, choice }
+                && write == (criteria is None) && c == asked(*criteria)
+                && avoid == shunned(*deprioritized) && pools == servers@.dom(),
+        }
+    }
+}
+
+/// The criteria of an operation. None: it is a write.
+pub open spec fn asked<P: Predicate>(c: Option<SelectionCriteria<P>>) -> Criteria { match c { Some(c) => c@, None => for_write() } }
+
+pub open spec fn shunned(d: Option<Vec<ServerAddress>>) -> Set<Addr> { match d { Some(v) => addrs(v@), None => Set::empty() } }
+
+/// One input: a message is handled, and an operation is given a server or none.
+fn done<H: Host, S: ServerHandle, P: Predicate>(w: &mut Worker<H>, input: Input<S, P>)
+    requires old(w).inv(), input.ok(old(w).host.names()),
+    ensures w.inv(), w.host == old(w).host, w.fixed() == old(w).fixed(), call(*old(w), *w), input.is(w.host.names(), w.history@@.last().0),
+{
+    let ghost n = w.host.names();
+    let ghost was = *w;
+    match input {
+        Input::Message(m) => {
+            let ghost m0 = m;
+            w.handle(m);
+            proof {
+                let op = choose|op: Op| #[trigger] m0.is(n, op) && w.did(&was, op);
+                assert(w.history@@.last().0 == op);
+            }
+        }
+        Input::Select { criteria, servers, deprioritized } => {
+            let r = w.select_server(criteria.as_ref(), &servers, deprioritized.as_ref());
+            proof {
+                let op = Op::Select { write: criteria is None, criteria: asked(criteria), avoid: shunned(deprioritized), servers: servers@.dom(), choice: choice_of(r) };
+                assert(w.did(&was, op));
+                assert(w.history@@.last().0 == op);
+            }
+        }
+    }
+}
+
+proof fn one_more<H: Host>(g: Replicas, st: Seq<Worker<H>>, w: Worker<H>)
+    requires client_ok(g, st), call(st.last(), w),
+    ensures client_ok(g, st.push(w)),
+{
+    let t = st.push(w);
+    assert forall|c: int| 0 <= c < t.len() - 1 implies call(#[trigger] t[c], t[c + 1]) by { if c < st.len() - 1 { assert(call(st[c], st[c + 1])); } }
+}
+
+/// The client, run: it starts, and does whatever comes, in order. `st` is the worker before each call and after the last. So `client_ok`
+/// is what the code does and no premise, and nothing that came was dropped.
+pub fn run_client<H: Host, S: ServerHandle, P: Predicate>(host: H, options: &ClientOptions, inputs: Vec<Input<S, P>>, Ghost(g): Ghost<Replicas>)
+    -> (r: (Worker<H>, Ghost<Seq<Worker<H>>>))
+    requires forall|i: int| 0 <= i < inputs@.len() ==> (#[trigger] inputs@[i]).ok(host.names()),
+    ensures
+        client_ok(g, r.1@), r.1@.last() == r.0, r.1@.len() == inputs@.len() + 1,
+        r.1@[0].history@@[0].0 == (Op::Start { settings: options@ }), r.0.fixed() == fixed_of(host.names(), options),
+        forall|i: int| 0 <= i < inputs@.len() ==> (#[trigger] inputs@[i]).is(host.names(), r.1@[i + 1].history@@.last().0),
+{
+    hide(Worker::inv);
+    hide(call);
+    hide(Input::is);
+    let mut inputs = inputs;
+    let ghost all = inputs@;
+    let ghost n = host.names();
+    let mut w = Worker::initialize(host, options, Ghost(Consts { set: g, me: 0 }));
+    let ghost mut st = seq![w];
+    let ghost first = w;
+    let mut left = inputs.len();
+    inputs.reverse();
+    while left > 0
+        invariant
+            left == inputs@.len(), left <= all.len(), w.host.names() == n, w.inv(), client_ok(g, st), st.last() == w, st.len() == all.len() - left + 1, st[0] == first,
+            w.fixed() == first.fixed(),
+            forall|i: int| 0 <= i < all.len() ==> (#[trigger] all[i]).ok(n),
+            forall|i: int| 0 <= i < left ==> #[trigger] inputs@[i] == all[all.len() - 1 - i],
+            forall|i: int| 0 <= i < all.len() - left ==> (#[trigger] all[i]).is(n, st[i + 1].history@@.last().0),
+        decreases left,
+    {
+        let ghost before = st;
+        let ghost k = all.len() - left;
+        if let Some(input) = inputs.pop() {
+            proof { assert(input == all[k]); }
+            done(&mut w, input);
+            proof {
+                one_more(g, before, w);
+                st = before.push(w);
+                assert forall|i: int| 0 <= i < k + 1 implies (#[trigger] all[i]).is(n, st[i + 1].history@@.last().0) by { if i < k { assert(st[i + 1] == before[i + 1]); } }
+            }
+        }
+        left -= 1;
+    }
+    (w, Ghost(st))
 }
 
 /// The client alone, whatever the replies say: no premise on the servers or the network.
