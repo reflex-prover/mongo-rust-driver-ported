@@ -38,7 +38,7 @@ between. For any replies, in any order, late or repeated, the clauses of the [pr
 - **Fixes in the port:** F1, F2, F3, F4, F6 and F7 ([findings](docs/ghost-log/sdam/findings.md)). F1 breaks clauses 1 and 3 upstream. The others
   break the standard's table or its rules for a selection, which the claim has too.
 - **Trusted items:** none.
-- **What ran:** every check, on commit `5375ae7`, with Verus 0.2026.12.20.7c69201: 616 verified, 0 errors. The numbers and logs are in the [results](docs/ghost-log/sdam/verification-summary.md#results).
+- **What ran:** every check, on commit `1483c3b`, with Verus 0.2026.12.20.7c69201: 621 verified, 0 errors. The numbers and logs are in the [results](docs/ghost-log/sdam/verification-summary.md#results).
 
 ## Assumptions and omissions
 

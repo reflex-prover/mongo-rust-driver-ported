@@ -1,12 +1,195 @@
-tree 5375ae72f1e9738d71223926228d525406159d9d
+tree 1483c3be7a854f4e1972a388cbb32a1b18202f56
 mongo @ fcbb705d31df5394f0dd4136de44c9292ded8117
 mongo-head @ 93f49d0384a2cbbf5897b44c71b82cd852640c81
 specifications @ 49d9ac24315a5d4b3d0ab367bdc42b4374dd5e6d
 mongo-access: mongo @ fcbb705d31df5394f0dd4136de44c9292ded8117 and access.rs
-verification results:: 616 verified, 0 errors
+verification results:: 621 verified, 0 errors
+   Compiling proc-macro2 v1.0.107
+   Compiling quote v1.0.47
+   Compiling unicode-ident v1.0.27
+   Compiling libc v0.2.191
+   Compiling cfg-if v1.0.5
+   Compiling stable_deref_trait v1.2.1
+   Compiling serde_core v1.0.230
+   Compiling portable-atomic v1.15.0
+   Compiling shlex v2.0.1
+   Compiling smallvec v1.16.6
+   Compiling find-msvc-tools v0.1.18
+   Compiling litemap v0.8.3
+   Compiling critical-section v1.2.0
+   Compiling writeable v0.6.4
+   Compiling crunchy v0.2.4
+   Compiling utf_types v1.0.0
+   Compiling pkg-config v0.3.34
+   Compiling icu_properties_data v2.4.0
+   Compiling utf8_iter v1.1.0
+   Compiling dunce v1.0.5
+   Compiling icu_normalizer_data v2.4.0
+   Compiling typenum v1.20.1
+   Compiling rand_core v0.10.1
+   Compiling fs_extra v1.3.0
+   Compiling getrandom v0.4.4
+   Compiling cpufeatures v0.3.2
+   Compiling once_cell v1.21.4
+   Compiling tiny-keccak v2.0.2
+   Compiling syn v3.0.2
+   Compiling syn v2.0.119
+   Compiling serde v1.0.230
+   Compiling pin-project-lite v0.2.19
+   Compiling autocfg v1.5.1
+   Compiling getrandom v0.3.4
+   Compiling cmov v0.5.4
+   Compiling hybrid-array v0.4.16
+   Compiling zerocopy v0.8.66
+   Compiling ctutils v0.4.9
+   Compiling jobserver v0.1.35
+   Compiling cc v1.14.0
+   Compiling num-traits v0.2.19
+   Compiling errno v0.3.15
+   Compiling const-random-macro v0.1.18
+   Compiling crypto-common v0.2.2
+   Compiling block-buffer v0.12.2
+   Compiling aws-lc-rs v1.19.0
+   Compiling crossbeam-utils v0.8.23
+   Compiling thiserror v2.0.21
+   Compiling const-oid v0.10.3
+   Compiling zeroize v1.9.2
+   Compiling const-random v0.1.20
+   Compiling signal-hook-registry v1.4.9
+   Compiling digest v0.11.3
+   Compiling mio v1.2.5
+   Compiling socket2 v0.6.5
+   Compiling strsim v0.11.1
+   Compiling ident_case v1.0.1
+   Compiling memchr v2.8.4
+   Compiling cmake v0.1.58
+   Compiling bytes v1.12.2
+   Compiling parking_lot_core v0.9.12
+   Compiling futures-core v0.3.34
+   Compiling tinyvec v1.13.3
+   Compiling percent-encoding v2.3.2
+   Compiling form_urlencoded v1.2.3
+   Compiling rustls-pki-types v1.16.0
+   Compiling aws-lc-sys v0.47.0
+   Compiling chacha20 v0.10.2
+   Compiling tracing-core v0.1.36
+   Compiling equivalent v1.0.3
+   Compiling darling_core v0.23.0
+   Compiling slab v0.4.12
+   Compiling futures-task v0.3.34
+   Compiling semver v1.0.28
+   Compiling scopeguard v1.2.0
+   Compiling radium v0.7.0
+   Compiling array-const-fn-init v0.1.1
+   Compiling version_check v0.9.5
+   Compiling crossbeam-epoch v0.9.21
+   Compiling synstructure v0.14.0
+   Compiling futures-io v0.3.34
+   Compiling either v1.19.0
+   Compiling ahash v0.8.17
+   Compiling rustc_version v0.4.1
+   Compiling lock_api v0.4.14
+   Compiling tracing v0.1.44
+   Compiling rand v0.10.1
+   Compiling uuid v1.29.3
+   Compiling rand_core v0.9.5
+   Compiling macro_magic_core_macros v0.5.1
+   Compiling derive-syn-parse v0.2.0
+   Compiling data-encoding v2.11.1
+   Compiling rustls v0.23.48
+   Compiling num-conv v0.2.2
+   Compiling time-core v0.1.9
+   Compiling tap v1.0.1
+   Compiling ppv-lite86 v0.2.21
+   Compiling untrusted v0.9.0
+   Compiling macro_magic_core v0.5.1
+   Compiling time-macros v0.2.32
+   Compiling zerofrom-derive v0.1.8
+   Compiling yoke-derive v0.8.4
+   Compiling zerovec-derive v0.11.7
+   Compiling displaydoc v0.2.7
+   Compiling serde_derive v1.0.230
+   Compiling tokio-macros v2.7.2
+   Compiling thiserror-impl v2.0.21
+   Compiling futures-macro v0.3.34
+   Compiling darling_macro v0.23.0
+   Compiling tokio v1.54.1
+   Compiling macro_magic_macros v0.5.1
+   Compiling zerofrom v0.1.8
+   Compiling yoke v0.8.4
+   Compiling zerovec v0.11.9
+   Compiling zerotrie v0.2.5
+   Compiling darling v0.23.0
+   Compiling futures-util v0.3.34
+   Compiling rand_chacha v0.9.0
+   Compiling async-trait v0.1.92
+   Compiling wyz v0.5.1
+   Compiling parking_lot v0.12.5
+   Compiling tinystr v0.8.5
+   Compiling potential_utf v0.1.6
+   Compiling rustc_version_runtime v0.3.0
+   Compiling icu_collections v2.4.0
+   Compiling icu_locale_core v2.4.0
+   Compiling crossbeam-channel v0.5.17
+   Compiling futures-channel v0.3.34
+   Compiling log v0.4.35
+   Compiling zmij v1.0.23
+   Compiling subtle v2.6.1
+   Compiling powerfmt v0.2.1
+   Compiling icu_provider v2.4.0
+   Compiling hashbrown v0.17.2
+   Compiling tagptr v0.2.0
+   Compiling funty v2.0.0
+   Compiling deranged v0.5.9
+   Compiling icu_normalizer v2.4.0
+   Compiling icu_properties v2.4.0
+   Compiling bitvec v1.1.1
+   Compiling indexmap v2.14.2
+   Compiling moka v0.12.16
+   Compiling time v0.3.55
+   Compiling ipnet v2.12.3
+   Compiling idna_adapter v1.2.2
+   Compiling prefix-trie v0.10.2
+   Compiling idna v1.1.0
+   Compiling rand v0.9.4
+   Compiling url v2.5.9
+   Compiling serde_with_macros v3.22.0
+   Compiling macro_magic v0.5.1
+   Compiling typed-builder-macro v0.22.0
+   Compiling unicode-normalization v0.1.26
+   Compiling hickory-proto v0.26.4
+   Compiling serde_bytes v0.11.19
+   Compiling unicode-properties v0.1.5
+   Compiling resolv-conf v0.7.6
+   Compiling simdutf8 v0.1.5
+   Compiling unicode-bidi v0.3.18
+   Compiling base64 v0.22.1
+   Compiling hex v0.4.3
+   Compiling futures-sink v0.3.34
+   Compiling serde_json v1.0.157
+   Compiling tokio-util v0.7.20
+   Compiling serde_with v3.22.0
+   Compiling stringprep v0.1.5
+   Compiling bson v3.1.0 (https://github.com/mongodb/bson-rust?branch=main#b8073405)
+   Compiling mongodb-internal-macros v3.11.0 (WORK/mongo-rust-driver/reflex/cases/mongo-rust-driver-ported/third_party/mongo-access/macros)
+   Compiling hickory-net v0.26.4
+   Compiling typed-builder v0.22.0
+   Compiling derive-where v1.7.0
+   Compiling webpki-roots v1.0.12
+   Compiling hmac v0.13.0
+   Compiling pbkdf2 v0.13.0
+   Compiling md-5 v0.11.0
+   Compiling sha1 v0.11.0
+   Compiling sha2 v0.11.3
+   Compiling bitflags v2.13.2
+   Compiling itoa v1.0.19
+   Compiling hickory-resolver v0.26.4
+   Compiling take_mut v0.2.2
+   Compiling rustls-webpki v0.103.17
+   Compiling tokio-rustls v0.26.6
    Compiling mongodb v3.11.0 (WORK/mongo-rust-driver/reflex/cases/mongo-rust-driver-ported/third_party/mongo-access/driver)
    Compiling sdam-reflex-diff v0.1.0 (WORK/mongo-rust-driver/reflex/cases/mongo-rust-driver-ported/scripts/sdam)
-    Finished `dev` profile [unoptimized] target(s) in 9.82s
+    Finished `dev` profile [unoptimized] target(s) in 2m 58s
 host contract: every character, 200000 strings, 144317 addresses, 16800 random choices
 server-discovery-and-monitoring: 106 files, 188 phases; 72 files with errors of operations not run
   the driver fails: {
@@ -17,8 +200,8 @@ server-discovery-and-monitoring: 106 files, 188 phases; 72 files with errors of 
     "use_setversion_without_electionid": "maxSetVersion: 2, not 1",
 }
 server-selection and max-staleness: 119 files, 1 not run (options that the driver rejects)
-20000 histories: 183082 steps, 162088 selections, 37578 of them with a server, 72490 after more steps, 40509 by a copy that was no longer the description, 341 ended by a random choice of hosts, 72 by the choice of the server to blame
-seen: {"LoadBalanced": 5442, "LoadBalancer": 3193, "Mongos": 2805, "RSArbiter": 27318, "RSGhost": 9091, "RSOther": 5496, "RSPrimary": 39505, "RSSecondary": 53503, "ReplicaSetNoPrimary": 86454, "ReplicaSetWithPrimary": 38990, "Sharded": 4638, "Single": 15286, "Standalone": 1386, "Unknown": 350637, "incompatible": 8343}
-ended by a fix: {"F1": 3254, "F2": 2424, "F6": 622, "F7": 390}
+20000 histories: 182911 steps, 161873 selections, 37538 of them with a server, 72371 after more steps, 40445 by a copy that was no longer the description, 366 ended by a random choice of hosts, 84 by the choice of the server to blame
+seen: {"LoadBalanced": 5412, "LoadBalancer": 3193, "Mongos": 2809, "RSArbiter": 27242, "RSGhost": 9126, "RSOther": 5440, "RSPrimary": 39475, "RSSecondary": 53490, "ReplicaSetNoPrimary": 86455, "ReplicaSetWithPrimary": 38894, "Sharded": 4635, "Single": 15248, "Standalone": 1381, "Unknown": 350426, "incompatible": 8294}
+ended by a fix: {"F1": 3259, "F2": 2411, "F6": 622, "F7": 386}
 ok
-exit=0 wall=104s
+exit=0 wall=528s
