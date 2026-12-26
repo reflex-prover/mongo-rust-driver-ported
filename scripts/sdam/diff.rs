@@ -10,10 +10,10 @@ use sdam_port::ports::sdam as port;
 use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet};
 use up::{address_name, Address, Criteria, Description, Hello, Options, Step, Upstream};
-use vstd::prelude::{int, FnSpec, Ghost};
+use vstd::prelude::{Ghost, Seq};
 
 use port::hello::{HelloCommandResponse, HelloReply, ServerType};
-use port::server::ServerDescription;
+use port::server::{CompatibilityError, ServerDescription};
 use port::server_selection::{Predicate, ReadPreference, ReadPreferenceOptions, SelectionCriteria, SelectionError, ServerHandle};
 use port::topology::{ClientOptions, TopologyDescription, TopologyType, TransactionSupportStatus};
 use port::types::{AddressMap, ClusterTime, Duration, Error, ErrorKind, Host, ObjectId, ServerAddress, TopologyVersion};
@@ -47,11 +47,11 @@ struct Surroundings { now: Cell<i64>, random: Cell<u64> }
 impl Host for Surroundings {
     // specification functions: never called
     fn names(&self) -> sdam_port::protocol::Sdam::table::Names { unreachable!() }
-    fn clock(&self) -> FnSpec<(int,), bool> { unreachable!() }
+    fn told(&self) -> Seq<sdam_port::protocol::Sdam::table::Told> { unreachable!() }
     fn to_lowercase(&self, s: &str) -> String { s.to_lowercase() }
     fn parse(&self, s: &str) -> Option<ServerAddress> { up::parse(s).map(|a| address(&a)) }
-    fn now(&self) -> i64 { self.now.get() }
-    fn choose_n(&self, len: usize, n: usize) -> Vec<usize> {
+    fn now(&mut self) -> i64 { self.now.get() }
+    fn choose_n(&mut self, len: usize, n: usize, _: Ghost<Seq<sdam_port::protocol::Sdam::hello::Addr>>) -> Vec<usize> {
         let mut r = Rng(self.random.get());
         let mut all: Vec<usize> = (0..len).collect();
         let mut out = vec![];
@@ -126,10 +126,22 @@ fn topology_named(s: &str) -> TopologyType {
         s => panic!("topology type {s}"),
     }
 }
-fn kind_name(k: ErrorKind) -> &'static str {
+fn kind_name(k: ErrorKind) -> String {
+    if let ErrorKind::Reported(n) = k { return format!("Reported {n}"); }
     match k {
         ErrorKind::StalePrimary => "StalePrimary", ErrorKind::NewerPrimary => "NewerPrimary", ErrorKind::SetNameMismatch => "SetNameMismatch",
-        ErrorKind::InvalidAddress => "InvalidAddress", ErrorKind::Internal => "Internal", ErrorKind::Reported => "Reported",
+        ErrorKind::InvalidAddress => "InvalidAddress", ErrorKind::Internal => "Internal", ErrorKind::Reported(_) => unreachable!(),
+    }.into()
+}
+
+/// The driver's message with the port's facts.
+fn blame(e: &CompatibilityError) -> String {
+    let shown = |a: &ServerAddress| up::shown(&match a { ServerAddress::Tcp { host, port } => Address::Tcp(host.clone(), *port), ServerAddress::Unix { path } => Address::Unix(path.clone()) });
+    match e {
+        CompatibilityError::ServerTooNew { address, min_wire_version } =>
+            format!("Server at {} requires wire version {min_wire_version}, but this version of the MongoDB Rust driver only supports up to 29", shown(address)),
+        CompatibilityError::ServerTooOld { address, max_wire_version } =>
+            format!("Server at {} reports wire version {max_wire_version}, but this version of the MongoDB Rust driver requires at least 9 (MongoDB 4.4).", shown(address)),
     }
 }
 
@@ -143,7 +155,7 @@ fn describe(d: &TopologyDescription) -> Description {
             rtt_nanos: s.average_round_trip_time.as_ref().map(|t| t.nanos),
             updated: s.last_update_time.map(|t| if hello.is_some() { t } else { 0 }),
             hello,
-            error: s.reply.as_ref().err().map(|e| (kind_name(e.kind).into(), e.topology_version.as_ref().map(version_back))),
+            error: s.reply.as_ref().err().map(|e| (kind_name(e.kind), e.topology_version.as_ref().map(version_back))),
         });
         assert!(old.is_none(), "an address twice");
     }
@@ -153,7 +165,7 @@ fn describe(d: &TopologyDescription) -> Description {
         set_name: d.set_name.clone(),
         max_set_version: d.max_set_version,
         max_election_id: d.max_election_id.as_ref().map(|i| i.bytes),
-        incompatible: d.compatibility_error.is_some(),
+        incompatible: d.compatibility_error.as_ref().map(blame),
         timeout_nanos: d.logical_session_timeout.as_ref().map(|t| t.nanos),
         transactions: match d.transaction_support_status {
             TransactionSupportStatus::Undetermined => "Undetermined", TransactionSupportStatus::Unsupported => "Unsupported", TransactionSupportStatus::Supported => "Supported",
@@ -336,7 +348,7 @@ fn step(r: &mut Rng, steady: bool) -> Step {
     let mut at = up::parse(&r.pick(&HOSTS)).unwrap();
     if let Address::Tcp(h, _) = &mut at { if r.one_in(10) { *h = h.to_uppercase(); } }
     match r.below(20) {
-        0 | 1 => Step::Failed { at, version: some(r, 2, topology_version) },
+        0 | 1 => Step::Failed { at, error: r.below(1000), version: some(r, 2, topology_version) },
         2 => Step::Sync((0..r.below(6)).map(|_| up::parse(&r.pick(&["a:1", "b:1", "c", "d:1", "e:1", "f:1"])).unwrap()).collect()),
         3 => { let (t, i, s) = cluster_time(r); Step::Time(t, i, s) }
         _ => Step::Hello { hello: hello(r, &at, steady), at, rtt_nanos: r.pick(&[0, 1_000_000, 5_000_000, 6_000_000, 16_000_000, 2_000_000_000]), now: 1_000_000 + r.below(300) as i64 * 1000 },
@@ -356,14 +368,14 @@ fn selection(r: &mut Rng) -> Criteria {
 fn message(s: &Step) -> UpdateMessage {
     match s {
         Step::Hello { at, hello, rtt_nanos, .. } => UpdateMessage::ServerUpdate { address: address(at), reply: reply(hello), average_rtt: Duration { nanos: *rtt_nanos as u128 } },
-        Step::Failed { at, version: v } => UpdateMessage::ServerError { address: address(at), error: Error { kind: ErrorKind::Reported, topology_version: v.as_ref().map(version) } },
+        Step::Failed { at, error, version: v } => UpdateMessage::ServerError { address: address(at), error: Error { kind: ErrorKind::Reported(*error), topology_version: v.as_ref().map(version) } },
         Step::Sync(hosts) => UpdateMessage::SyncHosts(hosts.iter().map(address).collect()),
         Step::Time(t, i, s) => UpdateMessage::AdvanceClusterTime(ClusterTime { time: *t, increment: *i, signature: s.clone() }),
     }
 }
 
 #[derive(Default)]
-struct Counts { steps: u64, selections: u64, nonempty: u64, random: u64, seen: BTreeMap<String, u64>, fixes: BTreeMap<&'static str, u64> }
+struct Counts { steps: u64, selections: u64, nonempty: u64, random: u64, blames: u64, seen: BTreeMap<String, u64>, fixes: BTreeMap<&'static str, u64> }
 
 fn history(r: &mut Rng, n: &mut Counts) {
     let o = options(r);
@@ -397,15 +409,22 @@ fn history(r: &mut Rng, n: &mut Counts) {
                 return;
             }
         }
+        if x.incompatible != d.incompatible && x == (Description { incompatible: x.incompatible.clone(), ..d.clone() }) {
+            // which of several servers the error names depends on the order of a hash map: any of them will do
+            let all = u.blames();
+            assert!(all.len() > 1 && [&x, &d].iter().all(|d| d.incompatible.as_ref().is_some_and(|m| all.contains(m))), "{o:?}\n{s:?}\nport {x:?}\nupstream {d:?}");
+            n.blames += 1;
+            return;
+        }
         if x != d {
             assert!(!fixes.is_empty(), "{o:?}\n{s:?}\nbefore {before:?}\nport {x:?}\nupstream {d:?}");
-            if fixes == ["F2"] { assert!(x == Description { topology_type: "ReplicaSetNoPrimary".into(), ..d.clone() }, "F2 changes more"); }
+            if fixes == ["F2"] { assert!(x == Description { topology_type: "ReplicaSetNoPrimary".into(), incompatible: x.incompatible.clone(), ..d.clone() }, "F2 changes more"); }
             for f in fixes { *n.fixes.entry(f).or_default() += 1; }
             return;
         }
         *n.seen.entry(d.topology_type.clone()).or_default() += 1;
         for s in d.servers.values() { *n.seen.entry(s.server_type.clone()).or_default() += 1; }
-        if d.incompatible { *n.seen.entry("incompatible".into()).or_default() += 1; }
+        if d.incompatible.is_some() { *n.seen.entry("incompatible".into()).or_default() += 1; }
 
         select(r, n, &o, &mut p, &u);
     }
@@ -427,7 +446,7 @@ fn select(r: &mut Rng, n: &mut Counts, o: &Options, p: &mut Worker<Surroundings>
     let usable = window.iter().filter(|a| counts.contains_key(*a)).count();
     let k = match &c { Criteria::Prefers { mode: 0, .. } if r.one_in(2) => None, _ => Some(&k) };
     match p.select_server(k, &pools, theirs.as_ref()) {
-        Err(SelectionError::Incompatible) => assert_eq!(said, "Incompatible"),
+        Err(SelectionError::Incompatible(e)) => assert_eq!(said, format!("Incompatible: {}", blame(&e))),
         Err(SelectionError::MaxStalenessTooSmall) => assert_eq!(said, "MaxStalenessTooSmall"),
         Ok(None) => assert!(said == "NoServer" && usable == 0),
         Ok(Some(s)) => {
@@ -459,9 +478,9 @@ fn host_contract(r: &mut Rng) {
         if let Some(a) = up::parse(&s) { assert_eq!(address_name(&a), lower(&a), "{s:?}"); parsed += 1; }
     }
     assert!(parsed > 10_000, "{parsed}");
-    let h = Surroundings { now: Cell::new(0), random: Cell::new(7) };
+    let mut h = Surroundings { now: Cell::new(0), random: Cell::new(7) };
     let positions = |v: &Vec<usize>, len: usize, n: usize| v.len() == n.min(len) && v.iter().all(|i| *i < len) && v.iter().collect::<BTreeSet<_>>().len() == v.len();
-    for len in 0..12 { for n in 0..14 { for _ in 0..100 { assert!(positions(&up::choose_n(len, n), len, n) && positions(&h.choose_n(len, n), len, n)); } } }
+    for len in 0..12 { for n in 0..14 { for _ in 0..100 { assert!(positions(&up::choose_n(len, n), len, n) && positions(&h.choose_n(len, n, Ghost::assume_new()), len, n)); } } }
     println!("host contract: every character, 200000 strings, {parsed} addresses, 16800 random choices");
 }
 
@@ -475,7 +494,7 @@ fn main() {
     let mut n = Counts::default();
     // a history that the driver's own random choice of hosts ends early leaves the others as they are
     for i in 0..cases { history(&mut Rng::of(seed, i), &mut n); }
-    println!("{cases} histories: {} steps, {} selections, {} of them with a server, {} ended by a random choice of hosts", n.steps, n.selections, n.nonempty, n.random);
+    println!("{cases} histories: {} steps, {} selections, {} of them with a server, {} ended by a random choice of hosts, {} by the choice of the server to blame", n.steps, n.selections, n.nonempty, n.random, n.blames);
     println!("seen: {:?}", n.seen);
     println!("ended by a fix: {:?}", n.fixes);
     for f in ["F1", "F2", "F6", "F7"] { assert!(n.fixes.contains_key(f), "{f} never showed up"); }

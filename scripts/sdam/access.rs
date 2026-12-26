@@ -52,8 +52,8 @@ pub struct Hello {
 #[derive(Clone, Debug)]
 pub enum Step {
     Hello { at: Address, hello: Hello, rtt_nanos: u64, now: i64 },
-    /// With a topology version it is a command error, as in the driver.
-    Failed { at: Address, version: Option<Version> },
+    /// With a topology version it is a command error, as in the driver. The number is in the error's text.
+    Failed { at: Address, error: u64, version: Option<Version> },
     Sync(Vec<Address>),
     Time(u32, u32, Vec<u8>),
 }
@@ -83,7 +83,8 @@ pub struct Description {
     pub set_name: Option<String>,
     pub max_set_version: Option<i32>,
     pub max_election_id: Option<[u8; 12]>,
-    pub incompatible: bool,
+    /// The compatibility error: the message that the application gets.
+    pub incompatible: Option<String>,
     pub timeout_nanos: Option<u128>,
     pub transactions: String,
     pub cluster_time: Option<(u32, u32, Vec<u8>)>,
@@ -112,10 +113,13 @@ fn from(a: &ServerAddress) -> Address {
     match a { ServerAddress::Tcp { host, port } => Address::Tcp(host.clone(), *port), ServerAddress::Unix { path } => Address::Unix(path.to_str().unwrap().into()) }
 }
 
-/// `ServerAddress::parse`.
+/// An address as the driver's messages show it.
+pub fn shown(a: &Address) -> String { to(a).to_string() }
+
 /// `choose_n`, on the positions of a list.
 pub fn choose_n(len: usize, n: usize) -> Vec<usize> { super::description::topology::choose_n(&(0..len).collect::<Vec<_>>(), n).copied().collect() }
 
+/// `ServerAddress::parse`.
 pub fn parse(s: &str) -> Option<Address> { ServerAddress::parse(s).ok().map(|a| from(&a)) }
 
 fn version(v: &Version) -> TopologyVersion { TopologyVersion { process_id: ObjectId::from_bytes(v.0), counter: v.1 } }
@@ -195,14 +199,14 @@ fn error_kind(e: &Error) -> String {
     ] {
         if m.contains(part) { return kind.into(); }
     }
-    "Reported".into()
+    format!("Reported {}", m.split("check ").nth(1).unwrap().split(' ').next().unwrap())
 }
 
-fn error(v: &Option<Version>) -> Error {
+fn error(n: u64, v: &Option<Version>) -> Error {
     match v {
-        None => Error::from(ErrorKind::Io(Arc::new(std::io::Error::other("connection closed")))),
+        None => Error::from(ErrorKind::Io(Arc::new(std::io::Error::other(format!("connection closed in check {n} of the server"))))),
         Some(v) => {
-            let reply = doc! { "code": 91, "codeName": "ShutdownInProgress", "errmsg": "shutting down", "topologyVersion": { "processId": ObjectId::from_bytes(v.0), "counter": v.1 } };
+            let reply = doc! { "code": 91, "codeName": "ShutdownInProgress", "errmsg": format!("shutting down in check {n} of the server"), "topologyVersion": { "processId": ObjectId::from_bytes(v.0), "counter": v.1 } };
             Error::from(ErrorKind::Command(crate::bson::deserialize_from_document::<CommandError>(reply).unwrap()))
         }
     }
@@ -242,7 +246,7 @@ impl Upstream {
                 sd.last_update_time = Some(DateTime::from_millis(*now));
                 self.0.update(sd).is_err()
             }
-            Step::Failed { at, version } => self.0.update(ServerDescription::new_from_error(to(at), error(version))).is_err(),
+            Step::Failed { at, error: n, version } => self.0.update(ServerDescription::new_from_error(to(at), error(*n, version))).is_err(),
             Step::Sync(hosts) => { self.0.sync_hosts(hosts.iter().map(to).collect()); false }
             Step::Time(t, i, s) => { self.0.advance_cluster_time(&cluster_time(*t, *i, s)); false }
         }
@@ -256,7 +260,7 @@ impl Upstream {
             set_name: d.set_name.clone(),
             max_set_version: d.max_set_version,
             max_election_id: d.max_election_id.map(|i| i.bytes()),
-            incompatible: d.compatibility_error.is_some(),
+            incompatible: d.compatibility_error.clone(),
             timeout_nanos: d.logical_session_timeout.map(|t| t.as_nanos()),
             transactions: format!("{:?}", d.transaction_support_status),
             cluster_time: d.cluster_time.as_ref().map(cluster_time_back),
@@ -299,6 +303,9 @@ impl Upstream {
         }
     }
 
+    /// What `compatibility_error_message` says of each server that is there: the topology's error is one of them.
+    pub fn blames(&self) -> BTreeSet<String> { self.0.servers.values().filter_map(|s| s.compatibility_error_message()).collect() }
+
     /// The servers in the latency window, and what `attempt_to_select_server` says with no connection pool: an error, or no server.
     pub fn select(&self, c: &Criteria, avoid: Option<&Vec<Address>>) -> (BTreeSet<String>, String) {
         let criteria = Self::criteria(c);
@@ -309,7 +316,7 @@ impl Upstream {
             Ok(None) => "NoServer".to_string(),
             Ok(Some(_)) => unreachable!(),
             Err(e) if e.to_string().contains("max_staleness") => "MaxStalenessTooSmall".to_string(),
-            Err(_) => "Incompatible".to_string(),
+            Err(e) => match &*e.kind { ErrorKind::ServerSelection { message } => format!("Incompatible: {message}"), k => panic!("{k}") },
         };
         (v.iter().map(|s| address_name(&from(&s.address))).collect(), said)
     }

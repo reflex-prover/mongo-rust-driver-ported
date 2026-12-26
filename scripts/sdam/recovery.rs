@@ -14,7 +14,7 @@ fn member(hosts: &str) -> Hello {
 fn primary(hosts: &str, election: Option<[u8; 12]>, version: i32) -> Hello { Hello { is_writable_primary: Some(true), election_id: election, set_version: Some(version), ..member(hosts) } }
 fn secondary(hosts: &str) -> Hello { Hello { is_writable_primary: Some(false), secondary: Some(true), ..member(hosts) } }
 fn hears(u: &mut Upstream, a: &str, hello: Hello) -> Description { u.step(&Step::Hello { at: at(a), hello, rtt_nanos: 1_000_000, now: 1_000_000 }); u.describe() }
-fn fails(u: &mut Upstream, a: &str, version: Option<([u8; 12], i64)>) -> Description { u.step(&Step::Failed { at: at(a), version }); u.describe() }
+fn fails(u: &mut Upstream, a: &str, version: Option<([u8; 12], i64)>) -> Description { u.step(&Step::Failed { at: at(a), error: 0, version }); u.describe() }
 fn kind<'a>(d: &'a Description, a: &str) -> &'a str { &d.servers[&format!("tcp {a} 27017")].server_type }
 fn chosen(u: &Upstream) -> Vec<String> { u.select(&PRIMARY, None).0.into_iter().collect() }
 
@@ -66,7 +66,8 @@ fn not_a_known_server() {
 fn incompatible() {
     let mut u = set("a,b");
     hears(&mut u, "a", Hello { max_wire: Some(8), ..primary("a,b", id(1), 1) });
-    assert_eq!(u.select(&PRIMARY, None).1, "Incompatible");
+    let said = u.select(&PRIMARY, None).1;
+    assert!(said.starts_with("Incompatible: Server at a:27017 reports wire version 8, "), "{said}");
     hears(&mut u, "a", primary("a,b", id(1), 1));
     assert_eq!(chosen(&u), ["tcp a 27017"]);
 }

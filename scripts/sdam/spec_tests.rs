@@ -56,7 +56,7 @@ fn wrong(d: &Description, o: &Value) -> Vec<String> {
     if let Some(t) = o.get("logicalSessionTimeoutMinutes") { check("logicalSessionTimeoutMinutes".into(), d.timeout_nanos.map(|t| (t / 60_000_000_000) as u64).into(), t); }
     if let Some(v) = o.get("maxSetVersion") { check("maxSetVersion".into(), d.max_set_version.into(), v); }
     if let Some(v) = o.get("maxElectionId") { check("maxElectionId".into(), id(d.max_election_id), v); }
-    if let Some(v) = o.get("compatible") { check("compatible".into(), (!d.incompatible).into(), v); }
+    if let Some(v) = o.get("compatible") { check("compatible".into(), d.incompatible.is_none().into(), v); }
     let servers = o["servers"].as_object().unwrap();
     check("servers".into(), d.servers.len().into(), &servers.len().into());
     for (a, s) in servers {
@@ -90,7 +90,7 @@ fn monitoring() {
                 for r in phase["responses"].as_array().map_or(&[][..], |v| v) {
                     let at = up::parse(r[0].as_str().unwrap()).unwrap();
                     // an empty reply stands for a network error; one that is not ok is an error too (`into_hello_reply`, cmap/conn/command.rs:328)
-                    let s = if r[1]["ok"].as_f64() != Some(1.0) { Step::Failed { at, version: hello(&r[1]).version } } else { Step::Hello { at, hello: hello(&r[1]), rtt_nanos: 0, now: 0 } };
+                    let s = if r[1]["ok"].as_f64() != Some(1.0) { Step::Failed { at, error: 0, version: hello(&r[1]).version } } else { Step::Hello { at, hello: hello(&r[1]), rtt_nanos: 0, now: 0 } };
                     u.step(&s);
                     p.handle(message(&s));
                 }
@@ -148,8 +148,8 @@ fn selection() {
         let mut pools: AddressMap<Pool> = AddressMap::new();
         for (a, _) in &d.servers.entries { pools.insert(a.clone(), Pool { at: name(a), count: Cell::new(0) }); }
         let names = |v: &Value| -> BTreeSet<String> { v.as_array().unwrap().iter().map(|s| address_name(&up::parse(s["address"].as_str().unwrap()).unwrap())).collect() };
-        let host = Surroundings { now: Cell::new(0), random: Cell::new(5) };
-        let r = port::server_selection::attempt_to_select_server(&host, &k, &d, &pools, avoid.as_ref());
+        let mut host = Surroundings { now: Cell::new(0), random: Cell::new(5) };
+        let r = port::server_selection::attempt_to_select_server(&mut host, &k, &d, &pools, avoid.as_ref());
         if t["error"] == true {
             assert!(matches!(r, Err(SelectionError::MaxStalenessTooSmall)), "{file}");
         } else {

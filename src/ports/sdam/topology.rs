@@ -634,6 +634,7 @@ impl TopologyDescription {
 
     /// `update_rs_from_primary_server`.
     // [port, T2] [port, T4] [port, T5] [port, T6]
+    #[verifier::spinoff_prover]
     fn update_rs_from_primary_server<H: Host>(&mut self, host: &mut H, server_description: &ServerDescription) -> (r: Result<(), Error>)
         requires
             old(self).ok(old(host).names()), server_description.ok(old(host).names()), hello_of(server_description@) is Some,

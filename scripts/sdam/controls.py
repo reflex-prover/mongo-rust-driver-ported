@@ -6,13 +6,15 @@ A case is (label, edits, how). An edit is (path under src/, old text, new text);
   "in M"   verify module M only
   "ok"     the change must verify
 What Verus must report for each is in expected.json."""
+from wrong_ports import ROUND_1
+
 P = "ports/sdam/"
 M = "protocol/Sdam/"
 W, J, T, V, X = P + "worker.rs", P + "journal.rs", P + "topology.rs", P + "server_selection.rs", P + "exec_bridge.rs"
 D, H, Y = P + "server.rs", P + "hello.rs", P + "types.rs"
 FALSE = "        proof { assert(false); }\n"
 
-HEAR = "        self.journal.hear(Ghost(heard(self.host.names(), was.topology_description@, at, hello, average_rtt.nanos as nat, updated)));\n"
+HEAR = "        self.journal.hear(Ghost(heard(self.host.names(), was.topology_description@, at, hello, average_rtt.nanos as nat, updated, self.topology_description@)));\n"
 CROSS_IN = "if gained(e).len() > 0 { self.input.borrow_mut().cross(gained(e)); } else"
 CROSS_OUT = "if client_sends(e).len() > 0 { self.output.borrow_mut().cross(client_sends(e)); } else"
 SEND = "        g.send(0, m);\n        sent.push(m);\n"
@@ -58,17 +60,20 @@ CASES = [
     ("a write does not ask for the primary", [(W, "Some(if criteria == sel::for_write() { Event::Write", "Some(if false { Event::Write")], "whole"),
     ("a check is dated by no clock", [(D, "        description.average_round_trip_time = Some(average_rtt);\n        description.last_update_time = Some(host.now());\n",
         "        description.average_round_trip_time = Some(average_rtt);\n        description.last_update_time = Some(0);\n")], None),
-    ("the history lets a check be dated by no clock", [(W, "=> (f.clock)(updated) && u ==", "=> u ==")], "whole"),
+    ("the history lets a check be dated by no clock", [(W, "=> said.contains(Told::Time(updated)) && sp::updates(", "=> sp::updates(")], "whole"),
     ("an incompatible server is blamed for a version it did not report", [
-        (D, "CompatibilityError::ServerTooNew { min_wire_version: hello_min_wire_version }", "CompatibilityError::ServerTooNew { min_wire_version: i32::MAX }")], None),
-    ("the start may add any server as the load balancer", [(W, "    &&& h.len() == 2 ==> h[1].0 == (Op::Balancer { at: lowered(n, o.hosts@[0]@) })\n", "")], "whole"),
+        (D, "min_wire_version: hello_min_wire_version }", "min_wire_version: i32::MAX }")], None),
+    ("another server is blamed than the incompatible one", [
+        (D, "CompatibilityError::ServerTooOld { address: self.address.clone(), max_wire_version: hello_max", "CompatibilityError::ServerTooOld { address: ServerAddress::Unix { path: String::new() }, max_wire_version: hello_max")], None),
+    ("the start may add any server as the load balancer", [(W, "    &&& h.len() == 2 ==> h[1].op == (Op::Balancer { at: lowered(n, o.hosts@[0]@) })\n", "")], "whole"),
     ("a failed check is recorded as nothing", [
         (W, "        self.journal.note(Ghost(forgot(self.topology_description@)));\n        self.close(Ghost(was), Ghost(Op::Failed { at, failure: error@ }));\n",
          "        self.close(Ghost(was), Ghost(Op::Failed { at, failure: error@ }));\n")], None),
-    ("an operation is done and is not in the history", [(W, "            self.history.borrow_mut().push((op, self.topology_description@));\n", "")], None),
+    ("an operation is done and is not in the history", [(W, "            self.history.borrow_mut().push(done);\n", "")], None),
+    ("the history leaves out what the host said", [(W, "let done = Done { op, said: said(&was.host, &self.host),", "let done = Done { op, said: seq![],")], None),
     # ---- the worker: every message is handled, once and in order ----
-    ("a reply is dropped", [(W, "        let _ = self.topology_description.update(&self.host, sd);\n", "")], None),
-    ("a failed check is dropped", [(W, "        let _ = self.topology_description.update(&self.host, description);\n", "")], None),
+    ("a reply is dropped", [(W, "        let _ = self.topology_description.update(&mut self.host, sd);\n", "")], None),
+    ("a failed check is dropped", [(W, "        let _ = self.topology_description.update(&mut self.host, description);\n", "")], None),
     ("a cluster time is dropped", [(W, "                self.advance_cluster_time(&to);\n", "")], None),
     ("a list of hosts is dropped", [(W, "                self.sync_hosts(hosts);\n", "")], None),
     # ---- clause 1: maxElectionId and maxSetVersion ----
@@ -111,12 +116,15 @@ CASES = [
         (T, "        if server_description.invalid_me(host)? {\n            self.remove(&server_description.address);\n        }\n", "")], None),
     ("the greatest cluster time is not kept", [(T, "            if !(new.time > old_time.time || (new.time == old_time.time && new.increment > old_time.increment)) {\n                return;\n            }\n", "")], None),
     ("the hosts of an SRV record are added past srvMaxHosts", [(T, "if max > 0 && (max < have || max - have < new.len()) {", "if false {")], None),
+    ("new hosts are drawn at random, and the first ones are taken", [
+        (T, "                new = pick(&new, &picked);\n", "                let mut first: Vec<usize> = Vec::new();\n                while first.len() < picked.len()\n                    invariant first@.len() <= picked@.len() <= new@.len(), forall|q: int| 0 <= q < first@.len() ==> #[trigger] first@[q] == q,\n                    decreases picked@.len() - first@.len(),\n                { first.push(first.len()); }\n                new = pick(&new, &first);\n")], None),
+    ("new hosts are drawn from another list than the one on record", [(T, "{ 0 }, Ghost(from));", "{ 0 }, Ghost(from.reverse()));")], None),
     ("a host that the SRV record drops stays", [(T, "        self.remove_unlisted(&addresses, &hosts);\n        let ghost kept", "        let ghost kept")], None),
     # ---- clause 3 and server selection ----
     ("a write may go to a secondary", [(V, "            ReadPreference::Primary => self.of_type(servers, ServerType::RsPrimary, Ghost(among)),", "            ReadPreference::Primary => self.of_type(servers, ServerType::RsSecondary, Ghost(among)),")], None),
     ("an operation without criteria goes to any server", [
         (W, "        let default = SelectionCriteria::ReadPreference(ReadPreference::Primary);", "        let default = SelectionCriteria::ReadPreference(ReadPreference::PrimaryPreferred { options: None });")], None),
-    ("an incompatible topology is used", [(V, "    if topology_description.compatibility_error.is_some() {\n        return Err(SelectionError::Incompatible);\n    }\n", "")], None),
+    ("an incompatible topology is used", [(V, "    if let Some(error) = &topology_description.compatibility_error {\n        return Err(SelectionError::Incompatible(error.clone()));\n    }\n", "")], None),
     ("a server is chosen although all are deprioritized, and another was not", [
         (V, "if servers_matching_criteria.len() == 0 && some_deprioritized {", "if some_deprioritized {")], None),
     ("the deprioritized servers are not chosen when there is no other", [
@@ -166,9 +174,9 @@ CASES = [
          "clauses 2 and 3 in terms of tuples\n        forall|k: int| 0 <= k < worlds.len() ==> (writes_follow_elections(g, #[trigger] worlds[k]) || k > 0) && client_safe(client_in(worlds[k])),")], "whole"),
     ("the run may be a behavior that ends in another state than the worker's", [(X, "    &&& client_in(worlds.last()) == last\n", "")], "whole"),
     ("the claim forgets what an operation does", [
-        (W, "    &&& forall|k: int| 0 <= k < h.len() ==> does(f, #[trigger] before(h, k), h[k].0, h[k].1)\n", "")], "whole"),
+        (W, "    &&& forall|k: int| 0 <= k < h.len() ==> does(f, #[trigger] before(h, k), h[k].op, h[k].said, h[k].left)\n", "")], "whole"),
     ("the claim forgets what a reply does", [
-        (W, "u == sp::updated(f.names, t, at, sp::replied(f.names, hello, rtt, updated)).0,", "true,")], "whole"),
+        (W, "sp::updates(f.names, t, at, sp::replied(f.names, hello, rtt, updated), u),", "true,")], "whole"),
     ("the claim forgets which servers may be chosen", [
         (W, "(is_set(t) ==> staleness_ok(criteria, f.limits)) && choices.contains(a) && servers.contains(a),", "(is_set(t) ==> staleness_ok(criteria, f.limits)) && servers.contains(a),")], "whole"),
     ("the claim lets a selection find nothing at any time", [
@@ -181,7 +189,7 @@ CASES = [
     ("a reply is viewed with its arbiters as passive members", [(H, "            arbiters: list(r.arbiters),\n", "            arbiters: list(r.passives),\n")], "in published"),
     ("the description is viewed without maxElectionId", [
         (T, "newest: Tuple { election: id(self.max_election_id), version: whole_number(self.max_set_version) },", "newest: Tuple { election: None, version: whole_number(self.max_set_version) },")], "whole"),
-    ("the description is viewed as compatible", [(T, "            incompatible: self.compatibility_error is Some,\n", "            incompatible: false,\n")], "whole"),
+    ("the description is viewed as compatible", [(T, "            incompatible: blame(self.compatibility_error),\n", "            incompatible: None,\n")], "whole"),
     ("a server is viewed without what it answered", [
         (D, "answer: match self.reply { Ok(None) => Answer::Nothing, Ok(Some(r)) => Answer::Hello(r@), Err(e) => Answer::Failed(e@) },", "answer: Answer::Nothing,")], "whole"),
     ("a preference is viewed without its tag sets", [
@@ -190,6 +198,11 @@ CASES = [
         (W, "            primaries: primaries(self.topology_description@), // [code]\n", "            primaries: self.journal.state().primaries, // [code]\n")], "in published"),
     ("a reply that arrives is not compared with the log", [
         (X, "    open spec fn reads(&self, cfg: Replicas, i: int, e: Entry<S>, w: Msg) -> bool { e matches Entry::Recv(_, m) && m == w }", "    open spec fn reads(&self, cfg: Replicas, i: int, e: Entry<S>, w: Msg) -> bool { e is Recv }")], "whole"),
+    ("the history lets new hosts be taken without a draw", [(W, " && sp::by_lot(t, hosts, f.max_hosts, said, u),", ",")], "whole"),
+    ("an error is viewed as what a check reported, whatever it is", [(Y, "                ErrorKind::InvalidAddress => Cause::BadName,\n", "                ErrorKind::InvalidAddress => Cause::Reported { error: 0 },\n")], "whole"),
+    ("a compatibility error is viewed without its server", [(D, "ServerTooOld { address, max_wire_version } => Blame { at: address@,", "ServerTooOld { address, max_wire_version } => Blame { at: arbitrary(),")], "whole"),
+    ("a second reading of the clock is not on the host's record", [
+        (Y, "self.told() == old(self).told().push(Told::Time(r as int));", "self.told() == old(self).told() || self.told() == old(self).told().push(Told::Time(r as int));")], "whole"),
     ("the host promises that every name parses", [(Y, "None => (self.names().parse)(s@) is None };", "None => false };")], "whole"),
     ("the host promises nothing of the positions it picks", [
         (Y, ",\n            forall|i: int, j: int| 0 <= i < j < r@.len() ==> #[trigger] r@[i] != #[trigger] r@[j];", ";")], "whole"),
@@ -234,4 +247,4 @@ CASES = [
         ("TopologyDescription::update", "topology.rs", "        // Record any compatibility error.\n", False),
         ("attempt_to_select_server", "server_selection.rs", "    let ghost picked = in_window_servers@[selected as int];\n", True),
     ]
-]
+] + ROUND_1
