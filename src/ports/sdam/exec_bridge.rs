@@ -119,14 +119,14 @@ impl<S: ServerHandle, P: Predicate> Input<S, P> {
     pub open spec fn is(&self, n: Names, op: Op) -> bool {
         match self {
             Input::Message(m) => m.is(n, op),
-            Input::Select { criteria, servers, deprioritized } => op matches Op::Select { write, criteria: c, avoid, servers: pools, choice }
-                && write == (criteria is None) && c == asked(*criteria)
+            Input::Select { criteria, servers, deprioritized } => op matches Op::Select { criteria: c, avoid, servers: pools, choice }
+                && c == asked(*criteria)
                 && avoid == shunned(*deprioritized) && pools == servers@.dom(),
         }
     }
 }
 
-/// The criteria of an operation. None: it is a write.
+/// The criteria of an operation. Without any it asks for the primary.
 pub open spec fn asked<P: Predicate>(c: Option<SelectionCriteria<P>>) -> Criteria { match c { Some(c) => c@, None => for_write() } }
 
 pub open spec fn shunned(d: Option<Vec<ServerAddress>>) -> Set<Addr> { match d { Some(v) => addrs(v@), None => Set::empty() } }
@@ -150,7 +150,7 @@ fn done<H: Host, S: ServerHandle, P: Predicate>(w: &mut Worker<H>, input: Input<
         Input::Select { criteria, servers, deprioritized } => {
             let r = w.select_server(criteria.as_ref(), &servers, deprioritized.as_ref());
             proof {
-                let op = Op::Select { write: criteria is None, criteria: asked(criteria), avoid: shunned(deprioritized), servers: servers@.dom(), choice: choice_of(r) };
+                let op = Op::Select { criteria: asked(criteria), avoid: shunned(deprioritized), servers: servers@.dom(), choice: choice_of(r) };
                 assert(w.did(&was, op));
                 assert(w.history@@.last().0 == op);
             }
@@ -180,7 +180,7 @@ pub fn run_client<H: Host, S: ServerHandle, P: Predicate>(host: H, options: &Cli
     requires forall|i: int| 0 <= i < inputs@.len() ==> (#[trigger] inputs@[i]).ok(host.names()),
     ensures
         client_ok(g, r.1@), r.1@.last() == r.0, r.1@.len() == inputs@.len() + 1,
-        r.1@[0].history@@[0].0 == (Op::Start { settings: options@ }), r.0.fixed() == fixed_of(host.names(), options),
+        opened(host.names(), options, r.1@[0].history@@), r.0.fixed() == fixed_of(&host, options),
         forall|i: int| 0 <= i < inputs@.len() ==> (#[trigger] inputs@[i]).is(host.names(), r.1@[i + 1].history@@.last().0),
 {
     hide(Worker::inv);

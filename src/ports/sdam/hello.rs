@@ -1,4 +1,4 @@
-//! The reply to `hello` and the server type in it: driver/src/hello.rs.
+//! The reply to `hello` and the server type in it. Adapted from driver/src/hello.rs of the MongoDB Rust driver, and changed.
 use vstd::prelude::*;
 use crate::protocol::Sdam::hello::{type_of, Hello, ServerType as SpecServerType, Text};
 use crate::protocol::Sdam::select::Tags;

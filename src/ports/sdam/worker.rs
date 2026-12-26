@@ -1,5 +1,6 @@
-//! The operations on the topology, one at a time: `TopologyWorker` of driver/src/sdam/topology.rs, as far as it changes the topology
-//! description, and `select_server` of driver/src/client.rs, one attempt. Each operation is recorded with the description it left.
+//! The operations on the topology, one at a time. Adapted from the MongoDB Rust driver, and changed: `TopologyWorker` of
+//! driver/src/sdam/topology.rs, as far as it changes the topology description, and `select_server` of driver/src/client.rs, one attempt.
+//! Each operation is recorded with the description it left.
 use vstd::prelude::*;
 use crate::protocol::ghost_log_core::{lemma_log_grows_refl, lemma_log_grows_trans, log_grows};
 use crate::protocol::ghost_log_handle::GHist;
@@ -43,8 +44,8 @@ pub enum Op {
     /// The seed list was resolved again.
     Hosts { hosts: Set<Addr> },
     ClusterTime { time: SpecClusterTime },
-    /// A server was asked for: for a write, or by `criteria`. `servers`: those that the driver has a connection pool for.
-    Select { write: bool, criteria: Criteria, avoid: Set<Addr>, servers: Set<Addr>, choice: Choice },
+    /// A server was asked for. `servers`: those that the driver has a connection pool for.
+    Select { criteria: Criteria, avoid: Set<Addr>, servers: Set<Addr>, choice: Choice },
 }
 
 /// What no operation changes.
@@ -52,6 +53,7 @@ pub struct Fixed {
     pub names: Names,
     pub limits: Limits,
     pub max_hosts: nat,
+    pub clock: spec_fn(int) -> bool,
 }
 
 /// The operation `op` is allowed to turn the description `t` into `u`, with the result it names.
@@ -59,11 +61,11 @@ pub open spec fn does(f: Fixed, t: Topology, op: Op, u: Topology) -> bool {
     match op {
         Op::Start { settings } => u == sp::initial(f.names, settings),
         Op::Balancer { at } => u == sp::updated(f.names, t, at, sp::balancer()).0,
-        Op::Hello { at, hello, rtt, updated } => u == sp::updated(f.names, t, at, sp::replied(f.names, hello, rtt, updated)).0,
+        Op::Hello { at, hello, rtt, updated } => (f.clock)(updated) && u == sp::updated(f.names, t, at, sp::replied(f.names, hello, rtt, updated)).0,
         Op::Failed { at, failure } => u == sp::updated(f.names, t, at, sp::failed_server(failure)).0,
         Op::Hosts { hosts } => sp::synced(t, hosts, f.max_hosts, u),
         Op::ClusterTime { time } => u == sp::with_cluster_time(t, Some(time)),
-        Op::Select { write, criteria, avoid, servers, choice } => u == t && (write ==> criteria == sel::for_write()) && chooses(f, t, criteria, avoid, servers, choice),
+        Op::Select { criteria, avoid, servers, choice } => u == t && chooses(f, t, criteria, avoid, servers, choice),
     }
 }
 
@@ -77,12 +79,14 @@ pub open spec fn chooses(f: Fixed, t: Topology, criteria: Criteria, avoid: Set<A
     }
 }
 
-/// The action of the model that an operation is, if it is one. A selection that chose no server is none.
+/// The action of the model that an operation is, if it is one. A selection that chose no server is none. An operation that asks for the
+/// primary is a write to the model. The driver's writes do, but for an aggregation that ends in `$out` or `$merge` and a command of the
+/// user's own, which go by the read preference they are given.
 pub open spec fn event(f: Fixed, t: Topology, op: Op, u: Topology) -> Option<Event> {
     match op {
         Op::Hello { at, hello, rtt, updated } => Some(heard(f.names, t, at, hello, rtt, updated)),
-        Op::Select { write, choice, .. } => match choice {
-            Choice::Server(a) => Some(if write { Event::Write { to: a } } else { Event::Read { to: a } }),
+        Op::Select { criteria, choice, .. } => match choice {
+            Choice::Server(a) => Some(if criteria == sel::for_write() { Event::Write { to: a } } else { Event::Read { to: a } }),
             _ => None,
         },
         _ => Some(forgot(u)),
@@ -156,7 +160,7 @@ impl<H: Host> Worker<H> {
     pub open spec fn fixed(&self) -> Fixed {
         Fixed {
             names: self.host.names(), limits: self.topology_description.limits(),
-            max_hosts: match self.topology_description.srv_max_hosts { Some(m) => m as nat, None => 0 },
+            max_hosts: match self.topology_description.srv_max_hosts { Some(m) => m as nat, None => 0 }, clock: self.host.clock(),
         }
     }
 
@@ -223,10 +227,7 @@ impl<H: Host> Worker<H> {
     pub fn initialize(host: H, options: &ClientOptions, Ghost(c): Ghost<Consts>) -> (r: Self)
         ensures
             r.inv(), r.host == host, r.journal.consts() == c,
-            r.history@@.len() >= 1, r.history@@[0].0 == (Op::Start { settings: options@ }), r.history@@.len() <= 2,
-            r.history@@.len() == 2 ==> r.history@@[1].0 is Balancer,
-            r.history@@.len() == 2 <==> options.load_balanced == Some(true) && options.hosts@.len() > 0,
-            r.fixed() == fixed_of(host.names(), options),
+            opened(host.names(), options, r.history@@), r.fixed() == fixed_of(&host, options),
             r.journal.received@@ == Seq::<Msg>::empty(), r.journal.sent@@ == Seq::<Msg>::empty(),
     {
         let topology_description = TopologyDescription::initialize(&host, options);
@@ -411,14 +412,14 @@ impl<H: Host> Worker<H> {
         proof { assert(all.take(all.len() as int) =~= all); }
     }
 
-    /// One attempt of `select_server`. No criteria: the operation is a write, or a read with the default read preference.
+    /// One attempt of `select_server`. Without criteria the operation asks for the primary: that is how a write comes.
     // [port, T6] [port, T7]
     pub fn select_server<'a, S: ServerHandle, P: Predicate>(&mut self, criteria: Option<&SelectionCriteria<P>>, servers: &'a AddressMap<S>, deprioritized: Option<&Vec<ServerAddress>>) -> (r: Result<Option<SelectedServer<'a, S>>, SelectionError>)
         requires old(self).inv(), servers.inv(),
         ensures
             self.inv(), log_grows(old(self).journal.log@@, self.journal.log@@), self.topology_description == old(self).topology_description,
             self.did(old(self), Op::Select {
-                write: criteria is None, criteria: match criteria { Some(c) => c@, None => sel::for_write() }, avoid: avoided(deprioritized), servers: servers@.dom(), choice: choice_of(r),
+                criteria: match criteria { Some(c) => c@, None => sel::for_write() }, avoid: avoided(deprioritized), servers: servers@.dom(), choice: choice_of(r),
             }),
             r matches Ok(Some(s)) ==> servers@.contains_key(s.address@) && servers@[s.address@] == *s.server,
     {
@@ -428,15 +429,15 @@ impl<H: Host> Worker<H> {
         let used = match criteria { Some(c) => c, None => &default };
         proof { assert(default@ == sel::for_write()); }
         let r = attempt_to_select_server(&self.host, used, &self.topology_description, servers, deprioritized);
-        let ghost op = Op::Select { write: criteria is None, criteria: used@, avoid: avoided(deprioritized), servers: servers@.dom(), choice: choice_of(r) };
+        let ghost op = Op::Select { criteria: used@, avoid: avoided(deprioritized), servers: servers@.dom(), choice: choice_of(r) };
         proof {
             assert(does(was.fixed(), t, op, t));
             lemma_log_grows_refl(was.journal.log@@);
         }
         if let Ok(Some(selected)) = &r {
             let ghost a = selected.address@;
-            let ghost e = if criteria is None { Event::Write { to: a } } else { Event::Read { to: a } };
-            proof { if criteria is None { write_is_allowed(t, avoided(deprioritized), was.fixed().limits, a, was.journal.state()); } }
+            let ghost e = if used@ == sel::for_write() { Event::Write { to: a } } else { Event::Read { to: a } };
+            proof { if used@ == sel::for_write() { write_is_allowed(t, avoided(deprioritized), was.fixed().limits, a, was.journal.state()); } }
             self.journal.hand_out(Ghost(e));
         }
         self.close(Ghost(was), Ghost(op));
@@ -453,11 +454,19 @@ pub open spec fn choice_of<'a, S: ServerHandle>(r: Result<Option<SelectedServer<
     }
 }
 
+/// The operations of the start: the settings, and in a load-balanced topology its one server.
+pub open spec fn opened(n: Names, o: &ClientOptions, h: Seq<(Op, Topology)>) -> bool {
+    &&& h.len() == if o.load_balanced == Some(true) && o.hosts@.len() > 0 { 2nat } else { 1 }
+    &&& h[0].0 == (Op::Start { settings: o@ })
+    &&& h.len() == 2 ==> h[1].0 == (Op::Balancer { at: lowered(n, o.hosts@[0]@) })
+}
+
 pub open spec fn hello_op(n: Names, a: Addr, hello: Hello, rtt: Duration, updated: int) -> Op { Op::Hello { at: lowered(n, a), hello, rtt: rtt.nanos as nat, updated } }
 
-pub open spec fn fixed_of(n: Names, o: &ClientOptions) -> Fixed {
+pub open spec fn fixed_of<H: Host>(host: &H, o: &ClientOptions) -> Fixed {
     Fixed {
-        names: n,
+        names: host.names(),
+        clock: host.clock(),
         limits: Limits { local_threshold: match o.local_threshold { Some(d) => d.nanos as nat, None => 15_000_000 }, heartbeat: heartbeat(o.heartbeat_freq) },
         max_hosts: match o.srv_max_hosts { Some(m) => m as nat, None => 0 },
     }

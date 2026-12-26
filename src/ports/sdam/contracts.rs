@@ -35,7 +35,9 @@ pub trait SaidHost {
         ensures r@ == (self.names().lower)(s@), (self.names().lower)(r@) == r@;
     fn parse(&self, s: &str) -> (r: Option<ServerAddress>)
         ensures match r { Some(a) => (self.names().parse)(s@) == Some(a@) && lowered(self.names(), a@) == a@, None => (self.names().parse)(s@) is None };
-    fn now(&self) -> i64;
+    spec fn clock(&self) -> spec_fn(int) -> bool;
+    fn now(&self) -> (r: i64)
+        ensures (self.clock())(r as int);
     fn choose_n(&self, len: usize, n: usize) -> (r: Vec<usize>)
         ensures
             r@.len() == if n <= len { n } else { len },
@@ -49,7 +51,8 @@ impl<T: SaidHost> Host for AsHost<T> {
     open spec fn names(&self) -> Names { self.0.names() }
     fn to_lowercase(&self, s: &str) -> (r: String) { self.0.to_lowercase(s) }
     fn parse(&self, s: &str) -> (r: Option<ServerAddress>) { self.0.parse(s) }
-    fn now(&self) -> i64 { self.0.now() }
+    open spec fn clock(&self) -> spec_fn(int) -> bool { self.0.clock() }
+    fn now(&self) -> (r: i64) { self.0.now() }
     fn choose_n(&self, len: usize, n: usize) -> (r: Vec<usize>) { self.0.choose_n(len, n) }
 }
 
@@ -59,7 +62,8 @@ impl<T: Host> SaidHost for FromHost<T> {
     open spec fn names(&self) -> Names { self.0.names() }
     fn to_lowercase(&self, s: &str) -> (r: String) { self.0.to_lowercase(s) }
     fn parse(&self, s: &str) -> (r: Option<ServerAddress>) { self.0.parse(s) }
-    fn now(&self) -> i64 { self.0.now() }
+    open spec fn clock(&self) -> spec_fn(int) -> bool { self.0.clock() }
+    fn now(&self) -> (r: i64) { self.0.now() }
     fn choose_n(&self, len: usize, n: usize) -> (r: Vec<usize>) { self.0.choose_n(len, n) }
 }
 
@@ -96,7 +100,8 @@ impl SaidHost for Plain {
     open spec fn names(&self) -> Names { Names { lower: |s: Text| s, parse: |s: Text| None } }
     fn to_lowercase(&self, s: &str) -> (r: String) { s.to_string() }
     fn parse(&self, s: &str) -> (r: Option<ServerAddress>) { None }
-    fn now(&self) -> i64 { 0 }
+    open spec fn clock(&self) -> spec_fn(int) -> bool { |t: int| t == 0 }
+    fn now(&self) -> (r: i64) { 0 }
     fn choose_n(&self, len: usize, n: usize) -> (r: Vec<usize>) {
         let k = if n <= len { n } else { len };
         let mut r: Vec<usize> = Vec::new();
@@ -259,7 +264,7 @@ pub fn server_description_new<H: Host>(host: &H, address: &ServerAddress) -> (r:
 
 pub fn server_description_new_from_hello_reply<H: Host>(host: &H, address: &ServerAddress, reply: HelloReply, average_rtt: Duration) -> (r: ServerDescription)
     ensures
-        r@.updated is Some, r@ == replied(host.names(), reply@, average_rtt.nanos as nat, r@.updated->0),
+        r@.updated is Some, r@ == replied(host.names(), reply@, average_rtt.nanos as nat, r@.updated->0), (host.clock())(r@.updated->0),
         r.address@ == lowered(host.names(), address@), r.ok(host.names()),
 {
     ServerDescription::new_from_hello_reply(host, address, reply, average_rtt)
@@ -278,7 +283,7 @@ pub fn server_description_is_available(x: &ServerDescription) -> (r: bool)
 }
 
 pub fn server_description_compatibility_error_message(x: &ServerDescription) -> (r: Option<CompatibilityError>)
-    ensures r is Some == server_incompatible(x@),
+    ensures r is Some == server_incompatible(x@), r matches Some(e) ==> is_why(x@, e),
 {
     x.compatibility_error_message()
 }
@@ -384,7 +389,7 @@ pub fn topology_description_heartbeat_frequency(x: &TopologyDescription) -> (r: 
 }
 
 pub fn topology_description_advance_cluster_time(x: &mut TopologyDescription, new: &ClusterTime)
-    ensures x@ == sp::with_cluster_time(old(x)@, Some(new@)), x.servers == old(x).servers, x.same_settings(old(x)),
+    ensures x@ == sp::with_cluster_time(old(x)@, Some(new@)), x.servers == old(x).servers, x.keeps(old(x)),
 {
     x.advance_cluster_time(new)
 }
@@ -394,7 +399,7 @@ pub fn topology_description_sync_hosts<H: Host>(x: &mut TopologyDescription, hos
         old(x).ok(host.names()),
         forall|i: int| 0 <= i < hosts@.len() ==> lowered(host.names(), (#[trigger] hosts@[i])@) == hosts@[i]@,
     ensures
-        x.ok(host.names()), x.same_settings(old(x)),
+        x.ok(host.names()), x.keeps(old(x)),
         sp::synced(old(x)@, addrs(hosts@), match old(x).srv_max_hosts { Some(m) => m as nat, None => 0 }, x@),
 {
     x.sync_hosts(host, hosts)
@@ -417,6 +422,7 @@ pub fn topology_description_update<H: Host>(x: &mut TopologyDescription, host: &
         x.ok(host.names()), x.same_settings(old(x)),
         x@ == sp::updated(host.names(), old(x)@, server_description.address@, server_description@).0,
         r is Ok == sp::updated(host.names(), old(x)@, server_description.address@, server_description@).1,
+        x.compatibility_error == old(x).compatibility_error || blamed(x@, x.compatibility_error),
 {
     x.update(host, server_description)
 }
@@ -484,10 +490,7 @@ pub fn journal_new(Ghost(c): Ghost<Consts>) -> (j: Journal)
 pub fn worker_initialize<H: Host>(host: H, options: &ClientOptions, Ghost(c): Ghost<Consts>) -> (r: Worker<H>)
     ensures
         r.inv(), r.host == host, r.journal.consts() == c,
-        r.history@@.len() >= 1, r.history@@[0].0 == (Op::Start { settings: options@ }), r.history@@.len() <= 2,
-        r.history@@.len() == 2 ==> r.history@@[1].0 is Balancer,
-        r.history@@.len() == 2 <==> options.load_balanced == Some(true) && options.hosts@.len() > 0,
-        r.fixed() == fixed_of(host.names(), options),
+        opened(host.names(), options, r.history@@), r.fixed() == fixed_of(&host, options),
         r.journal.received@@ == Seq::<Msg>::empty(), r.journal.sent@@ == Seq::<Msg>::empty(),
 {
     Worker::initialize(host, options, Ghost(c))
@@ -547,7 +550,7 @@ pub fn worker_select_server<'a, H: Host, S: ServerHandle, P: Predicate>(x: &mut 
     ensures
         x.topology_description == old(x).topology_description,
         x.did(old(x), Op::Select {
-            write: criteria is None, criteria: match criteria { Some(c) => c@, None => sel::for_write() }, avoid: avoided(deprioritized), servers: servers@.dom(), choice: choice_of(r),
+            criteria: match criteria { Some(c) => c@, None => sel::for_write() }, avoid: avoided(deprioritized), servers: servers@.dom(), choice: choice_of(r),
         }),
         r matches Ok(Some(s)) ==> servers@.contains_key(s.address@) && servers@[s.address@] == *s.server,
 {
@@ -560,7 +563,7 @@ pub fn run_client_says<H: Host, S: ServerHandle, P: Predicate>(host: H, options:
     requires forall|i: int| 0 <= i < inputs@.len() ==> (#[trigger] inputs@[i]).ok(host.names()),
     ensures
         client_ok(g, r.1@), r.1@.last() == r.0, r.1@.len() == inputs@.len() + 1,
-        r.1@[0].history@@[0].0 == (Op::Start { settings: options@ }), r.0.fixed() == fixed_of(host.names(), options),
+        opened(host.names(), options, r.1@[0].history@@), r.0.fixed() == fixed_of(&host, options),
         forall|i: int| 0 <= i < inputs@.len() ==> (#[trigger] inputs@[i]).is(host.names(), r.1@[i + 1].history@@.last().0),
 {
     run_client(host, options, inputs, Ghost(g))

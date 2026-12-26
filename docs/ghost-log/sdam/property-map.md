@@ -10,7 +10,7 @@ The clauses of the row's Property, one by one. "Tuple" is (electionId, setVersio
 |---:|---|---|---|---|---|
 | 1 | The topology's (maxElectionId, maxSetVersion) never decreases in the version-appropriate order | SDAM, "updateRSFromPrimary" and "Using electionId and setVersion to detect stale primaries" | `newest_grows` | `grew` at every call | proved |
 | 2 | A server whose tuple is below it is never RSPrimary in the description | the same | `no_stale_primary` | `client_safe` and `shows` at every call, `no_stale_server` for the description itself | proved, but for the exception below |
-| 3a | Writes are only selected onto the description's RSPrimary | Server Selection, "Write operations" | guard of `Write` | `did` of a `Select` with `write`: the event is `Write`, and its guard holds; `chooses`: the server is one of `choices` | proved |
+| 3a | Writes are only selected onto the description's RSPrimary | Server Selection, "Write operations" | guard of `Write` | `did` of a `Select` that asks for the primary (`for_write`): the event is `Write`, and its guard holds; `chooses`: the server is one of `choices` | proved |
 | 3b | No oscillation to an older election's primary | SDAM, "Detecting a stale primary" | `no_older_write`, `writes_follow_elections` | `client_safe` at every call; `writes_follow_elections` in every world | proved; by elections for servers from 6.0 on |
 
 `theorem_client` in [exec_bridge.rs](../../../src/ports/sdam/exec_bridge.rs) has the first three and 3b by tuples, with no premise on the servers or the network.
@@ -23,6 +23,11 @@ so the clause is about each change.
 
 **The exception in clause 2 is `not proved`, because the standard does not have it.** Before 6.0 the standard compares tuples only if both halves are there. It trusts a primary that
 reports half a tuple, and one that comes after a setVersion without an electionId (`half_told`). Such a primary may be below the newest tuple. From 6.0 on there is no exception.
+
+**Which operations are writes (3a, 3b).** The driver has no word for it at the selection: an operation asks for a server by its criteria, and one without criteria asks for the
+primary. In upstream these are the inserts, updates, deletes, bulk writes, `findAndModify`, and the commands that create and drop things. So `Write` is every
+selection that asks for the primary, and some reads are among them. Two sorts of operation can write with another read preference, and are `Read` to the claim: an
+aggregation that ends in `$out` or `$merge`, and a command that the user writes. In a sharded cluster an operation of a transaction can be bound to a mongos.
 
 **What 3b by elections says.** In a client that has trusted only primaries from 6.0 on, each write went to a member that won some election. No claim trusted before the write
 is of a later election, and no earlier write went to the winner of a later one. So the primary of an older election never gets a write after the client has

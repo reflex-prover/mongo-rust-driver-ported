@@ -24,8 +24,8 @@ at 49d9ac24: Server Discovery and Monitoring (SDAM), Server Selection, and Polli
 |---|---|---|
 | `Hear`: the client takes in a reply. If it trusts a primary's claim, that server becomes the only primary | The reply was sent at some time (any reply may arrive late, twice or never). A claim is trusted only if it is not `stale` | SDAM, "updateRSFromPrimary" |
 | `Forget`: a check failed, or the list of servers changed | None. The client can only stop holding a server to be the primary | SDAM, "Network error during server check" |
-| `Write` | In a replica set, only to the server held to be the primary | Server Selection, "Write operations" |
-| `Read` | None | |
+| `Write`: an operation asked for the primary and was given a server | In a replica set, only to the server held to be the primary | Server Selection, "Write operations" |
+| `Read`: an operation asked for something else | None | |
 | `Win`: a member wins an election | Its term is later than any it won before | |
 | `Reconfigure`, `Follow`: the configuration changes; a member steps down | Only a member that leads may raise the version | |
 | `Answer`: a member answers a check | If it says that it is the primary, it leads, and it reports the electionId of the election it won last and its configuration's version | SDAM, "electionId" and "setVersion" |
@@ -69,7 +69,9 @@ goes first.
   If one comes for a replica set, the claim holds, and the hosts are replaced as the message says.
 - **Events, `Display`, `serde`, and `PartialEq` of the descriptions** are not ported, so nothing is said of what an application is told.
 - **Texts of errors** are replaced by kinds. A selection reports two: the topology is incompatible, or `maxStalenessSeconds` is too small.
-- **`hedge`** and the rules that change criteria by operation (`$out` and `$merge`) are outside. So are the checks of options when a client is created, for
+- **Which operation asks for what** is the caller's. A selection for the primary is a `Write` in the claim. An aggregation with `$out` or `$merge`, or a command of the
+  user's own, goes by the read preference it is given, and is a `Read`; the standard's rules for `$out` and `$merge` are outside.
+- **`hedge`** is outside. So are the checks of options when a client is created, for
   example that mode `primary` has no tags.
 - **Memory:** a call that runs out of it panics, and Verus does not see that.
 - **The operation count** that a selection raises, and its fall when the server is dropped, are not claimed.

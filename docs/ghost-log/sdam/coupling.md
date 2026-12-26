@@ -18,7 +18,7 @@ handed out. Every action is one closed segment of the log: its trigger, one `Set
 |---|---|---|
 | A reply (`update_server`) | `Hear`. Its claim is trusted if the server is known, the reply is not older by topologyVersion, the set name fits and the tuple is not stale | `hello_is_heard` |
 | A failed check, a new seed list, a cluster time, the start | `Forget`: the primaries can only become fewer | `failure_is_forgotten`, `sync_is_forgotten`, `time_is_forgotten`, `starts` |
-| A selection for a write that found a server | `Write` | `write_is_allowed` |
+| A selection for the primary that found a server | `Write` | `write_is_allowed` |
 | A selection with criteria that found a server | `Read` | |
 | A selection that found none or failed | None. It is in the history, and the log does not change | |
 

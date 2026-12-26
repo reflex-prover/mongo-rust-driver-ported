@@ -1,4 +1,4 @@
-//! The description of the topology and its update: driver/src/sdam/description/topology.rs.
+//! The description of the topology and its update. Adapted from driver/src/sdam/description/topology.rs of the MongoDB Rust driver, and changed.
 use vstd::prelude::*;
 use crate::protocol::Sdam::elections::{below, lower_version, newer, nothing, older_election, stale, whole, Claim, Tuple};
 use crate::protocol::Sdam::hello::Addr;
@@ -109,6 +109,9 @@ impl TopologyDescription {
         self.local_threshold == old.local_threshold && self.heartbeat_freq == old.heartbeat_freq && self.srv_max_hosts == old.srv_max_hosts
     }
 
+    /// Neither the settings nor the compatibility error are touched.
+    pub open spec fn keeps(&self, old: &Self) -> bool { self.same_settings(old) && self.compatibility_error == old.compatibility_error }
+
     /// `initialize` on `TopologyDescription::default()`.
     // [port, T1] [port, T2] [port, T4]
     pub fn initialize<H: Host>(host: &H, options: &ClientOptions) -> (r: Self)
@@ -201,7 +204,7 @@ impl TopologyDescription {
     // [port, T1] [port, T2]
     fn check_compatibility(&mut self)
         requires old(self).servers.inv(),
-        ensures self@ == sp::checked(old(self)@), self.servers == old(self).servers, self.same_settings(old(self)),
+        ensures self@ == sp::checked(old(self)@), self.servers == old(self).servers, self.same_settings(old(self)), blamed(self@, self.compatibility_error),
     {
         self.compatibility_error = None;
 
@@ -221,7 +224,7 @@ impl TopologyDescription {
                 proof {
                     self.servers.lemma_entries();
                     let e = self.servers.entries@[i as int];
-                    assert(self@.servers.contains_key(e.0@) && sp::server_incompatible(self@.servers[e.0@]));
+                    assert(self@.servers.contains_key(e.0@) && sp::server_incompatible(self@.servers[e.0@]) && is_why(self@.servers[e.0@], error_message->0));
                     assert(sp::checked(old(self)@).incompatible);
                 }
                 return;
@@ -243,7 +246,7 @@ impl TopologyDescription {
         requires
             old(self).servers.inv(),
             old(self)@.servers.contains_key(server_description.address@) && old(self)@.servers[server_description.address@] == server_description@,
-        ensures self@ == sp::with_session_timeout(old(self)@, server_description@), self.servers == old(self).servers, self.same_settings(old(self)),
+        ensures self@ == sp::with_session_timeout(old(self)@, server_description@), self.servers == old(self).servers, self.keeps(old(self)),
     {
         if !server_description.server_type.is_data_bearing() {
             return;
@@ -318,7 +321,7 @@ impl TopologyDescription {
 
     // [port, T1]
     fn update_transaction_support_status(&mut self, server_description: &ServerDescription)
-        ensures self@ == sp::with_transactions(old(self)@, server_description@), self.servers == old(self).servers, self.same_settings(old(self)),
+        ensures self@ == sp::with_transactions(old(self)@, server_description@), self.servers == old(self).servers, self.keeps(old(self)),
     {
         if !server_description.server_type.is_data_bearing() {
             return;
@@ -334,7 +337,7 @@ impl TopologyDescription {
 
     // [port, T3]
     pub fn advance_cluster_time(&mut self, new: &ClusterTime)
-        ensures self@ == sp::with_cluster_time(old(self)@, Some(new@)), self.servers == old(self).servers, self.same_settings(old(self)),
+        ensures self@ == sp::with_cluster_time(old(self)@, Some(new@)), self.servers == old(self).servers, self.keeps(old(self)),
     {
         if let Some(old_time) = &self.cluster_time {
             if !(new.time > old_time.time || (new.time == old_time.time && new.increment > old_time.increment)) {
@@ -351,7 +354,7 @@ impl TopologyDescription {
             old(self).ok(host.names()),
             forall|i: int| 0 <= i < hosts@.len() ==> lowered(host.names(), (#[trigger] hosts@[i])@) == hosts@[i]@,
         ensures
-            self.ok(host.names()), self.same_settings(old(self)),
+            self.ok(host.names()), self.keeps(old(self)),
             sp::synced(old(self)@, addrs(hosts@), match old(self).srv_max_hosts { Some(m) => m as nat, None => 0 }, self@),
     {
         let ghost n = host.names();
@@ -435,7 +438,7 @@ impl TopologyDescription {
         requires old(self).servers.inv(),
         ensures
             self.servers.inv(), self.servers@ == old(self).servers@.remove_keys(addrs(addresses@).difference(addrs(hosts@))),
-            self@ == (Topology { servers: self@.servers, ..old(self)@ }), self.same_settings(old(self)),
+            self@ == (Topology { servers: self@.servers, ..old(self)@ }), self.keeps(old(self)),
     {
         let mut i: usize = 0;
         let ghost m = self.servers@;
@@ -445,7 +448,7 @@ impl TopologyDescription {
             invariant
                 i <= addresses@.len(), self.servers.inv(), keep == addrs(hosts@), m == old(self).servers@,
                 self.servers@ == m.remove_keys(addrs(addresses@.take(i as int)).difference(keep)),
-                self@ == (Topology { servers: self@.servers, ..old(self)@ }), self.same_settings(old(self)),
+                self@ == (Topology { servers: self@.servers, ..old(self)@ }), self.keeps(old(self)),
             decreases addresses@.len() - i,
         {
             if !contains(hosts, &addresses[i]) {
@@ -470,14 +473,14 @@ impl TopologyDescription {
             old(self).ok(host.names()),
             forall|i: int| 0 <= i < addresses@.len() ==> lowered(host.names(), (#[trigger] addresses@[i])@) == addresses@[i]@,
         ensures
-            self.ok(host.names()), self@ == sp::add_new(old(self)@, addrs(addresses@)), self.same_settings(old(self)),
+            self.ok(host.names()), self@ == sp::add_new(old(self)@, addrs(addresses@)), self.keeps(old(self)),
     {
         let ghost n = host.names();
         let ghost m = self.servers@;
         let mut i: usize = 0;
         while i < addresses.len()
             invariant
-                i <= addresses@.len(), self.ok(n), n == host.names(), m == old(self).servers@, self.same_settings(old(self)),
+                i <= addresses@.len(), self.ok(n), n == host.names(), m == old(self).servers@, self.keeps(old(self)),
                 forall|i: int| 0 <= i < addresses@.len() ==> lowered(n, (#[trigger] addresses@[i])@) == addresses@[i]@,
                 self@ == (Topology { servers: self@.servers, ..old(self)@ }),
                 forall|a: Addr| #[trigger] self.servers@.contains_key(a) <==> m.contains_key(a) || addrs(addresses@.take(i as int)).contains(a),
@@ -506,7 +509,7 @@ impl TopologyDescription {
     // [port, T1]
     fn record_primary_state(&mut self)
         requires old(self).servers.inv(),
-        ensures self@ == sp::check_if_has_primary(old(self)@), self.servers == old(self).servers, self.same_settings(old(self)),
+        ensures self@ == sp::check_if_has_primary(old(self)@), self.servers == old(self).servers, self.keeps(old(self)),
     {
         self.topology_type = if self.primary().is_some() { TopologyType::ReplicaSetWithPrimary } else { TopologyType::ReplicaSetNoPrimary };
     }
@@ -555,7 +558,7 @@ impl TopologyDescription {
     // [port, T2] [port, T6]
     fn remove(&mut self, address: &ServerAddress)
         requires old(self).servers.inv(),
-        ensures self.servers.inv(), self.servers@ == old(self).servers@.remove(address@), self@ == sp::remove(old(self)@, address@), self.same_settings(old(self)),
+        ensures self.servers.inv(), self.servers@ == old(self).servers@.remove(address@), self@ == sp::remove(old(self)@, address@), self.keeps(old(self)),
     {
         self.servers.remove(address);
         proof { assert(self@.servers =~= old(self)@.servers.remove(address@)); }
@@ -566,7 +569,7 @@ impl TopologyDescription {
         requires old(self).servers.inv(),
         ensures
             self.servers.inv(), self.servers@ == old(self).servers@.insert(description.address@, description),
-            self@ == sp::put(old(self)@, description.address@, description@), self.same_settings(old(self)),
+            self@ == sp::put(old(self)@, description.address@, description@), self.keeps(old(self)),
     {
         self.servers.insert(description.address.clone(), description);
         proof { assert(self@.servers =~= old(self)@.servers.insert(description.address@, description@)); }
@@ -578,7 +581,7 @@ impl TopologyDescription {
         requires
             old(self).ok(host.names()), addrs(addresses@) == old(self).servers@.dom(),
             forall|i: int, j: int| 0 <= i < j < addresses@.len() ==> (#[trigger] addresses@[i])@ != (#[trigger] addresses@[j])@,
-        ensures self.ok(host.names()), self@ == sp::invalidate_others(old(self)@, address@), self.same_settings(old(self)), self.servers@.dom() == old(self).servers@.dom(),
+        ensures self.ok(host.names()), self@ == sp::invalidate_others(old(self)@, address@), self.keeps(old(self)), self.servers@.dom() == old(self).servers@.dom(),
     {
         let ghost n = host.names();
         let ghost m = self.servers@;
@@ -587,7 +590,7 @@ impl TopologyDescription {
             invariant
                 i <= addresses@.len(), self.ok(n), n == host.names(), m == old(self).servers@, addrs(addresses@) == m.dom(), old(self).ok(n),
                 forall|i: int, j: int| 0 <= i < j < addresses@.len() ==> (#[trigger] addresses@[i])@ != (#[trigger] addresses@[j])@,
-                self@ == (Topology { servers: self@.servers, ..old(self)@ }), self.same_settings(old(self)), self.servers@.dom() == m.dom(),
+                self@ == (Topology { servers: self@.servers, ..old(self)@ }), self.keeps(old(self)), self.servers@.dom() == m.dom(),
                 forall|j: int| 0 <= j < i ==> self.servers@[(#[trigger] addresses@[j])@]@ == (if addresses@[j]@ != address@ && m[addresses@[j]@]@.server_type is RsPrimary { sp::marked(sp::Cause::NewerPrimary) } else { m[addresses@[j]@]@ }),
                 forall|j: int| i <= j < addresses@.len() ==> self.servers@[(#[trigger] addresses@[j])@] == m[addresses@[j]@],
             decreases addresses@.len() - i,
@@ -624,7 +627,7 @@ impl TopologyDescription {
             old(self).ok(host.names()), server_description.ok(host.names()), hello_of(server_description@) is Some,
             old(self).servers@.contains_key(server_description.address@),
         ensures
-            self.ok(host.names()), self.same_settings(old(self)),
+            self.ok(host.names()), self.keeps(old(self)),
             self@ == sp::update_rs_from_primary(host.names(), old(self)@, server_description.address@, hello_of(server_description@)->0).0,
             r is Ok == sp::update_rs_from_primary(host.names(), old(self)@, server_description.address@, hello_of(server_description@)->0).1,
     {
@@ -684,7 +687,7 @@ impl TopologyDescription {
     fn take_newest(&mut self, server_description: &ServerDescription, Ghost(claim): Ghost<Claim>) -> (r: Result<(), Error>)
         requires hello_of(server_description@) matches Some(h) && claim == (Claim { tuple: Tuple { election: h.election_id, version: h.set_version }, modern: h.max_wire_version matches Some(v) && v >= 17 }),
         ensures
-            r is Ok, self@ == (Topology { newest: newer(claim, old(self)@.newest), ..old(self)@ }), self.servers == old(self).servers, self.same_settings(old(self)),
+            r is Ok, self@ == (Topology { newest: newer(claim, old(self)@.newest), ..old(self)@ }), self.servers == old(self).servers, self.keeps(old(self)),
     {
         let server_set_version = server_description.set_version()?;
         let server_election_id = server_description.election_id()?;
@@ -709,7 +712,7 @@ impl TopologyDescription {
     fn adopt_members<H: Host>(&mut self, host: &H, server_description: &ServerDescription) -> (r: Result<(), Error>)
         requires old(self).ok(host.names()), server_description.ok(host.names()), hello_of(server_description@) is Some,
         ensures
-            self.ok(host.names()), self.same_settings(old(self)),
+            self.ok(host.names()), self.keeps(old(self)),
             ({
                 let h = hello_of(server_description@)->0;
                 let t = sp::invalidate_others(old(self)@, server_description.address@);
@@ -739,7 +742,7 @@ impl TopologyDescription {
     fn update_rs_without_primary_server<H: Host>(&mut self, host: &H, server_description: &ServerDescription) -> (r: Result<(), Error>)
         requires old(self).ok(host.names()), server_description.ok(host.names()), hello_of(server_description@) is Some,
         ensures
-            self.ok(host.names()), self.same_settings(old(self)),
+            self.ok(host.names()), self.keeps(old(self)),
             self@ == sp::update_rs_without_primary(host.names(), old(self)@, server_description.address@, hello_of(server_description@)->0).0,
             r is Ok == sp::update_rs_without_primary(host.names(), old(self)@, server_description.address@, hello_of(server_description@)->0).1,
     {
@@ -767,7 +770,7 @@ impl TopologyDescription {
     fn update_rs_with_primary_from_member<H: Host>(&mut self, host: &H, server_description: &ServerDescription) -> (r: Result<(), Error>)
         requires old(self).ok(host.names()), server_description.ok(host.names()), hello_of(server_description@) is Some,
         ensures
-            self.ok(host.names()), self.same_settings(old(self)),
+            self.ok(host.names()), self.keeps(old(self)),
             self@ == sp::update_rs_with_primary_from_member(host.names(), old(self)@, server_description.address@, hello_of(server_description@)->0).0,
             r is Ok == sp::update_rs_with_primary_from_member(host.names(), old(self)@, server_description.address@, hello_of(server_description@)->0).1,
     {
@@ -800,7 +803,7 @@ impl TopologyDescription {
             old(self).ok(host.names()), server_description.ok(host.names()),
             old(self).servers@.contains_key(server_description.address@),
         ensures
-            self.ok(host.names()), self.same_settings(old(self)),
+            self.ok(host.names()), self.keeps(old(self)),
             self@ == sp::acted(host.names(), old(self)@, server_description.address@, server_description@).0,
             r is Ok == sp::acted(host.names(), old(self)@, server_description.address@, server_description@).1,
     {
@@ -869,6 +872,7 @@ impl TopologyDescription {
             self.ok(host.names()), self.same_settings(old(self)),
             self@ == sp::updated(host.names(), old(self)@, server_description.address@, server_description@).0,
             r is Ok == sp::updated(host.names(), old(self)@, server_description.address@, server_description@).1,
+            self.compatibility_error == old(self).compatibility_error || blamed(self@, self.compatibility_error),
     {
         hide(sp::acted); hide(sp::checked);
         let ghost n = host.names();
@@ -935,6 +939,11 @@ fn compare_ids(a: &Option<ObjectId>, b: &Option<ObjectId>) -> (r: (bool, bool))
     ensures r.0 == older_election(id(*a), id(*b)), r.1 == (id(*a) == id(*b)),
 {
     match (a, b) { (Some(x), Some(y)) => x.compare(y), (None, None) => (false, true), (None, Some(_)) => (true, false), (Some(_), None) => (false, false) }
+}
+
+/// The error is about some server.
+pub open spec fn blamed(t: Topology, e: Option<CompatibilityError>) -> bool {
+    e matches Some(e) ==> exists|a: Addr| #[trigger] t.servers.contains_key(a) && is_why(t.servers[a], e)
 }
 
 /// `a < b`, where `None` is less than any.

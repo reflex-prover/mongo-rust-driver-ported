@@ -48,13 +48,20 @@ CASES = [
     ("a reply changes the description, and nothing is recorded", [(W, HEAR, "")], None),
     ("a server is handed out for an operation with no record", [(W, "            self.journal.hand_out(Ghost(e));\n", "")], None),
     ("a write is recorded as sent to another server", [
-        (W, "            let ghost e = if criteria is None { Event::Write { to: a } } else", "            let ghost e = if criteria is None { Event::Write { to: arbitrary() } } else")], None),
-    ("a write is recorded as a read", [(W, "let ghost e = if criteria is None {", "let ghost e = if false {")], None),
+        (W, "            let ghost e = if used@ == sel::for_write() { Event::Write { to: a } } else", "            let ghost e = if used@ == sel::for_write() { Event::Write { to: arbitrary() } } else")], None),
+    ("a write is recorded as a read", [(W, "let ghost e = if used@ == sel::for_write() {", "let ghost e = if false {")], None),
     ("the log says a reply came in, and nothing crossed", [(J, CROSS_IN, "if false {} else")], None),
     ("the log says an operation went out, and nothing crossed", [(J, CROSS_OUT, "if false {} else")], None),
     ("a message is recorded as sent, and the log has none", [(J, SEND, "        sent.push(m);\n")], None),
     ("a message is recorded twice", [(J, SEND, SEND + "        sent.push(m);\n")], None),
     ("an action is closed without its state", [(J, "    g.set_next((), t);\n", "")], None),
+    ("a write does not ask for the primary", [(W, "Some(if criteria == sel::for_write() { Event::Write", "Some(if false { Event::Write")], "whole"),
+    ("a check is dated by no clock", [(D, "        description.average_round_trip_time = Some(average_rtt);\n        description.last_update_time = Some(host.now());\n",
+        "        description.average_round_trip_time = Some(average_rtt);\n        description.last_update_time = Some(0);\n")], None),
+    ("the history lets a check be dated by no clock", [(W, "=> (f.clock)(updated) && u ==", "=> u ==")], "whole"),
+    ("an incompatible server is blamed for a version it did not report", [
+        (D, "CompatibilityError::ServerTooNew { min_wire_version: hello_min_wire_version }", "CompatibilityError::ServerTooNew { min_wire_version: i32::MAX }")], None),
+    ("the start may add any server as the load balancer", [(W, "    &&& h.len() == 2 ==> h[1].0 == (Op::Balancer { at: lowered(n, o.hosts@[0]@) })\n", "")], "whole"),
     ("a failed check is recorded as nothing", [
         (W, "        self.journal.note(Ghost(forgot(self.topology_description@)));\n        self.close(Ghost(was), Ghost(Op::Failed { at, failure: error@ }));\n",
          "        self.close(Ghost(was), Ghost(Op::Failed { at, failure: error@ }));\n")], None),

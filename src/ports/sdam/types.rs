@@ -1,4 +1,5 @@
 //! What the port takes from elsewhere: the host, and plain versions of the std and bson types that upstream uses. [port, T2] [port, T3]
+//! `ServerAddress`, `ClusterTime`, `TopologyVersion` and the errors are adapted from the MongoDB Rust driver, and changed.
 use vstd::prelude::*;
 use crate::protocol::Sdam::hello::{Addr, ClusterTime as SpecClusterTime, Id, Text, TopologyVersion as SpecTopologyVersion};
 use crate::protocol::Sdam::table::{lowered, Cause, Failure, Names};
@@ -15,8 +16,11 @@ pub trait Host {
     /// `ServerAddress::parse`. The host name in the result is in lower case.
     fn parse(&self, s: &str) -> (r: Option<ServerAddress>)
         ensures match r { Some(a) => (self.names().parse)(s@) == Some(a@) && lowered(self.names(), a@) == a@, None => (self.names().parse)(s@) is None };
+    /// Which times, in milliseconds, the clock has shown.
+    spec fn clock(&self) -> spec_fn(int) -> bool;
     /// `DateTime::now()`, in milliseconds.
-    fn now(&self) -> i64;
+    fn now(&self) -> (r: i64)
+        ensures (self.clock())(r as int);
     /// `choose_n`: `n` of `len` positions, at random (all of them if there are no more).
     fn choose_n(&self, len: usize, n: usize) -> (r: Vec<usize>)
         ensures

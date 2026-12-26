@@ -1,4 +1,4 @@
-//! The description of one server: driver/src/sdam/description/server.rs.
+//! The description of one server. Adapted from driver/src/sdam/description/server.rs of the MongoDB Rust driver, and changed.
 use vstd::prelude::*;
 use crate::protocol::Sdam::hello::{Addr, Text};
 use crate::protocol::Sdam::select as sp;
@@ -32,6 +32,15 @@ pub enum CompatibilityError {
     ServerTooNew { min_wire_version: i32 },
     /// "Server at {} reports wire version {}, but this version of the MongoDB Rust driver requires at least {}"
     ServerTooOld { max_wire_version: i32 },
+}
+
+/// The error tells what is wrong with `s`.
+pub open spec fn is_why(s: Server, e: CompatibilityError) -> bool {
+    hello_of(s) matches Some(h) && match e {
+        CompatibilityError::ServerTooNew { min_wire_version } => h.min_wire_version == Some(min_wire_version as int) && min_wire_version > client_max_wire_version(),
+        CompatibilityError::ServerTooOld { max_wire_version } => max_wire_version < client_min_wire_version()
+            && max_wire_version == match h.max_wire_version { Some(v) => v, None => 0 },
+    }
 }
 
 /// `ServerDescription`.
@@ -78,7 +87,7 @@ impl ServerDescription {
     // [port, T1] [port, T4] [port, T6]
     pub fn new_from_hello_reply<H: Host>(host: &H, address: &ServerAddress, reply: HelloReply, average_rtt: Duration) -> (r: Self)
         ensures
-            r@.updated is Some, r@ == replied(host.names(), reply@, average_rtt.nanos as nat, r@.updated->0),
+            r@.updated is Some, r@ == replied(host.names(), reply@, average_rtt.nanos as nat, r@.updated->0), (host.clock())(r@.updated->0),
             r.address@ == lowered(host.names(), address@), r.ok(host.names()),
     {
         let mut description = Self::new(host, address);
@@ -123,7 +132,7 @@ impl ServerDescription {
 
     // [port, T1] [port, T5]
     pub fn compatibility_error_message(&self) -> (r: Option<CompatibilityError>)
-        ensures r is Some == server_incompatible(self@),
+        ensures r is Some == server_incompatible(self@), r matches Some(e) ==> is_why(self@, e),
     {
         if let Ok(Some(reply)) = &self.reply {
             let hello_min_wire_version = match reply.command_response.min_wire_version { Some(v) => v, None => 0 };

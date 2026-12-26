@@ -108,6 +108,20 @@ pub proof fn topology_fixed(d: TopologyDescription, o: ClientOptions, n: Names, 
 {
 }
 
+/// What an update leaves alone, and which error it may record.
+pub proof fn errors_fixed(d: TopologyDescription, old: TopologyDescription, s: Server, e: CompatibilityError, t: Topology)
+    ensures
+        d.same_settings(&old) == (d.local_threshold == old.local_threshold && d.heartbeat_freq == old.heartbeat_freq && d.srv_max_hosts == old.srv_max_hosts),
+        d.keeps(&old) == (d.same_settings(&old) && d.compatibility_error == old.compatibility_error),
+        blamed(t, Some(e)) == exists|a: Addr| #[trigger] t.servers.contains_key(a) && is_why(t.servers[a], e),
+        is_why(s, e) ==> s.answer is Hello && match e {
+            CompatibilityError::ServerTooNew { min_wire_version } => s.answer->Hello_0.min_wire_version == Some(min_wire_version as int) && min_wire_version > 29,
+            CompatibilityError::ServerTooOld { max_wire_version } => max_wire_version < 9 && (s.answer->Hello_0.max_wire_version == Some(max_wire_version as int)
+                || s.answer->Hello_0.max_wire_version is None && max_wire_version == 0),
+        },
+{
+}
+
 /// The entries of a map are its content, whichever order they are in.
 pub proof fn map_fixed<V>(m: AddressMap<V>, a: Addr, i: int)
     requires m.inv(),
@@ -154,16 +168,16 @@ pub proof fn operations_fixed(f: Fixed, t: Topology, u: Topology, s: sp::Setting
     ensures
         does(f, t, Op::Start { settings: s }, u) == (u == sp::initial(f.names, s)),
         does(f, t, Op::Balancer { at: a }, u) == (u == sp::updated(f.names, t, a, sp::balancer()).0),
-        does(f, t, Op::Hello { at: a, hello: h, rtt, updated: at }, u) == (u == sp::updated(f.names, t, a, sp::replied(f.names, h, rtt, at)).0),
+        does(f, t, Op::Hello { at: a, hello: h, rtt, updated: at }, u) == ((f.clock)(at) && u == sp::updated(f.names, t, a, sp::replied(f.names, h, rtt, at)).0),
         does(f, t, Op::Failed { at: a, failure: e }, u) == (u == sp::updated(f.names, t, a, sp::failed_server(e)).0),
         does(f, t, Op::Hosts { hosts }, u) == sp::synced(t, hosts, f.max_hosts, u),
         does(f, t, Op::ClusterTime { time: c }, u) == (u == sp::with_cluster_time(t, Some(c))),
 {
 }
 
-pub proof fn selection_fixed(f: Fixed, t: Topology, u: Topology, write: bool, c: Criteria, avoid: Set<Addr>, servers: Set<Addr>, x: Choice, a: Addr)
+pub proof fn selection_fixed(f: Fixed, t: Topology, u: Topology, c: Criteria, avoid: Set<Addr>, servers: Set<Addr>, x: Choice, a: Addr)
     ensures
-        does(f, t, Op::Select { write, criteria: c, avoid, servers, choice: x }, u) == (u == t && (write ==> c == sel::for_write()) && chooses(f, t, c, avoid, servers, x)),
+        does(f, t, Op::Select { criteria: c, avoid, servers, choice: x }, u) == (u == t && chooses(f, t, c, avoid, servers, x)),
         chooses(f, t, c, avoid, servers, Choice::Incompatible) == t.incompatible,
         chooses(f, t, c, avoid, servers, Choice::MaxStalenessTooSmall) == (!t.incompatible && is_set(t) && !staleness_ok(c, f.limits)),
         chooses(f, t, c, avoid, servers, Choice::Server(a)) == (!t.incompatible && (!is_set(t) || staleness_ok(c, f.limits)) && servers.contains(a) && sel::choices(t, avoid, c, f.limits).contains(a)),
@@ -180,16 +194,16 @@ pub proof fn history_fixed(f: Fixed, h: Seq<(Op, Topology)>, k: int)
 }
 
 /// The action of the model that each operation is.
-pub proof fn events_fixed(f: Fixed, t: Topology, u: Topology, a: Addr, h: Hello, rtt: nat, at: int, e: sp::Failure, c: Criteria, avoid: Set<Addr>, servers: Set<Addr>, write: bool)
+pub proof fn events_fixed(f: Fixed, t: Topology, u: Topology, a: Addr, h: Hello, rtt: nat, at: int, e: sp::Failure, c: Criteria, avoid: Set<Addr>, servers: Set<Addr>)
     ensures
         event(f, t, Op::Hello { at: a, hello: h, rtt, updated: at }, u) == Some(heard(f.names, t, a, h, rtt, at)),
         event(f, t, Op::Failed { at: a, failure: e }, u) == Some(forgot(u)),
         event(f, t, Op::Hosts { hosts: servers }, u) == Some(forgot(u)),
-        event(f, t, Op::Select { write: true, criteria: c, avoid, servers, choice: Choice::Server(a) }, u) == Some(Event::Write { to: a }),
-        event(f, t, Op::Select { write: false, criteria: c, avoid, servers, choice: Choice::Server(a) }, u) == Some(Event::Read { to: a }),
-        event(f, t, Op::Select { write, criteria: c, avoid, servers, choice: Choice::NoServer }, u) is None,
-        event(f, t, Op::Select { write, criteria: c, avoid, servers, choice: Choice::Incompatible }, u) is None,
-        event(f, t, Op::Select { write, criteria: c, avoid, servers, choice: Choice::MaxStalenessTooSmall }, u) is None,
+        event(f, t, Op::Select { criteria: sel::for_write(), avoid, servers, choice: Choice::Server(a) }, u) == Some(Event::Write { to: a }),
+        c != sel::for_write() ==> event(f, t, Op::Select { criteria: c, avoid, servers, choice: Choice::Server(a) }, u) == Some(Event::Read { to: a }),
+        event(f, t, Op::Select { criteria: c, avoid, servers, choice: Choice::NoServer }, u) is None,
+        event(f, t, Op::Select { criteria: c, avoid, servers, choice: Choice::Incompatible }, u) is None,
+        event(f, t, Op::Select { criteria: c, avoid, servers, choice: Choice::MaxStalenessTooSmall }, u) is None,
         ({
             let new = sp::replied(f.names, h, rtt, at);
             let v = sp::updated(f.names, t, a, new).0;
@@ -219,10 +233,23 @@ pub proof fn messages_fixed(n: Names, m: UpdateMessage, op: Op, ms: Seq<UpdateMe
     }
 }
 
+/// How the worker starts, and what it is configured with.
+pub proof fn start_fixed<H: Host>(host: H, o: ClientOptions, h: Seq<(Op, Topology)>)
+    ensures
+        opened(host.names(), &o, h) == (h[0].0 == (Op::Start { settings: o@ }) && if o.load_balanced == Some(true) && o.hosts@.len() > 0 {
+            h.len() == 2 && h[1].0 == (Op::Balancer { at: sp::lowered(host.names(), o.hosts@[0]@) })
+        } else { h.len() == 1 }),
+        fixed_of(&host, &o) == (Fixed {
+            names: host.names(), clock: host.clock(), max_hosts: match o.srv_max_hosts { Some(m) => m as nat, None => 0 },
+            limits: Limits { local_threshold: match o.local_threshold { Some(d) => d.nanos as nat, None => 15_000_000 }, heartbeat: match o.heartbeat_freq { Some(d) => d.nanos as nat, None => 10_000_000_000 } },
+        }),
+{
+}
+
 /// The worker's invariant and what one operation owes.
 pub proof fn worker_fixed<H: Host>(w: Worker<H>, old: Worker<H>, op: Op)
     ensures
-        w.fixed() == (Fixed { names: w.host.names(), limits: w.topology_description.limits(), max_hosts: match w.topology_description.srv_max_hosts { Some(m) => m as nat, None => 0 } }),
+        w.fixed() == (Fixed { names: w.host.names(), limits: w.topology_description.limits(), max_hosts: match w.topology_description.srv_max_hosts { Some(m) => m as nat, None => 0 }, clock: w.host.clock() }),
         w.inv() ==> w.topology_description.ok(w.host.names()) && w.journal.inv() && all_done(w.fixed(), w.history@@) && w.history@@.last().1 == w.topology_description@
             && shows(w.topology_description@, w.journal.state()),
         shows(w.topology_description@, w.journal.state()) == (w.journal.state().is_set == is_set(w.topology_description@) && w.journal.state().newest == w.topology_description@.newest

@@ -9,8 +9,8 @@ a row says otherwise.
 | The network | What arrives was sent, by someone, at some time. It may be late, repeated or lost | premise (`net_ok`) |
 | `str::to_lowercase` (`Host::to_lowercase`) | A function of the text; lower case stays as it is | `scripts/sdam/diff.sh`: every char, and 200,000 random texts |
 | `ServerAddress::parse` (`Host::parse`) | A function of the text; the host name in the result is in lower case | `diff.sh`, on 144,115 addresses |
-| `DateTime::now` (`Host::now`) | Any number of milliseconds in 64 bits | |
-| `choose_n` (`Host::choose_n`) | The number asked for, or all if there are fewer, of different positions in the list | `diff.sh` |
+| `DateTime::now` (`Host::now`) | Any number of milliseconds in 64 bits; `clock` says which ones it has shown, and every recorded time is one of them | |
+| `choose_n` (`Host::choose_n`) | The number asked for, or all if there are fewer, of different positions in the list | `diff.sh`, on lists of up to 11 |
 | The user's test of a server (`Predicate`) | A function of the address and the description | the caller's |
 | The operation count (`ServerHandle`) | Nothing: any number | |
 | The monitor | A reply reaches the worker only if it is `ok: 1` (upstream: `cmap/conn/command.rs`, `into_hello_reply`), with the round trip time it measured | |

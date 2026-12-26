@@ -9,7 +9,7 @@ The mongo-rust-driver case of [ReFlex](https://github.com/reflex-prover/reflex).
 **What is verified.** For any replies, in any order, late or repeated:
 - the greatest (electionId, setVersion) that the driver has seen never goes down, in the order that fits the primary's version;
 - a server below it is not held to be the primary, with one exception before MongoDB 6.0 that the standard itself makes;
-- in a replica set, a write goes only to the server held to be the primary;
+- in a replica set, an operation that asks for the primary, as the driver's writes do, is given only the server held to be the primary;
 - if every server is MongoDB 6.0 or later and tells the truth about itself, a write never goes to the primary of an earlier election than
   one whose claim was trusted before, or than an earlier write's.
 

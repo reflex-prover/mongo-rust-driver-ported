@@ -1,4 +1,5 @@
-//! Port of the MongoDB Rust driver's topology description and server selection (driver/src/sdam/description, driver/src/hello.rs).
+//! Port of the MongoDB Rust driver's topology description and server selection. The files are adapted from the driver, and changed; each
+//! names the ones it comes from, and docs/ghost-log/sdam/port-audit.md lists the changes.
 pub mod types;
 pub mod hello;
 pub mod server;

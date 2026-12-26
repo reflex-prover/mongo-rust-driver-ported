@@ -40,6 +40,7 @@ struct Surroundings { now: Cell<i64>, random: Cell<u64> }
 impl Host for Surroundings {
     // a specification function: never called
     fn names(&self) -> sdam_port::protocol::Sdam::table::Names { unreachable!() }
+    fn clock(&self) -> _ { unreachable!() }
     fn to_lowercase(&self, s: &str) -> String { s.to_lowercase() }
     fn parse(&self, s: &str) -> Option<ServerAddress> { up::parse(s).map(|a| address(&a)) }
     fn now(&self) -> i64 { self.now.get() }

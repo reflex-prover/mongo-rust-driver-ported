@@ -1,5 +1,6 @@
-//! Server selection: driver/src/sdam/description/topology/server_selection.rs, `SelectionCriteria` and `ReadPreference` of
-//! driver/src/selection_criteria.rs, and `verify_max_staleness` of driver/src/sdam/description/topology.rs.
+//! Server selection. Adapted from the MongoDB Rust driver, and changed: driver/src/sdam/description/topology/server_selection.rs,
+//! `SelectionCriteria` and `ReadPreference` of driver/src/selection_criteria.rs, and `verify_max_staleness` of
+//! driver/src/sdam/description/topology.rs.
 use vstd::prelude::*;
 use crate::protocol::Sdam::hello::Addr;
 use crate::protocol::Sdam::link::{is_set, sound};
