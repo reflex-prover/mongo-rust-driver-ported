@@ -1345,7 +1345,7 @@
   ]
  },
  "a look of the model does not see the primaries": {
-  "errors": 3,
+  "errors": 4,
   "at": [
    [
     "ports/sdam/worker.rs",
@@ -1384,6 +1384,157 @@
   ]
  },
  "assert(false) at the end of late_write": {
+  "errors": 1,
+  "at": [
+   [
+    "protocol/Sdam/elections.rs",
+    "assert(false);"
+   ]
+  ]
+ },
+ "a write counts as if its operation had heard all that is trusted now": {
+  "errors": 1,
+  "at": [
+   [
+    "protocol/Sdam/elections.rs",
+    "assert forall|i: int| 0 <= i < t.writes.len() implies #[trigger] by_look(t, i) by {"
+   ]
+  ]
+ },
+ "clause 2 with no exception for what comes after a setVersion alone": {
+  "errors": 1,
+  "at": [
+   [
+    "protocol/Sdam/elections.rs",
+    "assert forall|a: Addr| #[trigger] s.primaries.contains_key(a) implies ({"
+   ]
+  ]
+ },
+ "clause 2 with no exception for half a tuple": {
+  "errors": 1,
+  "at": [
+   [
+    "protocol/Sdam/elections.rs",
+    "ensures client_safe(s),"
+   ]
+  ]
+ },
+ "clause 3 by pairs across a primary of the other kind": {
+  "errors": 2,
+  "at": [
+   [
+    "protocol/Sdam/elections.rs",
+    "assert forall|j: int| k <= j < cs.len() implies (#[trigger] cs[j]).modern == cs[k].modern by { assert(cs[j] == s.trusted[j]); }"
+   ],
+   [
+    "protocol/Sdam/elections.rs",
+    "assert forall|j: int| k <= j < p.len() implies (#[trigger] p[j]).modern == p[k].modern by { assert(p[j] == cs[j]); }"
+   ]
+  ]
+ },
+ "clause 3 by pairs for half a tuple from before 6.0": {
+  "errors": 1,
+  "at": [
+   [
+    "protocol/Sdam/elections.rs",
+    "ensures no_older_write(s),"
+   ]
+  ]
+ },
+ "clause 3 by electionId for half a tuple from before 6.0": {
+  "errors": 1,
+  "at": [
+   [
+    "protocol/Sdam/elections.rs",
+    "ensures no_older_write(s),"
+   ]
+  ]
+ },
+ "clause 3 by elections whatever a primary from before 6.0 reports": {
+  "errors": 1,
+  "at": [
+   [
+    "protocol/Sdam/elections.rs",
+    "!older_election(cs.last().tuple.election, cs[k].tuple.election),"
+   ],
+   [
+    "protocol/Sdam/elections.rs",
+    "!older_election(newest_of(cs).election, cs[k].tuple.election),"
+   ]
+  ]
+ },
+ "clause 3 by elections as if the last primary before the write did not count": {
+  "errors": 2,
+  "at": [
+   [
+    "protocol/Sdam/elections.rs",
+    "assert forall|j: int| k < j < cs.len() implies !#[trigger] goes_back(cs, j) by { assert(!goes_back(s.trusted, j)); assert(cs[j] == s.trusted[j] && cs[j - 1] == s.trusted[j - 1]); }"
+   ],
+   [
+    "protocol/Sdam/elections.rs",
+    "assert(!goes_back(cs, n));"
+   ]
+  ]
+ },
+ "clause 3 by elections as if no primary of a mixed set were from before 6.0": {
+  "errors": 1,
+  "at": [
+   [
+    "protocol/Sdam/elections.rs",
+    "!older_election(cs.last().tuple.election, cs[k].tuple.election),"
+   ],
+   [
+    "protocol/Sdam/elections.rs",
+    "!older_election(newest_of(cs).election, cs[k].tuple.election),"
+   ]
+  ]
+ },
+ "the example of a new configuration has the second write go to the later primary": {
+  "errors": 1,
+  "at": [
+   [
+    "protocol/Sdam/elections.rs",
+    "ensures ({"
+   ]
+  ]
+ },
+ "the example of a new configuration has it reported by a primary from 6.0 on": {
+  "errors": 1,
+  "at": [
+   [
+    "protocol/Sdam/elections.rs",
+    "holds_step(s3, events[3]);"
+   ]
+  ]
+ },
+ "the example of a new configuration has none": {
+  "errors": 1,
+  "at": [
+   [
+    "protocol/Sdam/elections.rs",
+    "holds_step(s3, events[3]);"
+   ]
+  ]
+ },
+ "the example of half tuples has whole ones": {
+  "errors": 1,
+  "at": [
+   [
+    "protocol/Sdam/elections.rs",
+    "ensures ({"
+   ]
+  ]
+ },
+ "assert(false) at the end of reconfigured_write": {
+  "errors": 1,
+  "at": [
+   [
+    "protocol/Sdam/elections.rs",
+    "assert(false);"
+   ]
+  ]
+ },
+ "assert(false) at the end of half_tuples": {
   "errors": 1,
   "at": [
    [
@@ -2735,6 +2886,85 @@
    [
     "ports/sdam/contracts.rs",
     "r@ == x@, r.local_threshold == x.local_threshold, r.heartbeat_freq == x.heartbeat_freq, r.srv_max_hosts == x.srv_max_hosts, r.servers.inv(),"
+   ],
+   [
+    "ports/sdam/worker.rs",
+    "r@ == self.topology_description@, self.gave(&r, looked(old(self).history@@).len()), self.topology_description == old(self).topology_description,"
+   ]
+  ]
+ },
+ "port: a selection that finds nothing by its copy tries the worker's description": {
+  "errors": 1,
+  "at": [
+   [
+    "ports/sdam/worker.rs",
+    "assert(does(was.fixed(), was.topology_description@, op, said(&was.host, &self.host), was.topology_description@));"
+   ]
+  ]
+ },
+ "port: a selection that finds nothing by its copy looks again, and nobody is told": {
+  "errors": 1,
+  "at": [
+   [
+    "ports/sdam/worker.rs",
+    "assert(does(was.fixed(), was.topology_description@, op, said(&was.host, &self.host), was.topology_description@));"
+   ],
+   [
+    "ports/sdam/worker.rs",
+    "self.close(Ghost(was), Ghost(op));"
+   ]
+  ]
+ },
+ "port: a selection by a copy from before another election finds nothing": {
+  "errors": 1,
+  "at": [
+   [
+    "ports/sdam/worker.rs",
+    "assert(does(was.fixed(), was.topology_description@, op, said(&was.host, &self.host), was.topology_description@));"
+   ]
+  ]
+ },
+ "port: a selection by an old copy asks for the primary, whatever the operation prefers": {
+  "errors": 1,
+  "at": [
+   [
+    "ports/sdam/worker.rs",
+    "self.did(old(self), Op::Select {"
+   ]
+  ]
+ },
+ "port: a selection by an old copy makes the worker forget the primary": {
+  "errors": 1,
+  "at": [
+   [
+    "ports/sdam/worker.rs",
+    "self.close(Ghost(was), Ghost(op));"
+   ]
+  ]
+ },
+ "port: a copy that was used is a new one the next time": {
+  "errors": 1,
+  "at": [
+   [
+    "ports/sdam/exec_bridge.rs",
+    "still_held(was, *w, op, held@);"
+   ]
+  ]
+ },
+ "port: a copy leaves out the servers that have not answered yet, and says so": {
+  "errors": 3,
+  "at": [
+   [
+    "ports/sdam/contracts.rs",
+    "r@ == x@, r.local_threshold == x.local_threshold, r.heartbeat_freq == x.heartbeat_freq, r.srv_max_hosts == x.srv_max_hosts, r.servers.inv(),"
+   ],
+   [
+    "ports/sdam/topology.rs",
+    "forall|j: int| 0 <= j < i ==> (#[trigger] entries@[j]).0@ == self.servers.entries@[j].0@ && entries@[j].1@ == self.servers.entries@[j].1@"
+   ],
+   [
+    "ports/sdam/topology.rs",
+    "i <= self.servers.entries@.len(), entries@.len() == i,"
    ],
    [
     "ports/sdam/worker.rs",

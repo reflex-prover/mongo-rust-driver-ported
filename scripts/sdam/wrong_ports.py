@@ -1809,7 +1809,13 @@ COPIES = [
     ], None),
     ("port: a copy that was used is a new one the next time", [
         (X, "            let r = w.select_server(&held[by], Ghost(by as nat), criteria.as_ref(), &servers, deprioritized.as_ref());\n",
-            "            let r = w.select_server(&held[by], Ghost(by as nat), criteria.as_ref(), &servers, deprioritized.as_ref());\n            let again = w.topology_description.clone();\n            held.set(by, again);\n"),
+            """            let ghost shown = held@[by as int]@;
+            let r = w.select_server(&held[by], Ghost(by as nat), criteria.as_ref(), &servers, deprioritized.as_ref());
+            proof { reveal(Worker::inv); }
+            let again = w.topology_description.clone();
+            held.set(by, again);
+"""),
+        (X, "by: by as nat, shown: held@[by as int]@, criteria:", "by: by as nat, shown, criteria:"),
     ], None),
     ("port: a copy leaves out the servers that have not answered yet, and says so", [
         (T, "            entries.push((entry.0.clone(), entry.1.clone()));\n", "            if !matches!(entry.1.server_type, ServerType::Unknown) { entries.push((entry.0.clone(), entry.1.clone())); }\n"),
