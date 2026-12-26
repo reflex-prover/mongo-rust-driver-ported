@@ -10,7 +10,7 @@ use sdam_port::ports::sdam as port;
 use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet};
 use up::{address_name, Address, Criteria, Description, Hello, Options, Step, Upstream};
-use vstd::prelude::Ghost;
+use vstd::prelude::{int, FnSpec, Ghost};
 
 use port::hello::{HelloCommandResponse, HelloReply, ServerType};
 use port::server::ServerDescription;
@@ -38,9 +38,9 @@ impl Rng {
 
 struct Surroundings { now: Cell<i64>, random: Cell<u64> }
 impl Host for Surroundings {
-    // a specification function: never called
+    // specification functions: never called
     fn names(&self) -> sdam_port::protocol::Sdam::table::Names { unreachable!() }
-    fn clock(&self) -> _ { unreachable!() }
+    fn clock(&self) -> FnSpec<(int,), bool> { unreachable!() }
     fn to_lowercase(&self, s: &str) -> String { s.to_lowercase() }
     fn parse(&self, s: &str) -> Option<ServerAddress> { up::parse(s).map(|a| address(&a)) }
     fn now(&self) -> i64 { self.now.get() }
@@ -167,7 +167,7 @@ fn client_options(o: &Options) -> ClientOptions {
 
 struct Slower(u128);
 impl Predicate for Slower {
-    // a specification function: never called
+    // specification functions: never called
     fn says(&self, _: sdam_port::protocol::Sdam::hello::Addr, _: sdam_port::protocol::Sdam::table::Server) -> bool { unreachable!() }
     fn call(&self, s: &ServerDescription) -> bool { s.average_round_trip_time.as_ref().is_some_and(|r| r.nanos > self.0) }
 }
