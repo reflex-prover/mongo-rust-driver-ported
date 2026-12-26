@@ -1,0 +1,6 @@
+# reference checkouts (scripts/fetch_sdam.sh)
+third_party/mongo/
+third_party/specifications/
+# cargo output of the differential test and the recovery witnesses
+scripts/sdam/target/
+__pycache__/

@@ -1,0 +1,4 @@
+url=https://github.com/mongodb/mongo-rust-driver
+commit=fcbb705d31df5394f0dd4136de44c9292ded8117
+describe=v3.11.0-post
+crate=mongodb
