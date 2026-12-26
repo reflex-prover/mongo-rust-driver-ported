@@ -60,7 +60,8 @@ pub open spec fn millis(nanos: nat) -> int { (nanos / 1_000_000) as int }
 /// A staleness that cannot be computed is no staleness that is allowed.
 pub open spec fn at_most(x: Option<int>, max: nat) -> bool { x matches Some(v) && v <= millis(max) }
 
-/// No staler than the read preference allows, judged by the primary, or without one by the secondary that wrote last.
+/// No staler than the read preference allows, judged by the primary, or without one by the secondary that wrote last. `source: code` for the
+/// primary itself: "Non-secondary servers [...] have zero staleness", but the code computes one, which fails if it reports no lastWriteDate.
 pub open spec fn fresh(t: Topology, s: Server, limits: Limits, max: nat) -> bool {
     ||| exists|p: Addr| #[trigger] t.servers.contains_key(p) && t.servers[p].server_type is RsPrimary
             && at_most(staleness_with(s, t.servers[p], millis(limits.heartbeat)), max)
@@ -74,14 +75,14 @@ pub enum Criteria {
     Such(spec_fn(Addr, Server) -> bool),
 }
 
-/// "select a server for a write": the rules are those of mode Primary.
+/// "Write operations": "only an available primary is suitable for write operations", as for a read of mode Primary.
 pub open spec fn for_write() -> Criteria { Criteria::Prefers(Preference { mode: Mode::Primary, tag_sets: None, max_staleness: None }) }
 
 pub open spec fn fresh_enough(t: Topology, among: Set<Addr>, p: Preference, limits: Limits) -> Set<Addr> {
     match p.max_staleness { Some(max) if max > 0 => among.filter(|a: Addr| fresh(t, t.servers[a], limits, max)), _ => among }
 }
 
-/// "tag_sets [...] tries each in order, until one matches at least one server": the first set that some server has.
+/// "tag sets are tried in order until a tag set matches at least one candidate server".
 pub open spec fn first_tagged(t: Topology, among: Set<Addr>, sets: Seq<Tags>) -> Set<Addr>
     decreases sets.len(),
 {
@@ -133,7 +134,7 @@ pub open spec fn suitable(t: Topology, avoid: Set<Addr>, c: Criteria, limits: Li
     if first.len() > 0 { first } else { suitable_among(t, t.servers.dom(), c, limits) }
 }
 
-/// "A <= RTT <= B", with A the shortest round trip time of a suitable server and B = A + localThresholdMS. A load balancer has none.
+/// "A ≤ RTT ≤ B", with A the shortest round trip time of a suitable server and B = A + localThresholdMS. A load balancer has none.
 pub open spec fn in_window(t: Topology, among: Set<Addr>, limits: Limits) -> Set<Addr> {
     among.filter(|a: Addr| match t.servers[a].rtt {
         None => t.servers[a].server_type is LoadBalancer,

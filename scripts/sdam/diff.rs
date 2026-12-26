@@ -452,8 +452,9 @@ fn host_contract(r: &mut Rng) {
     }
     assert!(parsed > 10_000, "{parsed}");
     let h = Surroundings { now: Cell::new(0), random: Cell::new(7) };
-    for len in 0..6 { for n in 0..8 { let v = h.choose_n(len, n); assert!(v.len() == n.min(len) && v.iter().all(|i| *i < len) && v.iter().collect::<BTreeSet<_>>().len() == v.len()); } }
-    println!("host contract: every character, 200000 strings, {parsed} addresses");
+    let positions = |v: &Vec<usize>, len: usize, n: usize| v.len() == n.min(len) && v.iter().all(|i| *i < len) && v.iter().collect::<BTreeSet<_>>().len() == v.len();
+    for len in 0..12 { for n in 0..14 { for _ in 0..100 { assert!(positions(&up::choose_n(len, n), len, n) && positions(&h.choose_n(len, n), len, n)); } } }
+    println!("host contract: every character, 200000 strings, {parsed} addresses, 16800 random choices");
 }
 
 fn number(name: &str, default: u64) -> u64 { std::env::var(name).ok().map_or(default, |s| s.parse().unwrap()) }

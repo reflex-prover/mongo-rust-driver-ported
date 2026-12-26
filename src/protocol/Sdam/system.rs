@@ -114,7 +114,8 @@ pub open spec fn world_ok(g: Replicas, w: World) -> bool {
     &&& forall|i: int| 0 <= i < client_in(w).writes.len() ==> won_by(g, w, (#[trigger] client_in(w).writes[i]).to, client_in(w).writes[i].claim)
 }
 
-/// Later elections have greater electionIds: "ObjectId [...] the electionId is guaranteed to be monotonic" across elections.
+/// Later elections have greater electionIds: "the electionId is guaranteed monotonic without relying on any clock synchronization" (from
+/// MongoDB 3.2.1 on).
 pub open spec fn set_ok(g: Replicas) -> bool {
     g.addrs.len() > 0 && forall|s: nat, t: nat| s < t ==> #[trigger] (g.ids)(s) < #[trigger] (g.ids)(t)
 }

@@ -184,7 +184,8 @@ pub open spec fn keep_only(t: Topology, listed: Set<Addr>) -> Topology {
     Topology { servers: t.servers.restrict(listed), ..t }
 }
 
-/// "if server.address != serverDescription.address: if server.type is RSPrimary: replace the server with a default ServerDescription"
+/// "if server.address != serverDescription.address: if server.type is RSPrimary: [...] replace the server with a default ServerDescription
+/// of type "Unknown""
 pub open spec fn invalidate_others(t: Topology, a: Addr) -> Topology {
     Topology { servers: t.servers.map_entries(|b: Addr, s: Server| if b != a && s.server_type is RsPrimary { marked(Cause::NewerPrimary) } else { s }), ..t }
 }

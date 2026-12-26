@@ -113,6 +113,9 @@ fn from(a: &ServerAddress) -> Address {
 }
 
 /// `ServerAddress::parse`.
+/// `choose_n`, on the positions of a list.
+pub fn choose_n(len: usize, n: usize) -> Vec<usize> { super::description::topology::choose_n(&(0..len).collect::<Vec<_>>(), n).copied().collect() }
+
 pub fn parse(s: &str) -> Option<Address> { ServerAddress::parse(s).ok().map(|a| from(&a)) }
 
 fn version(v: &Version) -> TopologyVersion { TopologyVersion { process_id: ObjectId::from_bytes(v.0), counter: v.1 } }

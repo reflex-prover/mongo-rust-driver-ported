@@ -1,14 +1,39 @@
 # mongo-rust-driver SDAM: property map
 
-**Shape.** Several nodes: yes (the client learns about elections that happen at the members of the replica set, through replies that
-may be old). Interleaving: no (`TopologyDescription::update` and `attempt_to_select_server` run to their end on one description; the
-worker applies one update at a time and publishes the result whole). Restart: no (nothing is stored; a new client starts empty).
+**Shape.** Several nodes: yes (the client learns about elections that happen at the members of the replica set, through replies that may be old).
+Interleaving: no (`TopologyDescription::update` and `attempt_to_select_server` run to their end on one description; the worker applies one update
+at a time and publishes the result whole). Restart: no (nothing is stored; a new client starts empty).
 
 The clauses of the row's Property, one by one. "Tuple" is (electionId, setVersion).
 
-| # | Clause | Source | Model | Conjunct for the port |
-|---:|---|---|---|---|
-| 1 | The topology's (maxElectionId, maxSetVersion) never decreases in the version-appropriate order | SDAM, updateRSFromPrimary; "Using electionId and setVersion to detect stale primaries" | | |
-| 2 | A server whose tuple is below it is never RSPrimary in the description | SDAM, the same | | |
-| 3a | Writes are only selected onto the description's RSPrimary | Server Selection, "Write operations" | | |
-| 3b | No oscillation to an older election's primary | SDAM, "Detecting a stale primary" | | |
+| # | Clause | Source | Model | Conjunct for the port | Status |
+|---:|---|---|---|---|---|
+| 1 | The topology's (maxElectionId, maxSetVersion) never decreases in the version-appropriate order | SDAM, "updateRSFromPrimary" and "Using electionId and setVersion to detect stale primaries" | `newest_grows` | `grew` at every call | proved |
+| 2 | A server whose tuple is below it is never RSPrimary in the description | the same | `no_stale_primary` | `client_safe` and `shows` at every call, `no_stale_server` for the description itself | proved, but for the exception below |
+| 3a | Writes are only selected onto the description's RSPrimary | Server Selection, "Write operations" | guard of `Write` | `did` of a `Select` with `write`: the event is `Write`, and its guard holds; `chooses`: the server is one of `choices` | proved |
+| 3b | No oscillation to an older election's primary | SDAM, "Detecting a stale primary" | `no_older_write`, `writes_follow_elections` | `client_safe` at every call; `writes_follow_elections` in every world | proved; by elections for servers from 6.0 on |
+
+`theorem_client` in [exec_bridge.rs](../../../src/ports/sdam/exec_bridge.rs) has the first three and 3b by tuples, with no premise on the servers or the network.
+`theorem_exec_sdam` adds the members and the network and has 3b by elections. Its premises are that the client's calls do not overlap, that what
+arrives was sent, that the members keep the model's contract, and that electionIds grow with the term. `run_client` shows by code that the calls of
+the worker are what the theorem takes them to be: it starts the worker and gives it any sequence of messages and selections.
+
+**What clause 1 means.** The order is the one of the primary that changes the tuple. In a set that has primaries before and after 6.0 there is no order that all of them share,
+so the clause is about each change.
+
+**The exception in clause 2 is `not proved`, because the standard does not have it.** Before 6.0 the standard compares tuples only if both halves are there. It trusts a primary that
+reports half a tuple, and one that comes after a setVersion without an electionId (`half_told`). Such a primary may be below the newest tuple. From 6.0 on there is no exception.
+
+**What 3b by elections says.** In a client that has trusted only primaries from 6.0 on, each write went to a member that won some election. No claim trusted before the write
+is of a later election, and no earlier write went to the winner of a later one. So the primary of an older election never gets a write after the client has
+heard of a newer one.
+
+Beyond the row's Property:
+
+- `does` ([worker.rs](../../../src/ports/sdam/worker.rs)) says of every operation what the whole description is afterwards, by the standard's table: server types,
+  set name, hosts added and removed, `topologyVersion`, compatibility, and the rest. `all_done` says it of all of them in order.
+- `chooses` says of every selection which servers it may give: read preference, tag sets, `maxStalenessSeconds`, deprioritized servers and the latency
+  window. It also says when the answer is an error, and that it is "none" only if no allowed server has a pool.
+
+`source: code` clauses are listed in [spec.md](spec.md): partial updates after a name that does not parse, `me`, sessions and transactions, load balancing,
+the user's own test, and three corners of staleness.
