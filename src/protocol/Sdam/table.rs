@@ -453,8 +453,9 @@ pub open spec fn synced(t: Topology, hosts: Set<Addr>, max: nat, u: Topology) ->
         else { u.servers.dom().len() == if kept.len() <= max { max } else { kept.len() } }
 }
 
-/// The same, "If `srvMaxHosts` is [...] greater than zero and less than the number of valid hosts, valid new hosts MUST be randomly selected":
-/// the surroundings were asked once, for a choice among all the new hosts and nothing else, and the hosts it named are those that were taken.
+/// The same: "If srvMaxHosts is greater than zero and less than the number of valid hosts, valid new hosts MUST be randomly selected".
+/// The surroundings were asked once, for a choice among all the new hosts and nothing else, and the hosts that they picked are those that
+/// were taken.
 pub open spec fn by_lot(t: Topology, hosts: Set<Addr>, max: nat, said: Seq<Told>, u: Topology) -> bool {
     max > 0 && hosts.len() > max ==> said.len() == 1 && (said[0] matches Told::Drawn { from, picked } && {
         &&& from.no_duplicates() && from.to_set() == hosts.difference(t.servers.dom())

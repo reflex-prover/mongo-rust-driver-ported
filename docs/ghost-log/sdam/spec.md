@@ -44,13 +44,14 @@ goes first.
   not of the member.
 - **`source: code`.** The standard is silent or different here, and the specification follows the driver. The claim names these:
   - a host name in a reply that names no server ends the update where it is, and leaves what was done so far (`updated`, the second part);
-    the compatibility error is then left as it was;
+    the compatibility error is then left as it was, as it is by a reply that is ignored and by a new list of hosts, even if the server that it names is gone;
   - a server that does not report `me` is kept;
   - the logical session timeout is only ever lowered (F5 in [findings.md](findings.md)), and support for transactions follows from it;
   - in a load-balanced topology the one server is described once, and nothing is heard of it;
   - a user's own test of a server is asked only about data-bearing servers, unless the connection is direct;
   - in mode `nearest` with `maxStalenessSeconds`, the primary is judged by the formula for a secondary, where the standard gives it zero staleness. The
     results differ only if the primary reports no lastWriteDate: the code then chooses no server;
+  - with `maxStalenessSeconds`, without a primary, and if no secondary reports a lastWriteDate, no server is left out;
   - sums of durations that do not fit count as the longest duration.
 
 ## Assumptions and omissions
@@ -62,13 +63,18 @@ goes first.
 - **Nothing says that a server is found**, or that a selection ends. `does` says of each selection what it may give; the loop that waits
   for the next description and gives up after `serverSelectionTimeoutMS` is not ported.
 - **Which of the allowed servers is chosen** is not claimed. The driver takes the less busy one of two at random; the claim is that the choice is allowed.
+- **Which incompatible server the compatibility error names**, if there are several, is not claimed: in the driver it depends on the order of a hash map.
+- **The time of a check.** The date of a reply is a reading of the clock made while the worker takes it in. The standard says that clients SHOULD use a monotonic
+  clock; the driver uses the system's, which may be set back, and the claim allows that. The date of a check that failed is not in the specification: only
+  `ServerInfo` shows it, and no rule reads it.
 - **Which errors of an operation mark a server Unknown** is the host's decision (`handle_application_error`: its comparison of topologyVersion and of the pool's
   generation, and its kinds of errors). The claim starts at the mark.
 - **Monitors and pools are not ported.** Nothing says when a server is checked, that a pool is cleared, or that a selected server's connection works.
 - **SRV polling:** the message with the new hosts is an input. Nothing says that it comes, or that it comes only in the topologies where the standard polls.
   If one comes for a replica set, the claim holds, and the hosts are replaced as the message says.
 - **Events, `Display`, `serde`, and `PartialEq` of the descriptions** are not ported, so nothing is said of what an application is told.
-- **Texts of errors** are replaced by kinds. A selection reports two: the topology is incompatible, or `maxStalenessSeconds` is too small.
+- **Texts of errors** are replaced by their facts: a kind, and for the compatibility error the server and its version. A selection reports two: the topology is
+  incompatible, with that error, or `maxStalenessSeconds` is too small.
 - **Which operation asks for what** is the caller's. A selection for the primary is a `Write` in the claim. An aggregation with `$out` or `$merge`, or a command of the
   user's own, goes by the read preference it is given, and is a `Read`; the standard's rules for `$out` and `$merge` are outside.
 - **`hedge`** is outside. So are the checks of options when a client is created, for

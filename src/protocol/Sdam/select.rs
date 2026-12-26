@@ -62,6 +62,7 @@ pub open spec fn at_most(x: Option<int>, max: nat) -> bool { x matches Some(v) &
 
 /// No staler than the read preference allows, judged by the primary, or without one by the secondary that wrote last. `source: code` for the
 /// primary itself: "Non-secondary servers [...] have zero staleness", but the code computes one, which fails if it reports no lastWriteDate.
+/// `source: code` too if there is no primary and no secondary reports a lastWriteDate: nothing can be compared, and all of them count as fresh.
 pub open spec fn fresh(t: Topology, s: Server, limits: Limits, max: nat) -> bool {
     ||| exists|p: Addr| #[trigger] t.servers.contains_key(p) && t.servers[p].server_type is RsPrimary
             && at_most(staleness_with(s, t.servers[p], millis(limits.heartbeat)), max)

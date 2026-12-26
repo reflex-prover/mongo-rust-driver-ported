@@ -13,7 +13,7 @@ Every path at fcbb705d by which the client gets over an error, a stale or odd re
 | R6 a server of another replica set, or known by another name | topology.rs 434-458, 603-606, 611-613, 624-629, 631-636, 648-653 | It is removed, or Unknown in a direct connection. F2: the topology's type is not looked at again after an ordinary reply | `verified`, the table | spec tests, `diff.sh` |
 | R7 a server too old or too new | server.rs 290-315; selection.rs 65-70 | Every selection fails until no such server is there | `checked`, `Choice::Incompatible` | `recovery.sh`, `diff.sh` |
 | R8 `maxStalenessSeconds` too small | topology.rs 790-810; selection.rs 73 | The selection fails | `Choice::MaxStalenessTooSmall` | spec tests, `diff.sh` |
-| R9 a server without the dates that staleness needs | selection.rs 306, 340, 349-359, 373-378 | It is not chosen | `at_most` | `diff.sh` |
+| R9 a server without the dates that staleness needs | selection.rs 306, 340, 349-359, 373-378 | It is not chosen. Without a primary, and if no secondary has a date, nothing is left out (selection.rs 331) | `at_most`, `fresh` | `diff.sh` |
 | R10 the only servers left are deprioritized | selection.rs, `filter_servers_by_selection_criteria` | They are used | `suitable` | spec tests, `diff.sh` |
 | R11 no server is suitable | client.rs 545-580 | Waits for the next description, up to the timeout | One attempt says `NoServer`. The loop is out of scope | `diff.sh` |
 | R12 the SRV lookup fails or is empty | srv_polling.rs 86-107 | Nothing changes, and it is tried again after the heartbeat interval, but not within a minute | Out of scope: no message comes | |

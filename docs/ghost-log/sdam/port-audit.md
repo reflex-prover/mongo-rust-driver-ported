@@ -20,7 +20,7 @@ Before it compares, `port_diff.py` removes upstream's log lines.
 | T2 | `HashMap` and `HashSet` as lists of entries without repetition (`AddressMap`, `Vec`) | The order of a hash map means nothing: `diff.sh` compares as maps and sets |
 | T3 | `Duration`, `DateTime`, `ObjectId`, `Timestamp`, `ClientOptions`, `ReadPreference` and the server's pool as plain data or a small trait | The same values: nanoseconds, milliseconds, octets, numbers |
 | T4 | The clock, `str::to_lowercase`, `ServerAddress::parse` and `choose_n` through the trait `Host` | [host-contract.md](host-contract.md) |
-| T5 | An error as its kind, without its text; its cause is what the caller reports | No ported function reads the text |
+| T5 | An error as its kind and its facts, without its text; one that a check reported as a number | No ported function reads the text |
 | T6 | A function split in parts, or parts joined; derived code written out; an entry of the map changed by a method | The same statements in the same order |
 | T7 | The tasks, channels, monitors, pools and events around the worker dropped | They read the description; what they send to the worker is its input |
 | T8 | Ghost code | Erased |
@@ -80,9 +80,10 @@ Before it compares, `port_diff.py` removes upstream's log lines.
 | `server_selection.rs: lag` | F4, T6 | `last_update_time - last_write_date`. |
 | `server_selection.rs: same_type` | T6 | Derived. |
 | `server_selection.rs: verify_max_staleness` | T3, T5, T6 | topology.rs has it upstream. Without the text of the error. |
+| `server.rs: CompatibilityError::clone` | T6 | `String::clone` of the message. |
 | `server.rs: ServerDescription::clone` | T6 | Derived. |
 | `server.rs: ServerDescription::cluster_time` | T1, T5 |  |
-| `server.rs: ServerDescription::compatibility_error_message` | T1, T5 | The two wire versions without the text. |
+| `server.rs: ServerDescription::compatibility_error_message` | T1, T5 | The address and the wire version without the text. `diff.sh` makes the text of them and compares it. |
 | `server.rs: ServerDescription::election_id` | T1, T5 |  |
 | `server.rs: ServerDescription::invalid_me` | T1, T4, T5 |  |
 | `server.rs: ServerDescription::known_hosts` | T1, T4, T5 |  |

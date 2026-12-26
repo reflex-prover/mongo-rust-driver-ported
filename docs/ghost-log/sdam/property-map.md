@@ -36,9 +36,10 @@ heard of a newer one.
 Beyond the row's Property:
 
 - `does` ([worker.rs](../../../src/ports/sdam/worker.rs)) says of every operation what the whole description is afterwards, by the standard's table: server types,
-  set name, hosts added and removed, `topologyVersion`, compatibility, and the rest. `all_done` says it of all of them in order.
+  set name, hosts added and removed, `topologyVersion`, compatibility and the server that is to blame, and the rest. The date of a reply is a reading of the
+  clock made during that operation, and new hosts beyond `srvMaxHosts` are the ones drawn in it. `all_done` says it of all of them in order.
 - `chooses` says of every selection which servers it may give: read preference, tag sets, `maxStalenessSeconds`, deprioritized servers and the latency
-  window. It also says when the answer is an error, and that it is "none" only if no allowed server has a pool.
+  window. It also says when the answer is an error and which, and that it is "none" only if no allowed server has a pool.
 
 `source: code` clauses are listed in [spec.md](spec.md): partial updates after a name that does not parse, `me`, sessions and transactions, load balancing,
-the user's own test, and three corners of staleness.
+the user's own test, and the corners of staleness.
