@@ -178,7 +178,7 @@ impl<H: Host> Worker<H> {
     /// StateMatch: the state read off the code is the state that the log replays to. Two parts of it are the log's alone, because the
     /// driver keeps neither:
     /// - `trusted`: every claim that was believed. when: always. relation: the greatest of them is `newest`, which the code has.
-    /// - `writes`: every write that was sent. when: always. relation: each went to a server that was in `primaries` then.
+    /// - `writes`: every operation that asked for the primary and got a server. when: always. relation: each got one that was in `primaries` then.
     pub open spec fn state_match(&self) -> bool { self.state() == self.journal.state() }
 
     pub open spec fn inv(&self) -> bool {
@@ -360,6 +360,7 @@ impl<H: Host> Worker<H> {
 
     /// The loop in `start`, over the messages that arrive: each is handled, in order, and none is dropped.
     // [port, T1] [port, T7]
+    #[verifier::spinoff_prover]
     pub fn start(&mut self, messages: Vec<UpdateMessage>)
         requires old(self).inv(), forall|i: int| 0 <= i < messages@.len() ==> (#[trigger] messages@[i]).ok(old(self).host.names()),
         ensures
@@ -370,6 +371,7 @@ impl<H: Host> Worker<H> {
             log_grows(old(self).journal.log@@, self.journal.log@@), sent_same(old(self).journal.sent@@, self.journal.sent@@),
             recvd_gains(old(self).journal.received@@, self.journal.received@@, replies(self.host.names(), messages@)),
     {
+        hide(does); hide(event);
         let mut messages = messages;
         let ghost all = messages@;
         let ghost n = self.host.names();

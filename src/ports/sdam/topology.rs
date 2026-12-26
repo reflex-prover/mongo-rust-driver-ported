@@ -631,6 +631,7 @@ impl TopologyDescription {
             self@ == sp::update_rs_from_primary(host.names(), old(self)@, server_description.address@, hello_of(server_description@)->0).0,
             r is Ok == sp::update_rs_from_primary(host.names(), old(self)@, server_description.address@, hello_of(server_description@)->0).1,
     {
+        hide(stale); hide(newer); hide(sp::invalidate_others); hide(sp::check_if_has_primary); hide(sp::keep_only); hide(sp::add_new); hide(sp::names_parse);
         let ghost n = host.names();
         let ghost a = server_description.address@;
         let ghost h = hello_of(server_description@)->0;

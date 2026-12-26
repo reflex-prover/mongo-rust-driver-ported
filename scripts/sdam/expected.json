@@ -1,0 +1,1275 @@
+{
+ "a reply changes the description, and nothing is recorded": {
+  "errors": 1,
+  "at": [
+   [
+    "ports/sdam/worker.rs",
+    "self.close(Ghost(was), Ghost(hello_op(was.host.names(), address@, hello, average_rtt, updated)));"
+   ]
+  ]
+ },
+ "a server is handed out for an operation with no record": {
+  "errors": 1,
+  "at": [
+   [
+    "ports/sdam/worker.rs",
+    "self.close(Ghost(was), Ghost(op));"
+   ]
+  ]
+ },
+ "a write is recorded as sent to another server": {
+  "errors": 1,
+  "at": [
+   [
+    "ports/sdam/worker.rs",
+    "self.close(Ghost(was), Ghost(op));"
+   ],
+   [
+    "ports/sdam/worker.rs",
+    "self.journal.hand_out(Ghost(e));"
+   ]
+  ]
+ },
+ "a write is recorded as a read": {
+  "errors": 1,
+  "at": [
+   [
+    "ports/sdam/worker.rs",
+    "self.close(Ghost(was), Ghost(op));"
+   ]
+  ]
+ },
+ "the log says a reply came in, and nothing crossed": {
+  "errors": 1,
+  "at": [
+   [
+    "ports/sdam/journal.rs",
+    "if false {} else { assert(old(self).received@@ + gained(e) =~= old(self).received@@); }"
+   ]
+  ]
+ },
+ "the log says an operation went out, and nothing crossed": {
+  "errors": 1,
+  "at": [
+   [
+    "ports/sdam/journal.rs",
+    "if false {} else { assert(old(self).sent@@ + client_sends(e) =~= old(self).sent@@); }"
+   ]
+  ]
+ },
+ "a message is recorded as sent, and the log has none": {
+  "errors": 1,
+  "at": [
+   [
+    "ports/sdam/journal.rs",
+    "assert(seg_sends::<P>(l3) =~= perm.sends);"
+   ]
+  ]
+ },
+ "a message is recorded twice": {
+  "errors": 1,
+  "at": [
+   [
+    "ports/sdam/journal.rs",
+    "assert(sent@ =~= old(sent)@ + out);"
+   ]
+  ]
+ },
+ "an action is closed without its state": {
+  "errors": 1,
+  "at": [
+   [
+    "ports/sdam/journal.rs",
+    "assert(l3[l.len() as int] == x && l3[l.len() as int + 1] == set);"
+   ],
+   [
+    "ports/sdam/journal.rs",
+    "g.close_done();"
+   ]
+  ]
+ },
+ "a write does not ask for the primary": {
+  "errors": 2,
+  "at": [
+   [
+    "ports/sdam/published.rs",
+    "event(f, t, Op::Select { criteria: sel::for_write(), avoid, servers, choice: Choice::Server(a) }, u) == Some(Event::Write { to: a }),"
+   ],
+   [
+    "ports/sdam/worker.rs",
+    "self.close(Ghost(was), Ghost(op));"
+   ]
+  ]
+ },
+ "a check is dated by no clock": {
+  "errors": 1,
+  "at": [
+   [
+    "ports/sdam/server.rs",
+    "r@.updated is Some, r@ == replied(host.names(), reply@, average_rtt.nanos as nat, r@.updated->0), (host.clock())(r@.updated->0),"
+   ]
+  ]
+ },
+ "the history lets a check be dated by no clock": {
+  "errors": 1,
+  "at": [
+   [
+    "ports/sdam/published.rs",
+    "does(f, t, Op::Hello { at: a, hello: h, rtt, updated: at }, u) == ((f.clock)(at) && u == sp::updated(f.names, t, a, sp::replied(f.names, h, rtt, at)).0),"
+   ]
+  ]
+ },
+ "an incompatible server is blamed for a version it did not report": {
+  "errors": 1,
+  "at": [
+   [
+    "ports/sdam/server.rs",
+    "ensures r is Some == server_incompatible(self@), r matches Some(e) ==> is_why(self@, e),"
+   ]
+  ]
+ },
+ "the start may add any server as the load balancer": {
+  "errors": 1,
+  "at": [
+   [
+    "ports/sdam/published.rs",
+    "opened(host.names(), &o, h) == (h[0].0 == (Op::Start { settings: o@ }) && if o.load_balanced == Some(true) && o.hosts@.len() > 0 {"
+   ]
+  ]
+ },
+ "a failed check is recorded as nothing": {
+  "errors": 1,
+  "at": [
+   [
+    "ports/sdam/worker.rs",
+    "self.close(Ghost(was), Ghost(Op::Failed { at, failure: error@ }));"
+   ]
+  ]
+ },
+ "an operation is done and is not in the history": {
+  "errors": 1,
+  "at": [
+   [
+    "ports/sdam/worker.rs",
+    "ensures self.did(&was, op), self.topology_description == old(self).topology_description, self.journal == old(self).journal,"
+   ]
+  ]
+ },
+ "a reply is dropped": {
+  "errors": 1,
+  "at": [
+   [
+    "ports/sdam/worker.rs",
+    "self.close(Ghost(was), Ghost(hello_op(was.host.names(), address@, hello, average_rtt, updated)));"
+   ]
+  ]
+ },
+ "a failed check is dropped": {
+  "errors": 1,
+  "at": [
+   [
+    "ports/sdam/worker.rs",
+    "self.close(Ghost(was), Ghost(Op::Failed { at, failure: error@ }));"
+   ]
+  ]
+ },
+ "a cluster time is dropped": {
+  "errors": 1,
+  "at": [
+   [
+    "ports/sdam/worker.rs",
+    "exists|op: Op| #[trigger] message.is(old(self).host.names(), op) && self.did(old(self), op),"
+   ],
+   [
+    "ports/sdam/worker.rs",
+    "self.inv(), log_grows(old(self).journal.log@@, self.journal.log@@),"
+   ]
+  ]
+ },
+ "a list of hosts is dropped": {
+  "errors": 1,
+  "at": [
+   [
+    "ports/sdam/worker.rs",
+    "exists|op: Op| #[trigger] message.is(old(self).host.names(), op) && self.did(old(self), op),"
+   ],
+   [
+    "ports/sdam/worker.rs",
+    "self.inv(), log_grows(old(self).journal.log@@, self.journal.log@@),"
+   ]
+  ]
+ },
+ "an equal tuple is stale": {
+  "errors": 1,
+  "at": [
+   [
+    "ports/sdam/topology.rs",
+    "ensures r == Ok::<bool, Error>(stale(claim, self@.newest)),"
+   ]
+  ]
+ },
+ "before 6.0 the election goes first": {
+  "errors": 1,
+  "at": [
+   [
+    "ports/sdam/topology.rs",
+    "ensures r == Ok::<bool, Error>(stale(claim, self@.newest)),"
+   ]
+  ]
+ },
+ "no primary is ever stale": {
+  "errors": 1,
+  "at": [
+   [
+    "ports/sdam/topology.rs",
+    "r is Ok == sp::update_rs_from_primary(host.names(), old(self)@, server_description.address@, hello_of(server_description@)->0).1,"
+   ],
+   [
+    "ports/sdam/topology.rs",
+    "self@ == sp::update_rs_from_primary(host.names(), old(self)@, server_description.address@, hello_of(server_description@)->0).0,"
+   ]
+  ]
+ },
+ "a stale primary's tuple is taken": {
+  "errors": 1,
+  "at": [
+   [
+    "ports/sdam/topology.rs",
+    "self@ == sp::update_rs_from_primary(host.names(), old(self)@, server_description.address@, hello_of(server_description@)->0).0,"
+   ]
+  ]
+ },
+ "maxSetVersion goes down": {
+  "errors": 1,
+  "at": [
+   [
+    "ports/sdam/topology.rs",
+    "r is Ok, self@ == (Topology { newest: newer(claim, old(self)@.newest), ..old(self)@ }), self.servers == old(self).servers, self.keeps(old(self)),"
+   ]
+  ]
+ },
+ "maxElectionId is taken without a setVersion": {
+  "errors": 1,
+  "at": [
+   [
+    "ports/sdam/topology.rs",
+    "r is Ok, self@ == (Topology { newest: newer(claim, old(self)@.newest), ..old(self)@ }), self.servers == old(self).servers, self.keeps(old(self)),"
+   ]
+  ]
+ },
+ "a server is of version 6.0 from wire version 21 on": {
+  "errors": 1,
+  "at": [
+   [
+    "ports/sdam/topology.rs",
+    "r is Ok, self@ == (Topology { newest: newer(claim, old(self)@.newest), ..old(self)@ }), self.servers == old(self).servers, self.keeps(old(self)),"
+   ]
+  ]
+ },
+ "a stale primary stays the primary": {
+  "errors": 1,
+  "at": [
+   [
+    "ports/sdam/topology.rs",
+    "self@ == sp::update_rs_from_primary(host.names(), old(self)@, server_description.address@, hello_of(server_description@)->0).0,"
+   ]
+  ]
+ },
+ "the primary before stays one": {
+  "errors": 1,
+  "at": [
+   [
+    "ports/sdam/topology.rs",
+    "({"
+   ]
+  ]
+ },
+ "a primary of another set stays listed": {
+  "errors": 1,
+  "at": [
+   [
+    "ports/sdam/topology.rs",
+    "self@ == sp::update_rs_from_primary(host.names(), old(self)@, server_description.address@, hello_of(server_description@)->0).0,"
+   ]
+  ]
+ },
+ "a standalone among several seeds makes the topology Single": {
+  "errors": 1,
+  "at": [
+   [
+    "ports/sdam/topology.rs",
+    "self@ == sp::acted(host.names(), old(self)@, server_description.address@, server_description@).0,"
+   ]
+  ]
+ },
+ "a server that is no mongos stays in a sharded cluster": {
+  "errors": 1,
+  "at": [
+   [
+    "ports/sdam/topology.rs",
+    "self@ == sp::acted(host.names(), old(self)@, server_description.address@, server_description@).0,"
+   ]
+  ]
+ },
+ "a mongos stays in a replica set": {
+  "errors": 1,
+  "at": [
+   [
+    "ports/sdam/topology.rs",
+    "self@ == sp::acted(host.names(), old(self)@, server_description.address@, server_description@).0,"
+   ]
+  ]
+ },
+ "the primary is lost and the topology keeps its type": {
+  "errors": 1,
+  "at": [
+   [
+    "ports/sdam/topology.rs",
+    "self@ == sp::acted(host.names(), old(self)@, server_description.address@, server_description@).0,"
+   ]
+  ]
+ },
+ "an outdated topologyVersion is taken": {
+  "errors": 1,
+  "at": [
+   [
+    "ports/sdam/topology.rs",
+    "r is Ok == sp::updated(host.names(), old(self)@, server_description.address@, server_description@).1,"
+   ],
+   [
+    "ports/sdam/topology.rs",
+    "self@ == sp::updated(host.names(), old(self)@, server_description.address@, server_description@).0,"
+   ]
+  ]
+ },
+ "a reply with the same topologyVersion is ignored": {
+  "errors": 1,
+  "at": [
+   [
+    "ports/sdam/topology.rs",
+    "r is Ok == sp::updated(host.names(), old(self)@, server_description.address@, server_description@).1,"
+   ],
+   [
+    "ports/sdam/topology.rs",
+    "self@ == sp::updated(host.names(), old(self)@, server_description.address@, server_description@).0,"
+   ]
+  ]
+ },
+ "a counter of another process is compared": {
+  "errors": 1,
+  "at": [
+   [
+    "ports/sdam/topology.rs",
+    "r is Ok == sp::updated(host.names(), old(self)@, server_description.address@, server_description@).1,"
+   ],
+   [
+    "ports/sdam/topology.rs",
+    "self@ == sp::updated(host.names(), old(self)@, server_description.address@, server_description@).0,"
+   ]
+  ]
+ },
+ "a direct connection to another set is kept": {
+  "errors": 1,
+  "at": [
+   [
+    "ports/sdam/topology.rs",
+    "proof { assert(server_description@ == sp::verified(old(self)@, given)); }"
+   ]
+  ]
+ },
+ "the compatibility error stays": {
+  "errors": 1,
+  "at": [
+   [
+    "ports/sdam/topology.rs",
+    "i <= self.servers.entries@.len(), self.servers.inv(), self.compatibility_error is None,"
+   ],
+   [
+    "ports/sdam/topology.rs",
+    "self@ == (Topology { incompatible: false, ..old(self)@ }), self.servers == old(self).servers, self.same_settings(old(self)),"
+   ]
+  ]
+ },
+ "a server that the driver cannot talk to is found, and nothing is kept of it": {
+  "errors": 1,
+  "at": [
+   [
+    "ports/sdam/topology.rs",
+    "ensures self@ == sp::checked(old(self)@), self.servers == old(self).servers, self.same_settings(old(self)), blamed(self@, self.compatibility_error),"
+   ]
+  ]
+ },
+ "a server that is too new is compatible": {
+  "errors": 1,
+  "at": [
+   [
+    "ports/sdam/server.rs",
+    "ensures r is Some == server_incompatible(self@), r matches Some(e) ==> is_why(self@, e),"
+   ]
+  ]
+ },
+ "the passive members are not learned": {
+  "errors": 1,
+  "at": [
+   [
+    "ports/sdam/server.rs",
+    "if !parse_all(host, &reply.command_response.arbiters, &mut known, Ghost(a + b)) { return Err(Error::new(ErrorKind::InvalidAddress)); }"
+   ]
+  ]
+ },
+ "a member known by another name stays listed": {
+  "errors": 1,
+  "at": [
+   [
+    "ports/sdam/topology.rs",
+    "r is Ok == sp::update_rs_without_primary(host.names(), old(self)@, server_description.address@, hello_of(server_description@)->0).1,"
+   ],
+   [
+    "ports/sdam/topology.rs",
+    "self@ == sp::update_rs_without_primary(host.names(), old(self)@, server_description.address@, hello_of(server_description@)->0).0,"
+   ]
+  ]
+ },
+ "the greatest cluster time is not kept": {
+  "errors": 1,
+  "at": [
+   [
+    "ports/sdam/topology.rs",
+    "ensures self@ == sp::with_cluster_time(old(self)@, Some(new@)), self.servers == old(self).servers, self.keeps(old(self)),"
+   ]
+  ]
+ },
+ "the hosts of an SRV record are added past srvMaxHosts": {
+  "errors": 1,
+  "at": [
+   [
+    "ports/sdam/topology.rs",
+    "sp::synced(old(self)@, addrs(hosts@), match old(self).srv_max_hosts { Some(m) => m as nat, None => 0 }, self@),"
+   ]
+  ]
+ },
+ "a host that the SRV record drops stays": {
+  "errors": 1,
+  "at": [
+   [
+    "ports/sdam/topology.rs",
+    "proof { assert(kept.dom() =~= before.servers.dom().intersect(wanted)); }"
+   ]
+  ]
+ },
+ "a write may go to a secondary": {
+  "errors": 1,
+  "at": [
+   [
+    "ports/sdam/server_selection.rs",
+    "ensures lists(r@, self.servers@, sp::members(self@, among, read_preference@, self.limits())),"
+   ]
+  ]
+ },
+ "an operation without criteria goes to any server": {
+  "errors": 1,
+  "at": [
+   [
+    "ports/sdam/worker.rs",
+    "proof { assert(default@ == sel::for_write()); }"
+   ]
+  ]
+ },
+ "an incompatible topology is used": {
+  "errors": 1,
+  "at": [
+   [
+    "ports/sdam/server_selection.rs",
+    "ensures ({"
+   ]
+  ]
+ },
+ "a server is chosen although all are deprioritized, and another was not": {
+  "errors": 1,
+  "at": [
+   [
+    "ports/sdam/server_selection.rs",
+    "ensures lists(r@, self.servers@, sp::suitable(self@, avoided(deprioritized), selection_criteria@, self.limits())),"
+   ]
+  ]
+ },
+ "the deprioritized servers are not chosen when there is no other": {
+  "errors": 1,
+  "at": [
+   [
+    "ports/sdam/server_selection.rs",
+    "assert(avoided(deprioritized) =~= Set::<Addr>::empty()) by { assert forall|a: Addr| !(#[trigger] avoided(deprioritized).contains(a)) by { if let Some(d) = deprioritized { addrs_has(d@, a); } } }"
+   ]
+  ]
+ },
+ "maxStalenessSeconds is not checked against 90 seconds": {
+  "errors": 1,
+  "at": [
+   [
+    "ports/sdam/server_selection.rs",
+    "r == (max_staleness.nanos >= 90_000_000_000 && max_staleness.nanos >= no_longer(heartbeat_frequency.nanos + 10_000_000_000)),"
+   ]
+  ]
+ },
+ "maxStalenessSeconds is not applied": {
+  "errors": 1,
+  "at": [
+   [
+    "ports/sdam/server_selection.rs",
+    "ensures lists(r@, self.servers@, sp::eligible(self@, among, read_preference@, self.limits())),"
+   ],
+   [
+    "ports/sdam/server_selection.rs",
+    "return self.filter_servers_by_tag_sets(servers, tag_sets, Ghost(f));"
+   ]
+  ]
+ },
+ "the heartbeat interval is not added to the staleness": {
+  "errors": 1,
+  "at": [
+   [
+    "ports/sdam/server_selection.rs",
+    "ensures b == sp::at_most(sp::staleness_with(s@, primary@, sp::millis(limits.heartbeat)), max)"
+   ]
+  ]
+ },
+ "a server without a lastWriteDate is fresh": {
+  "errors": 1,
+  "at": [
+   [
+    "ports/sdam/server_selection.rs",
+    "ensures b == sp::at_most(sp::staleness_without(s@, max_write_date as int, sp::millis(limits.heartbeat)), max)"
+   ]
+  ]
+ },
+ "the second tag set is never tried": {
+  "errors": 1,
+  "at": [
+   [
+    "ports/sdam/server_selection.rs",
+    "ensures lists(r@, self.servers@, if tag_sets@.len() > 0 { sp::first_tagged(self@, among, sets(tag_sets@)) } else { among }),"
+   ],
+   [
+    "ports/sdam/server_selection.rs",
+    "sp::first_tagged(t, among, all) == sp::first_tagged(t, among, all.skip(i as int)),"
+   ]
+  ]
+ },
+ "only the first tag of a set must match": {
+  "errors": 1,
+  "at": [
+   [
+    "ports/sdam/server.rs",
+    "ensures r == sp::tagged(self@, pairs(tag_set@)),"
+   ]
+  ]
+ },
+ "the latency window starts at the slowest server": {
+  "errors": 1,
+  "at": [
+   [
+    "ports/sdam/server_selection.rs",
+    "match shortest_average_rtt {"
+   ]
+  ]
+ },
+ "a server without a round-trip time is in the window": {
+  "errors": 1,
+  "at": [
+   [
+    "ports/sdam/server_selection.rs",
+    "ensures b == match s@.rtt { Some(x) => x <= max_rtt_within_window.nanos, None => s@.server_type is LoadBalancer }"
+   ]
+  ]
+ },
+ "primaryPreferred ignores the primary": {
+  "errors": 1,
+  "at": [
+   [
+    "ports/sdam/server_selection.rs",
+    "ensures lists(r@, self.servers@, sp::members(self@, among, read_preference@, self.limits())),"
+   ]
+  ]
+ },
+ "a hidden member is a secondary": {
+  "errors": 1,
+  "at": [
+   [
+    "ports/sdam/hello.rs",
+    "ensures r@ == type_of(HelloReply { command_response: *self, cluster_time: c }@),"
+   ]
+  ]
+ },
+ "a ghost is a standalone": {
+  "errors": 1,
+  "at": [
+   [
+    "ports/sdam/hello.rs",
+    "ensures r@ == type_of(HelloReply { command_response: *self, cluster_time: c }@),"
+   ]
+  ]
+ },
+ "a server that is not ok to be anything is a primary": {
+  "errors": 1,
+  "at": [
+   [
+    "ports/sdam/hello.rs",
+    "ensures r@ == type_of(HelloReply { command_response: *self, cluster_time: c }@),"
+   ]
+  ]
+ },
+ "F1: setVersion goes before electionId at any version, as at the pin": {
+  "errors": 1,
+  "at": [
+   [
+    "ports/sdam/topology.rs",
+    "ensures r == Ok::<bool, Error>(stale(claim, self@.newest)),"
+   ]
+  ]
+ },
+ "F1: the tuple of a 6.0 server is taken by halves, as at the pin": {
+  "errors": 1,
+  "at": [
+   [
+    "ports/sdam/topology.rs",
+    "r is Ok, self@ == (Topology { newest: newer(claim, old(self)@.newest), ..old(self)@ }), self.servers == old(self).servers, self.keeps(old(self)),"
+   ]
+  ]
+ },
+ "F1, fixed in another way: the versions are compared first": {
+  "errors": 0,
+  "at": []
+ },
+ "F2: a primary that became a secondary leaves the topology WithPrimary, as at the pin": {
+  "errors": 1,
+  "at": [
+   [
+    "ports/sdam/topology.rs",
+    "self@ == sp::update_rs_with_primary_from_member(host.names(), old(self)@, server_description.address@, hello_of(server_description@)->0).0,"
+   ]
+  ]
+ },
+ "F2, fixed in another way: the type is set in place": {
+  "errors": 0,
+  "at": []
+ },
+ "F3: the session timeout overflows, as at the pin": {
+  "errors": 1,
+  "at": [
+   [
+    "ports/sdam/server.rs",
+    "Some(timeout) => Some(Duration::from_secs(timeout * 60)),"
+   ]
+  ]
+ },
+ "F3, fixed in another way: checked_mul": {
+  "errors": 0,
+  "at": []
+ },
+ "F4: the lag is computed in 64 bits, as at the pin": {
+  "errors": 1,
+  "at": [
+   [
+    "ports/sdam/server_selection.rs",
+    "match (server.last_update_time, server.last_write_date()) { (Some(u), Ok(Some(w))) => Some((u - w) as i128), _ => None }"
+   ]
+  ]
+ },
+ "F4: the staleness without a primary is computed in 64 bits, as at the pin": {
+  "errors": 1,
+  "at": [
+   [
+    "ports/sdam/server_selection.rs",
+    "match s.last_write_date() { Ok(Some(w)) => (max_write_date - w) as i128 + heartbeat_frequency <= max_staleness_ms, _ => false }"
+   ]
+  ]
+ },
+ "F4, fixed in another way: the comparison is turned round": {
+  "errors": 0,
+  "at": []
+ },
+ "F6: a seed is filed under the address as it was given, as at the pin": {
+  "errors": 1,
+  "at": [
+   [
+    "ports/sdam/topology.rs",
+    "forall|a: Addr| #[trigger] servers@.contains_key(a) ==> servers@[a].address@ == a && servers@[a].ok(n) && servers@[a]@ == sp::new_server(),"
+   ],
+   [
+    "ports/sdam/topology.rs",
+    "servers@.dom() == seeds.take(i as int).to_set(),"
+   ]
+  ]
+ },
+ "F6, fixed in another way: the seed is put in lower case first": {
+  "errors": 0,
+  "at": []
+ },
+ "F7: `ismaster` counts beside `isWritablePrimary: false`, as at the pin": {
+  "errors": 1,
+  "at": [
+   [
+    "ports/sdam/hello.rs",
+    "ensures r@ == type_of(HelloReply { command_response: *self, cluster_time: c }@),"
+   ]
+  ]
+ },
+ "F7, fixed in another way: `ismaster` only if the other is missing": {
+  "errors": 0,
+  "at": []
+ },
+ "the claim forgets that the operations were done in order": {
+  "errors": 1,
+  "at": [
+   [
+    "ports/sdam/published.rs",
+    "all_done(st[0].fixed(), st.last().history@@), st.last().history@@.len() == st[0].history@@.len() + st.len() - 1,"
+   ]
+  ]
+ },
+ "the claim forgets that maxElectionId and maxSetVersion never go down": {
+  "errors": 1,
+  "at": [
+   [
+    "ports/sdam/published.rs",
+    "assert(grew(st, c));"
+   ]
+  ]
+ },
+ "the claim speaks of elections only at the start": {
+  "errors": 1,
+  "at": [
+   [
+    "ports/sdam/published.rs",
+    "assert(writes_follow_elections(g, worlds[worlds.len() - 1]));"
+   ]
+  ]
+ },
+ "the run may be a behavior that ends in another state than the worker's": {
+  "errors": 2,
+  "at": [
+   [
+    "ports/sdam/published.rs",
+    "is_world(g, worlds, last) == (worlds.len() > 0 && worlds[0].nodes == Seq::new(g.addrs.len(), |j: int| start_of(j)) && worlds[0].net == Set::<Msg>::empty()"
+   ],
+   [
+    "ports/sdam/published.rs",
+    "worlds.len() > 0, client_in(worlds.last()) == st.last().journal.state(), writes_follow_elections(g, worlds.last()),"
+   ]
+  ]
+ },
+ "the claim forgets what an operation does": {
+  "errors": 2,
+  "at": [
+   [
+    "ports/sdam/published.rs",
+    "assert(does(f, before(h, k), h[k].0, h[k].1));"
+   ],
+   [
+    "ports/sdam/worker.rs",
+    "assert forall|k: int| 0 <= k < g.len() implies does(f, #[trigger] before(g, k), g[k].0, g[k].1) by {"
+   ]
+  ]
+ },
+ "the claim forgets what a reply does": {
+  "errors": 1,
+  "at": [
+   [
+    "ports/sdam/published.rs",
+    "does(f, t, Op::Hello { at: a, hello: h, rtt, updated: at }, u) == ((f.clock)(at) && u == sp::updated(f.names, t, a, sp::replied(f.names, h, rtt, at)).0),"
+   ]
+  ]
+ },
+ "the claim forgets which servers may be chosen": {
+  "errors": 1,
+  "at": [
+   [
+    "ports/sdam/published.rs",
+    "chooses(f, t, c, avoid, servers, Choice::Server(a)) == (!t.incompatible && (!is_set(t) || staleness_ok(c, f.limits)) && servers.contains(a) && sel::choices(t, avoid, c, f.limits).contains(a)),"
+   ]
+  ]
+ },
+ "the claim lets a selection find nothing at any time": {
+  "errors": 1,
+  "at": [
+   [
+    "ports/sdam/published.rs",
+    "chooses(f, t, c, avoid, servers, Choice::NoServer) ==> !t.incompatible && (!is_set(t) || staleness_ok(c, f.limits)) && !(servers.contains(a) && sel::choices(t, avoid, c, f.limits).contains(a)),"
+   ]
+  ]
+ },
+ "the claim forgets that a message was handled as what it is": {
+  "errors": 1,
+  "at": [
+   [
+    "ports/sdam/published.rs",
+    "m matches UpdateMessage::ServerError { address, error } ==> m.ok(n) && m.brings(n).len() == 0 && m.is(n, op) == (op == (Op::Failed { at: sp::lowered(n, address@), failure: error@ })),"
+   ]
+  ]
+ },
+ "a reply is viewed without its electionId": {
+  "errors": 2,
+  "at": [
+   [
+    "ports/sdam/published.rs",
+    "ensures ({"
+   ],
+   [
+    "ports/sdam/server.rs",
+    "ensures hello_of(self@) matches Some(h) ==> r matches Ok(v) && id(v) == h.election_id,"
+   ]
+  ]
+ },
+ "a reply is viewed without its setVersion": {
+  "errors": 2,
+  "at": [
+   [
+    "ports/sdam/published.rs",
+    "ensures ({"
+   ],
+   [
+    "ports/sdam/server.rs",
+    "ensures hello_of(self@) matches Some(h) ==> r matches Ok(v) && whole_number(v) == h.set_version,"
+   ]
+  ]
+ },
+ "a reply is viewed without `ismaster`": {
+  "errors": 2,
+  "at": [
+   [
+    "ports/sdam/hello.rs",
+    "ensures r@ == type_of(HelloReply { command_response: *self, cluster_time: c }@),"
+   ],
+   [
+    "ports/sdam/published.rs",
+    "ensures ({"
+   ]
+  ]
+ },
+ "a reply is viewed with its arbiters as passive members": {
+  "errors": 1,
+  "at": [
+   [
+    "ports/sdam/published.rs",
+    "ensures ({"
+   ]
+  ]
+ },
+ "the description is viewed without maxElectionId": {
+  "errors": 3,
+  "at": [
+   [
+    "ports/sdam/published.rs",
+    "d@.single_seed == d.single_seed, d@.set_name == text(d.set_name), d@.newest == (Tuple { election: id(d.max_election_id), version: whole_number(d.max_set_version) }),"
+   ],
+   [
+    "ports/sdam/topology.rs",
+    "ensures r == Ok::<bool, Error>(stale(claim, self@.newest)),"
+   ],
+   [
+    "ports/sdam/topology.rs",
+    "r is Ok, self@ == (Topology { newest: newer(claim, old(self)@.newest), ..old(self)@ }), self.servers == old(self).servers, self.keeps(old(self)),"
+   ]
+  ]
+ },
+ "the description is viewed as compatible": {
+  "errors": 3,
+  "at": [
+   [
+    "ports/sdam/published.rs",
+    "d@.incompatible == d.compatibility_error is Some, d@.session_timeout == nanos(d.logical_session_timeout), d@.cluster_time == cluster_time(d.cluster_time),"
+   ],
+   [
+    "ports/sdam/server_selection.rs",
+    "ensures ({"
+   ],
+   [
+    "ports/sdam/topology.rs",
+    "ensures self@ == sp::checked(old(self)@), self.servers == old(self).servers, self.same_settings(old(self)), blamed(self@, self.compatibility_error),"
+   ]
+  ]
+ },
+ "a server is viewed without what it answered": {
+  "errors": 10,
+  "at": [
+   [
+    "ports/sdam/published.rs",
+    "s@.answer == (match s.reply { Ok(None) => Answer::Nothing, Ok(Some(r)) => Answer::Hello(r@), Err(e) => Answer::Failed(e@) }),"
+   ],
+   [
+    "ports/sdam/server.rs",
+    "ensures match r { Ok(Some(t)) => sp::last_write(self@) == Some(t as int), _ => sp::last_write(self@) is None },"
+   ],
+   [
+    "ports/sdam/server.rs",
+    "ensures match r { Ok(c) => cluster_time(c) == (match hello_of(self@) { Some(h) => h.cluster_time, None => None }), Err(_) => hello_of(self@) is None },"
+   ],
+   [
+    "ports/sdam/server.rs",
+    "ensures match r { Ok(name) => text(name) == (match hello_of(self@) { Some(h) => h.set_name, None => None::<Text> }), Err(_) => self@.answer is Failed },"
+   ],
+   [
+    "ports/sdam/server.rs",
+    "ensures match r { Ok(t) => nanos(t) == session_timeout_of(self@), Err(_) => session_timeout_of(self@) is None },"
+   ],
+   [
+    "ports/sdam/server.rs",
+    "ensures r is Some == server_incompatible(self@), r matches Some(e) ==> is_why(self@, e),"
+   ],
+   [
+    "ports/sdam/server.rs",
+    "ensures r@ == failed_server(error@), r.address@ == lowered(host.names(), address@), r.ok(host.names()),"
+   ],
+   [
+    "ports/sdam/server.rs",
+    "ensures topology_version(r) == version_of(self@),"
+   ],
+   [
+    "ports/sdam/server.rs",
+    "i <= tag_set@.len(), hello_of(self@) matches Some(h) && h.tags == Some(pairs(server_tags@)),"
+   ],
+   [
+    "ports/sdam/server.rs",
+    "r.address@ == lowered(host.names(), address@), r.ok(host.names()),"
+   ],
+   [
+    "ports/sdam/server.rs",
+    "r@.updated is Some, r@ == replied(host.names(), reply@, average_rtt.nanos as nat, r@.updated->0), (host.clock())(r@.updated->0),"
+   ]
+  ]
+ },
+ "a preference is viewed without its tag sets": {
+  "errors": 2,
+  "at": [
+   [
+    "ports/sdam/published.rs",
+    "(p matches ReadPreference::Secondary { options } && options == Some(o)) || (p matches ReadPreference::PrimaryPreferred { options } && options == Some(o))"
+   ],
+   [
+    "ports/sdam/server_selection.rs",
+    "ensures lists(r@, self.servers@, sp::eligible(self@, among, read_preference@, self.limits())),"
+   ]
+  ]
+ },
+ "the state match leaves out the primaries": {
+  "errors": 1,
+  "at": [
+   [
+    "ports/sdam/published.rs",
+    "w.inv() ==> w.topology_description.ok(w.host.names()) && w.journal.inv() && all_done(w.fixed(), w.history@@) && w.history@@.last().1 == w.topology_description@"
+   ]
+  ]
+ },
+ "a reply that arrives is not compared with the log": {
+  "errors": 1,
+  "at": [
+   [
+    "ports/sdam/exec_bridge.rs",
+    "assert(S::consumed(cfg, i, li, k) == Some(w));"
+   ]
+  ]
+ },
+ "the host promises that every name parses": {
+  "errors": 1,
+  "at": [
+   [
+    "ports/sdam/types.rs",
+    "ensures match r { Some(a) => (self.names().parse)(s@) == Some(a@) && lowered(self.names(), a@) == a@, None => false };"
+   ]
+  ]
+ },
+ "the host promises nothing of the positions it picks": {
+  "errors": 2,
+  "at": [
+   [
+    "ports/sdam/contracts.rs",
+    "forall|i: int, j: int| 0 <= i < j < r@.len() ==> #[trigger] r@[i] != #[trigger] r@[j];"
+   ],
+   [
+    "ports/sdam/topology.rs",
+    "new = pick(&new, &picked);"
+   ]
+  ]
+ },
+ "the worker asks for more: a reply with a set name": {
+  "errors": 2,
+  "at": [
+   [
+    "ports/sdam/contracts.rs",
+    "x.update_server(address, reply, average_rtt)"
+   ],
+   [
+    "ports/sdam/worker.rs",
+    "self.update_server(&address, reply, average_rtt);"
+   ]
+  ]
+ },
+ "the model lets any claim be trusted": {
+  "errors": 1,
+  "at": [
+   [
+    "protocol/Sdam/elections.rs",
+    "ensures holds(client_after(s, e)), newest_grows(s, client_after(s, e)),"
+   ]
+  ]
+ },
+ "the model lets a write go to any server": {
+  "errors": 2,
+  "at": [
+   [
+    "protocol/Sdam/elections.rs",
+    "ensures holds(client_after(s, e)), newest_grows(s, client_after(s, e)),"
+   ],
+   [
+    "protocol/Sdam/system.rs",
+    "else { assert(c.primaries.contains_key(d.writes[j].to)); won_stays(g, w, v, i, e, d.writes[j].to, d.writes[j].claim); }"
+   ]
+  ]
+ },
+ "the model lets the primary before stay one": {
+  "errors": 2,
+  "at": [
+   [
+    "protocol/Sdam/elections.rs",
+    "ensures holds(client_after(s, e)), newest_grows(s, client_after(s, e)),"
+   ],
+   [
+    "protocol/Sdam/link.rs",
+    "ensures ({"
+   ]
+  ]
+ },
+ "the model lets a member claim an election it did not win": {
+  "errors": 1,
+  "at": [
+   [
+    "protocol/Sdam/system.rs",
+    "assert(n.terms[n.terms.len() - 1] == term(n));"
+   ],
+   [
+    "protocol/Sdam/system.rs",
+    "assert(won(g, v, at, claim_of(hello)->0, term(n)));"
+   ]
+  ]
+ },
+ "the model lets a reply come from nowhere": {
+  "errors": 1,
+  "at": [
+   [
+    "protocol/Sdam/system.rs",
+    "assert(w.net.contains(Msg::Hello { at, hello }));"
+   ]
+  ]
+ },
+ "the model lets electionIds repeat": {
+  "errors": 1,
+  "at": [
+   [
+    "protocol/Sdam/system.rs",
+    "if t < s { assert((g.ids)(t) < (g.ids)(s)); }"
+   ]
+  ]
+ },
+ "the runs are not shown to be one behavior": {
+  "errors": 1,
+  "at": [
+   [
+    "ports/sdam/exec_bridge.rs",
+    "assert forall|k: int| 0 <= k < worlds.len() - 1 implies #[trigger] stepped(g, worlds, k) by { assert(worlds[k] == behavior_of::<S>(g, logs, sched)[k]); }"
+   ],
+   [
+    "ports/sdam/exec_bridge.rs",
+    "world_at(g, logs, sched, k);"
+   ]
+  ]
+ },
+ "the worlds are not shown to have the invariant": {
+  "errors": 1,
+  "at": [
+   [
+    "ports/sdam/exec_bridge.rs",
+    "world_is_safe(g, ds_at::<S>(g, logs, sched, k));"
+   ]
+  ]
+ },
+ "the last world is not tied to the logs": {
+  "errors": 1,
+  "at": [
+   [
+    "ports/sdam/exec_bridge.rs",
+    "ensures ds_props::<S>(g, logs, sched, sched.len() as int, ds_at::<S>(g, logs, sched, sched.len() as int)),"
+   ]
+  ]
+ },
+ "the safety of the model is not used": {
+  "errors": 1,
+  "at": [
+   [
+    "ports/sdam/exec_bridge.rs",
+    "ensures writes_follow_elections(g, ds_at::<S>(g, logs, sched, k)), client_safe(client_in(ds_at::<S>(g, logs, sched, k))),"
+   ]
+  ]
+ },
+ "the safety of the client is not used": {
+  "errors": 1,
+  "at": [
+   [
+    "ports/sdam/exec_bridge.rs",
+    "ensures client_safe(w.journal.state()), shows(w.topology_description@, w.journal.state()), holds(w.journal.state()), all_done(w.fixed(), w.history@@),"
+   ]
+  ]
+ },
+ "the description is not tied to the state": {
+  "errors": 1,
+  "at": [
+   [
+    "ports/sdam/exec_bridge.rs",
+    "ensures no_stale_server(w, a),"
+   ]
+  ]
+ },
+ "assert(false) at the end of theorem_exec_sdam": {
+  "errors": 1,
+  "at": [
+   [
+    "ports/sdam/exec_bridge.rs",
+    "assert(false);"
+   ]
+  ]
+ },
+ "assert(false) at the end of run_is_a_world": {
+  "errors": 1,
+  "at": [
+   [
+    "ports/sdam/exec_bridge.rs",
+    "assert(false);"
+   ]
+  ]
+ },
+ "assert(false) at the end of theorem_stated": {
+  "errors": 1,
+  "at": [
+   [
+    "ports/sdam/published.rs",
+    "assert(false);"
+   ]
+  ]
+ },
+ "assert(false) at the end of operations_stated": {
+  "errors": 1,
+  "at": [
+   [
+    "ports/sdam/published.rs",
+    "assert(false);"
+   ]
+  ]
+ },
+ "assert(false) at the end of theorem_client": {
+  "errors": 1,
+  "at": [
+   [
+    "ports/sdam/exec_bridge.rs",
+    "assert(false);"
+   ]
+  ]
+ },
+ "assert(false) at the end of run_client": {
+  "errors": 1,
+  "at": [
+   [
+    "ports/sdam/exec_bridge.rs",
+    "proof { assert(false); }"
+   ]
+  ]
+ },
+ "assert(false) at the end of done": {
+  "errors": 1,
+  "at": [
+   [
+    "ports/sdam/exec_bridge.rs",
+    "proof { assert(false); }"
+   ]
+  ]
+ },
+ "assert(false) at the end of Worker::initialize": {
+  "errors": 1,
+  "at": [
+   [
+    "ports/sdam/worker.rs",
+    "proof { assert(false); }"
+   ]
+  ]
+ },
+ "assert(false) at the end of Worker::update_server": {
+  "errors": 1,
+  "at": [
+   [
+    "ports/sdam/worker.rs",
+    "proof { assert(false); }"
+   ]
+  ]
+ },
+ "assert(false) at the end of Worker::mark_server_as_unknown": {
+  "errors": 1,
+  "at": [
+   [
+    "ports/sdam/worker.rs",
+    "proof { assert(false); }"
+   ]
+  ]
+ },
+ "assert(false) at the end of Worker::start": {
+  "errors": 1,
+  "at": [
+   [
+    "ports/sdam/worker.rs",
+    "proof { assert(false); }"
+   ]
+  ]
+ },
+ "assert(false) at the end of Worker::sync_hosts": {
+  "errors": 1,
+  "at": [
+   [
+    "ports/sdam/worker.rs",
+    "proof { assert(false); }"
+   ]
+  ]
+ },
+ "assert(false) at the end of Worker::advance_cluster_time": {
+  "errors": 1,
+  "at": [
+   [
+    "ports/sdam/worker.rs",
+    "proof { assert(false); }"
+   ]
+  ]
+ },
+ "assert(false) at the end of Worker::select_server": {
+  "errors": 1,
+  "at": [
+   [
+    "ports/sdam/worker.rs",
+    "proof { assert(false); }"
+   ]
+  ]
+ },
+ "assert(false) at the end of TopologyDescription::update": {
+  "errors": 1,
+  "at": [
+   [
+    "ports/sdam/topology.rs",
+    "proof { assert(false); }"
+   ]
+  ]
+ },
+ "assert(false) at the end of attempt_to_select_server": {
+  "errors": 1,
+  "at": [
+   [
+    "ports/sdam/server_selection.rs",
+    "proof { assert(false); }"
+   ]
+  ]
+ }
+}

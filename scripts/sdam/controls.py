@@ -227,6 +227,7 @@ CASES = [
         ("Worker::initialize", "worker.rs", "        if matches!(options.load_balanced, Some(true)) && options.hosts.len() > 0 {\n", False),
         ("Worker::update_server", "worker.rs", "        self.close(Ghost(was), Ghost(hello_op(was.host.names(), address@, hello, average_rtt, updated)));\n", True),
         ("Worker::mark_server_as_unknown", "worker.rs", "        self.close(Ghost(was), Ghost(Op::Failed { at, failure: error@ }));\n", True),
+        ("Worker::start", "worker.rs", "        proof { assert(all.take(all.len() as int) =~= all); }\n", True),
         ("Worker::sync_hosts", "worker.rs", "        self.close(Ghost(was), Ghost(Op::Hosts { hosts: wanted }));\n", True),
         ("Worker::advance_cluster_time", "worker.rs", "        self.close(Ghost(was), Ghost(Op::ClusterTime { time: to@ }));\n", True),
         ("Worker::select_server", "worker.rs", "        self.close(Ghost(was), Ghost(op));\n        r\n", False),
