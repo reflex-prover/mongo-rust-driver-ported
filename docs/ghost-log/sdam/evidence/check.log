@@ -1,16 +1,17 @@
-tree 4ae610bc76beeef0ef7918309c031f0aba3397a1
+tree f0c3359fa79d71108138430a64c19bbb18385c1e
 Verus
   Version: 0.2026.12.20.7c69201
   Profile: release
   Platform: linux_x86_64
   Toolchain: 1.100.1-x86_64-unknown-linux-gnu (overridden by environment variable RUSTUP_TOOLCHAIN)
 
-reflex e377cef7b4f09514df272d033b9d3b4ee7dfe15d
-case 4ae610bc76beeef0ef7918309c031f0aba3397a1
-verification results:: 593 verified, 0 errors
-verification results:: 593 verified, 0 errors
-1747 functions
+reflex 998662452306ec906a0ba1090cc438549fb444da
+case f0c3359fa79d71108138430a64c19bbb18385c1e plus 1 changed files, content 420d3b6cf871f5ff
+verification results:: 601 verified, 0 errors
+verification results:: 601 verified, 0 errors
+1758 functions
 61 public functions of the port, each with its contract in contracts.rs, and 7 constants, each with its value there
+118 parts of 31 types, each with its type in published.rs
 ## sdam: 7 steps (vocabulary: inv `::worker::impl&%\d+::inv$`, growth ['log_grows'], send ['sent_gains', 'sent_same'], recv ['recvd_gains', 'recvd_same'])
 
 | step | inv | growth | send | recv | where |
@@ -39,4 +40,4 @@ trusted manifest ok: 0 trusted items in 0 lines, all listed with a reason
 trusted manifest ok: 0 trusted items in 0 lines, all listed with a reason
 ghost fields: 9 in 1 cases, every one with a kind
 io boundary: 2 record fields, 2 extensions, 2 fresh records, 5 calls of listed crossings, 0 raw hand-overs, 0 row-tagged readings over 1 case(s) (sdam); not yet on IoRec: none; no violation
-exit=0 wall=205s
+exit=0 wall=122s
