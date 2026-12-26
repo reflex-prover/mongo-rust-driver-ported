@@ -131,6 +131,17 @@ pub open spec fn asked<P: Predicate>(c: Option<SelectionCriteria<P>>) -> Criteri
 
 pub open spec fn shunned(d: Option<Vec<ServerAddress>>) -> Set<Addr> { match d { Some(v) => addrs(v@), None => Set::empty() } }
 
+/// What one operation leaves in the history and on the host's record.
+proof fn one_done<H: Host>(a: Worker<H>, b: Worker<H>, op: Op)
+    requires b.did(&a, op),
+    ensures
+        b.inv(), asked_more(&a.host, &b.host), b.fixed() == a.fixed(), call(a, b), b.history@@.last().op == op,
+        b.host.told() == a.host.told() + b.history@@.last().said, b.history@@.drop_last() == a.history@@, b.history@@.len() == a.history@@.len() + 1,
+{
+    assert(b.history@@.drop_last() =~= a.history@@);
+    assert(b.host.told() =~= a.host.told() + said(&a.host, &b.host));
+}
+
 /// One input: a message is handled, and an operation is given a server or none.
 fn done<H: Host, S: ServerHandle, P: Predicate>(w: &mut Worker<H>, input: Input<S, P>)
     requires old(w).inv(), input.ok(old(w).host.names()),
@@ -138,6 +149,7 @@ fn done<H: Host, S: ServerHandle, P: Predicate>(w: &mut Worker<H>, input: Input<
         w.inv(), asked_more(&old(w).host, &w.host), w.fixed() == old(w).fixed(), call(*old(w), *w), input.is(w.host.names(), w.history@@.last().op),
         w.host.told() == old(w).host.told() + w.history@@.last().said, w.history@@.drop_last() == old(w).history@@, w.history@@.len() == old(w).history@@.len() + 1,
 {
+    hide(Worker::did); hide(Worker::inv);
     let ghost n = w.host.names();
     let ghost was = *w;
     match input {
@@ -146,9 +158,7 @@ fn done<H: Host, S: ServerHandle, P: Predicate>(w: &mut Worker<H>, input: Input<
             w.handle(m);
             proof {
                 let op = choose|op: Op| #[trigger] m0.is(n, op) && w.did(&was, op);
-                assert(w.history@@.last().op == op);
-                assert(w.history@@.drop_last() =~= was.history@@);
-                assert(w.host.told() =~= was.host.told() + said(&was.host, &w.host));
+                one_done(was, *w, op);
             }
         }
         Input::Select { criteria, servers, deprioritized } => {
@@ -156,9 +166,7 @@ fn done<H: Host, S: ServerHandle, P: Predicate>(w: &mut Worker<H>, input: Input<
             proof {
                 let op = Op::Select { criteria: asked(criteria), avoid: shunned(deprioritized), servers: servers@.dom(), choice: choice_of(r) };
                 assert(w.did(&was, op));
-                assert(w.history@@.last().op == op);
-                assert(w.history@@.drop_last() =~= was.history@@);
-                assert(w.host.told() =~= was.host.told() + said(&was.host, &w.host));
+                one_done(was, *w, op);
             }
         }
     }

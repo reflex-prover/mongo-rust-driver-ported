@@ -93,7 +93,7 @@
   "at": [
    [
     "ports/sdam/published.rs",
-    "event(f, t, Op::Select { criteria: sel::for_write(), avoid, servers, choice: Choice::Server(a) }, u) == Some(Event::Write { to: a }),"
+    "event(f, t, op, u) == (match op {"
    ],
    [
     "ports/sdam/worker.rs",
@@ -106,7 +106,7 @@
   "at": [
    [
     "ports/sdam/server.rs",
-    "r@.updated is Some, r@ == replied(host.names(), reply@, average_rtt.nanos as nat, r@.updated->0), (host.clock())(r@.updated->0),"
+    "host.names() == old(host).names(), host.told() == old(host).told().push(Told::Time(r@.updated->0)),"
    ]
   ]
  },
@@ -115,7 +115,7 @@
   "at": [
    [
     "ports/sdam/published.rs",
-    "does(f, t, Op::Hello { at: a, hello: h, rtt, updated: at }, u) == ((f.clock)(at) && u == sp::updated(f.names, t, a, sp::replied(f.names, h, rtt, at)).0),"
+    "does(f, t, op, said, u) == (match op {"
    ]
   ]
  },
@@ -124,7 +124,16 @@
   "at": [
    [
     "ports/sdam/server.rs",
-    "ensures r is Some == server_incompatible(self@), r matches Some(e) ==> is_why(self@, e),"
+    "ensures r is Some == server_incompatible(self@), r matches Some(e) ==> e@.at == self.address@ && is_why(self@, e@.reason),"
+   ]
+  ]
+ },
+ "another server is blamed than the incompatible one": {
+  "errors": 1,
+  "at": [
+   [
+    "ports/sdam/server.rs",
+    "ensures r is Some == server_incompatible(self@), r matches Some(e) ==> e@.at == self.address@ && is_why(self@, e@.reason),"
    ]
   ]
  },
@@ -133,7 +142,7 @@
   "at": [
    [
     "ports/sdam/published.rs",
-    "opened(host.names(), &o, h) == (h[0].0 == (Op::Start { settings: o@ }) && if o.load_balanced == Some(true) && o.hosts@.len() > 0 {"
+    "opened(n, &o, h) == (h[0].op == (Op::Start { settings: o@ }) && if o.load_balanced == Some(true) && o.hosts@.len() > 0 {"
    ]
   ]
  },
@@ -151,13 +160,30 @@
   "at": [
    [
     "ports/sdam/worker.rs",
-    "ensures self.did(&was, op), self.topology_description == old(self).topology_description, self.journal == old(self).journal,"
+    "ensures self.did(&was, op), self.topology_description == old(self).topology_description, self.journal == old(self).journal, self.host == old(self).host,"
+   ]
+  ]
+ },
+ "the history leaves out what the host said": {
+  "errors": 1,
+  "at": [
+   [
+    "ports/sdam/worker.rs",
+    "ensures self.did(&was, op), self.topology_description == old(self).topology_description, self.journal == old(self).journal, self.host == old(self).host,"
+   ],
+   [
+    "ports/sdam/worker.rs",
+    "lemma_longer(self.fixed(), was.history@@, done);"
    ]
   ]
  },
  "a reply is dropped": {
   "errors": 1,
   "at": [
+   [
+    "ports/sdam/worker.rs",
+    "hello_is_heard(self.host.names(), was.topology_description@, at, hello, average_rtt.nanos as nat, updated, self.topology_description@, was.journal.state());"
+   ],
    [
     "ports/sdam/worker.rs",
     "self.close(Ghost(was), Ghost(hello_op(was.host.names(), address@, hello, average_rtt, updated)));"
@@ -167,6 +193,10 @@
  "a failed check is dropped": {
   "errors": 1,
   "at": [
+   [
+    "ports/sdam/worker.rs",
+    "proof { failure_is_forgotten(self.host.names(), was.topology_description@, at, error@, self.topology_description@, was.journal.state()); }"
+   ],
    [
     "ports/sdam/worker.rs",
     "self.close(Ghost(was), Ghost(Op::Failed { at, failure: error@ }));"
@@ -222,11 +252,11 @@
   "at": [
    [
     "ports/sdam/topology.rs",
-    "r is Ok == sp::update_rs_from_primary(host.names(), old(self)@, server_description.address@, hello_of(server_description@)->0).1,"
+    "self@ == sp::update_rs_from_primary(host.names(), old(self)@, server_description.address@, hello_of(server_description@)->0).0,"
    ],
    [
     "ports/sdam/topology.rs",
-    "self@ == sp::update_rs_from_primary(host.names(), old(self)@, server_description.address@, hello_of(server_description@)->0).0,"
+    "stopped(r) == sp::update_rs_from_primary(host.names(), old(self)@, server_description.address@, hello_of(server_description@)->0).1,"
    ]
   ]
  },
@@ -334,11 +364,11 @@
   "at": [
    [
     "ports/sdam/topology.rs",
-    "r is Ok == sp::updated(host.names(), old(self)@, server_description.address@, server_description@).1,"
+    "sp::updates(host.names(), old(self)@, server_description.address@, server_description@, self@),"
    ],
    [
     "ports/sdam/topology.rs",
-    "self@ == sp::updated(host.names(), old(self)@, server_description.address@, server_description@).0,"
+    "stopped(r) == sp::updated(host.names(), old(self)@, server_description.address@, server_description@).1,"
    ]
   ]
  },
@@ -347,11 +377,11 @@
   "at": [
    [
     "ports/sdam/topology.rs",
-    "r is Ok == sp::updated(host.names(), old(self)@, server_description.address@, server_description@).1,"
+    "sp::updates(host.names(), old(self)@, server_description.address@, server_description@, self@),"
    ],
    [
     "ports/sdam/topology.rs",
-    "self@ == sp::updated(host.names(), old(self)@, server_description.address@, server_description@).0,"
+    "stopped(r) == sp::updated(host.names(), old(self)@, server_description.address@, server_description@).1,"
    ]
   ]
  },
@@ -360,11 +390,11 @@
   "at": [
    [
     "ports/sdam/topology.rs",
-    "r is Ok == sp::updated(host.names(), old(self)@, server_description.address@, server_description@).1,"
+    "sp::updates(host.names(), old(self)@, server_description.address@, server_description@, self@),"
    ],
    [
     "ports/sdam/topology.rs",
-    "self@ == sp::updated(host.names(), old(self)@, server_description.address@, server_description@).0,"
+    "stopped(r) == sp::updated(host.names(), old(self)@, server_description.address@, server_description@).1,"
    ]
   ]
  },
@@ -386,7 +416,7 @@
    ],
    [
     "ports/sdam/topology.rs",
-    "self@ == (Topology { incompatible: false, ..old(self)@ }), self.servers == old(self).servers, self.same_settings(old(self)),"
+    "self@ == (Topology { incompatible: None, ..old(self)@ }), self.servers == old(self).servers, self.same_settings(old(self)),"
    ]
   ]
  },
@@ -395,7 +425,7 @@
   "at": [
    [
     "ports/sdam/topology.rs",
-    "ensures self@ == sp::checked(old(self)@), self.servers == old(self).servers, self.same_settings(old(self)), blamed(self@, self.compatibility_error),"
+    "ensures self@ == (Topology { incompatible: self@.incompatible, ..old(self)@ }), sp::checked(self@), self.servers == old(self).servers, self.same_settings(old(self)),"
    ]
   ]
  },
@@ -404,7 +434,7 @@
   "at": [
    [
     "ports/sdam/server.rs",
-    "ensures r is Some == server_incompatible(self@), r matches Some(e) ==> is_why(self@, e),"
+    "ensures r is Some == server_incompatible(self@), r matches Some(e) ==> e@.at == self.address@ && is_why(self@, e@.reason),"
    ]
   ]
  },
@@ -422,11 +452,11 @@
   "at": [
    [
     "ports/sdam/topology.rs",
-    "r is Ok == sp::update_rs_without_primary(host.names(), old(self)@, server_description.address@, hello_of(server_description@)->0).1,"
+    "self@ == sp::update_rs_without_primary(host.names(), old(self)@, server_description.address@, hello_of(server_description@)->0).0,"
    ],
    [
     "ports/sdam/topology.rs",
-    "self@ == sp::update_rs_without_primary(host.names(), old(self)@, server_description.address@, hello_of(server_description@)->0).0,"
+    "stopped(r) == sp::update_rs_without_primary(host.names(), old(self)@, server_description.address@, hello_of(server_description@)->0).1,"
    ]
   ]
  },
@@ -444,7 +474,29 @@
   "at": [
    [
     "ports/sdam/topology.rs",
+    "sp::by_lot(old(self)@, addrs(hosts@), match old(self).srv_max_hosts { Some(m) => m as nat, None => 0 }, said(old(host), host), self@),"
+   ],
+   [
+    "ports/sdam/topology.rs",
     "sp::synced(old(self)@, addrs(hosts@), match old(self).srv_max_hosts { Some(m) => m as nat, None => 0 }, self@),"
+   ]
+  ]
+ },
+ "new hosts are drawn at random, and the first ones are taken": {
+  "errors": 1,
+  "at": [
+   [
+    "ports/sdam/topology.rs",
+    "assert(new@.map_values(|a: ServerAddress| a@) =~= positions(picked@).map_values(|i: int| from[i]));"
+   ]
+  ]
+ },
+ "new hosts are drawn from another list than the one on record": {
+  "errors": 1,
+  "at": [
+   [
+    "ports/sdam/topology.rs",
+    "assert(said(old(host), host) =~= seq![Told::Drawn { from, picked: positions(picked@) }]);"
    ]
   ]
  },
@@ -480,7 +532,7 @@
   "at": [
    [
     "ports/sdam/server_selection.rs",
-    "ensures ({"
+    "ensures asked_more(old(host), host), ({"
    ]
   ]
  },
@@ -741,7 +793,7 @@
   "at": [
    [
     "ports/sdam/published.rs",
-    "assert(writes_follow_elections(g, worlds[worlds.len() - 1]));"
+    "forall|k: int| 0 <= k < worlds.len() ==> writes_follow_elections(g, #[trigger] worlds[k]) && client_safe(client_in(worlds[k])),"
    ]
   ]
  },
@@ -754,7 +806,7 @@
    ],
    [
     "ports/sdam/published.rs",
-    "worlds.len() > 0, client_in(worlds.last()) == st.last().journal.state(), writes_follow_elections(g, worlds.last()),"
+    "worlds.len() > 0, worlds[0] == S::dinit(g), client_in(worlds.last()) == st.last().journal.state(),"
    ]
   ]
  },
@@ -763,11 +815,11 @@
   "at": [
    [
     "ports/sdam/published.rs",
-    "assert(does(f, before(h, k), h[k].0, h[k].1));"
+    "all_done(f, h) == (h.len() > 0 && h[0].op is Start && forall|k: int| 0 <= k < h.len() ==> does(f, #[trigger] before(h, k), h[k].op, h[k].said, h[k].left)),"
    ],
    [
     "ports/sdam/worker.rs",
-    "assert forall|k: int| 0 <= k < g.len() implies does(f, #[trigger] before(g, k), g[k].0, g[k].1) by {"
+    "assert forall|k: int| 0 <= k < g.len() implies does(f, #[trigger] before(g, k), g[k].op, g[k].said, g[k].left) by {"
    ]
   ]
  },
@@ -776,7 +828,7 @@
   "at": [
    [
     "ports/sdam/published.rs",
-    "does(f, t, Op::Hello { at: a, hello: h, rtt, updated: at }, u) == ((f.clock)(at) && u == sp::updated(f.names, t, a, sp::replied(f.names, h, rtt, at)).0),"
+    "does(f, t, op, said, u) == (match op {"
    ]
   ]
  },
@@ -785,7 +837,7 @@
   "at": [
    [
     "ports/sdam/published.rs",
-    "chooses(f, t, c, avoid, servers, Choice::Server(a)) == (!t.incompatible && (!is_set(t) || staleness_ok(c, f.limits)) && servers.contains(a) && sel::choices(t, avoid, c, f.limits).contains(a)),"
+    "chooses(f, t, c, avoid, servers, x) == (match x {"
    ]
   ]
  },
@@ -794,7 +846,7 @@
   "at": [
    [
     "ports/sdam/published.rs",
-    "chooses(f, t, c, avoid, servers, Choice::NoServer) ==> !t.incompatible && (!is_set(t) || staleness_ok(c, f.limits)) && !(servers.contains(a) && sel::choices(t, avoid, c, f.limits).contains(a)),"
+    "chooses(f, t, c, avoid, servers, x) == (match x {"
    ]
   ]
  },
@@ -803,7 +855,7 @@
   "at": [
    [
     "ports/sdam/published.rs",
-    "m matches UpdateMessage::ServerError { address, error } ==> m.ok(n) && m.brings(n).len() == 0 && m.is(n, op) == (op == (Op::Failed { at: sp::lowered(n, address@), failure: error@ })),"
+    "m.is(n, op) == (match m {"
    ]
   ]
  },
@@ -816,7 +868,7 @@
    ],
    [
     "ports/sdam/server.rs",
-    "ensures hello_of(self@) matches Some(h) ==> r matches Ok(v) && id(v) == h.election_id,"
+    "ensures match r { Ok(v) => !(self@.answer is Failed) && id(v) == (match hello_of(self@) { Some(h) => h.election_id, None => None }), Err(e) => self@.answer == Answer::Failed(e@) },"
    ]
   ]
  },
@@ -829,7 +881,7 @@
    ],
    [
     "ports/sdam/server.rs",
-    "ensures hello_of(self@) matches Some(h) ==> r matches Ok(v) && whole_number(v) == h.set_version,"
+    "ensures match r { Ok(v) => !(self@.answer is Failed) && whole_number(v) == (match hello_of(self@) { Some(h) => h.set_version, None => None }), Err(e) => self@.answer == Answer::Failed(e@) },"
    ]
   ]
  },
@@ -877,48 +929,56 @@
   "at": [
    [
     "ports/sdam/published.rs",
-    "d@.incompatible == d.compatibility_error is Some, d@.session_timeout == nanos(d.logical_session_timeout), d@.cluster_time == cluster_time(d.cluster_time),"
+    "d@.incompatible == blame(d.compatibility_error), d@.session_timeout == nanos(d.logical_session_timeout), d@.cluster_time == cluster_time(d.cluster_time),"
    ],
    [
     "ports/sdam/server_selection.rs",
-    "ensures ({"
+    "ensures asked_more(old(host), host), ({"
    ],
    [
     "ports/sdam/topology.rs",
-    "ensures self@ == sp::checked(old(self)@), self.servers == old(self).servers, self.same_settings(old(self)), blamed(self@, self.compatibility_error),"
+    "ensures self@ == (Topology { incompatible: self@.incompatible, ..old(self)@ }), sp::checked(self@), self.servers == old(self).servers, self.same_settings(old(self)),"
    ]
   ]
  },
  "a server is viewed without what it answered": {
-  "errors": 10,
+  "errors": 13,
   "at": [
    [
     "ports/sdam/published.rs",
-    "s@.answer == (match s.reply { Ok(None) => Answer::Nothing, Ok(Some(r)) => Answer::Hello(r@), Err(e) => Answer::Failed(e@) }),"
+    "s@ == (Server {"
    ],
    [
     "ports/sdam/server.rs",
-    "ensures match r { Ok(Some(t)) => sp::last_write(self@) == Some(t as int), _ => sp::last_write(self@) is None },"
+    "ensures match r { Ok(c) => !(self@.answer is Failed) && cluster_time(c) == (match hello_of(self@) { Some(h) => h.cluster_time, None => None }), Err(e) => self@.answer == Answer::Failed(e@) },"
    ],
    [
     "ports/sdam/server.rs",
-    "ensures match r { Ok(c) => cluster_time(c) == (match hello_of(self@) { Some(h) => h.cluster_time, None => None }), Err(_) => hello_of(self@) is None },"
+    "ensures match r { Ok(name) => !(self@.answer is Failed) && text(name) == (match hello_of(self@) { Some(h) => h.set_name, None => None }), Err(e) => self@.answer == Answer::Failed(e@) },"
    ],
    [
     "ports/sdam/server.rs",
-    "ensures match r { Ok(name) => text(name) == (match hello_of(self@) { Some(h) => h.set_name, None => None::<Text> }), Err(_) => self@.answer is Failed },"
+    "ensures match r { Ok(t) => !(self@.answer is Failed) && nanos(t) == session_timeout_of(self@), Err(e) => self@.answer == Answer::Failed(e@) },"
    ],
    [
     "ports/sdam/server.rs",
-    "ensures match r { Ok(t) => nanos(t) == session_timeout_of(self@), Err(_) => session_timeout_of(self@) is None },"
+    "ensures match r { Ok(v) => !(self@.answer is Failed) && id(v) == (match hello_of(self@) { Some(h) => h.election_id, None => None }), Err(e) => self@.answer == Answer::Failed(e@) },"
    ],
    [
     "ports/sdam/server.rs",
-    "ensures r is Some == server_incompatible(self@), r matches Some(e) ==> is_why(self@, e),"
+    "ensures match r { Ok(v) => !(self@.answer is Failed) && sp::last_write(self@) == (match v { Some(t) => Some(t as int), None => None }), Err(e) => self@.answer == Answer::Failed(e@) },"
    ],
    [
     "ports/sdam/server.rs",
-    "ensures r@ == failed_server(error@), r.address@ == lowered(host.names(), address@), r.ok(host.names()),"
+    "ensures match r { Ok(v) => !(self@.answer is Failed) && whole_number(v) == (match hello_of(self@) { Some(h) => h.max_wire_version, None => None }), Err(e) => self@.answer == Answer::Failed(e@) },"
+   ],
+   [
+    "ports/sdam/server.rs",
+    "ensures match r { Ok(v) => !(self@.answer is Failed) && whole_number(v) == (match hello_of(self@) { Some(h) => h.set_version, None => None }), Err(e) => self@.answer == Answer::Failed(e@) },"
+   ],
+   [
+    "ports/sdam/server.rs",
+    "ensures r is Some == server_incompatible(self@), r matches Some(e) ==> e@.at == self.address@ && is_why(self@, e@.reason),"
    ],
    [
     "ports/sdam/server.rs",
@@ -934,7 +994,11 @@
    ],
    [
     "ports/sdam/server.rs",
-    "r@.updated is Some, r@ == replied(host.names(), reply@, average_rtt.nanos as nat, r@.updated->0), (host.clock())(r@.updated->0),"
+    "r@ == failed_server(error@), r.address@ == lowered(host.names(), address@), r.ok(host.names()),"
+   ],
+   [
+    "ports/sdam/server.rs",
+    "r@.updated is Some, r@ == replied(old(host).names(), reply@, average_rtt.nanos as nat, r@.updated->0),"
    ]
   ]
  },
@@ -943,7 +1007,7 @@
   "at": [
    [
     "ports/sdam/published.rs",
-    "(p matches ReadPreference::Secondary { options } && options == Some(o)) || (p matches ReadPreference::PrimaryPreferred { options } && options == Some(o))"
+    "p@ == ({"
    ],
    [
     "ports/sdam/server_selection.rs",
@@ -956,7 +1020,11 @@
   "at": [
    [
     "ports/sdam/published.rs",
-    "w.inv() ==> w.topology_description.ok(w.host.names()) && w.journal.inv() && all_done(w.fixed(), w.history@@) && w.history@@.last().1 == w.topology_description@"
+    "w.inv() ==> shows(w.topology_description@, w.journal.state()),"
+   ],
+   [
+    "ports/sdam/published.rs",
+    "w.state() == (Client {"
    ]
   ]
  },
@@ -966,6 +1034,62 @@
    [
     "ports/sdam/exec_bridge.rs",
     "assert(S::consumed(cfg, i, li, k) == Some(w));"
+   ]
+  ]
+ },
+ "the history lets new hosts be taken without a draw": {
+  "errors": 1,
+  "at": [
+   [
+    "ports/sdam/published.rs",
+    "does(f, t, op, said, u) == (match op {"
+   ]
+  ]
+ },
+ "an error is viewed as what a check reported, whatever it is": {
+  "errors": 3,
+  "at": [
+   [
+    "ports/sdam/published.rs",
+    "e@ == (sp::Failure {"
+   ],
+   [
+    "ports/sdam/server.rs",
+    "ensures match r {"
+   ],
+   [
+    "ports/sdam/server.rs",
+    "ensures match r { Ok(b) => invalid_me(host.names(), self.address@, hello_of(self@)->0) == Some(b), Err(e) => invalid_me(host.names(), self.address@, hello_of(self@)->0) is None && e@ == (Failure { cause: Cause::BadName, topology_version: None }) },"
+   ]
+  ]
+ },
+ "a compatibility error is viewed without its server": {
+  "errors": 2,
+  "at": [
+   [
+    "ports/sdam/published.rs",
+    "e@ == (match e {"
+   ],
+   [
+    "ports/sdam/server.rs",
+    "ensures r is Some == server_incompatible(self@), r matches Some(e) ==> e@.at == self.address@ && is_why(self@, e@.reason),"
+   ]
+  ]
+ },
+ "a second reading of the clock is not on the host's record": {
+  "errors": 3,
+  "at": [
+   [
+    "ports/sdam/contracts.rs",
+    "ensures self.names() == old(self).names(), self.told() == old(self).told().push(Told::Time(r as int));"
+   ],
+   [
+    "ports/sdam/server.rs",
+    "host.names() == old(host).names(), host.told() == old(host).told().push(Told::Time(r@.updated->0)),"
+   ],
+   [
+    "ports/sdam/server.rs",
+    "host.names() == old(host).names(), r.last_update_time matches Some(t) && host.told() == old(host).told().push(Told::Time(t as int)),"
    ]
   ]
  },
@@ -1269,6 +1393,280 @@
    [
     "ports/sdam/server_selection.rs",
     "proof { assert(false); }"
+   ]
+  ]
+ },
+ "port: the run gives an operation without criteria to the nearest server": {
+  "errors": 1,
+  "at": [
+   [
+    "ports/sdam/published.rs",
+    "i.is(n, op) == (match i {"
+   ]
+  ]
+ },
+ "port: the run makes secondary secondaryPreferred": {
+  "errors": 1,
+  "at": [
+   [
+    "ports/sdam/published.rs",
+    "asked(None::<SelectionCriteria<P>>) == Criteria::Prefers(sel::Preference { mode: Mode::Primary, tag_sets: None, max_staleness: None }), asked(Some(c)) == c@,"
+   ]
+  ]
+ },
+ "port: the run drops the deprioritized servers": {
+  "errors": 1,
+  "at": [
+   [
+    "ports/sdam/published.rs",
+    "i.is(n, op) == (match i {"
+   ]
+  ]
+ },
+ "port: every server is filed with a round-trip time of 0": {
+  "errors": 1,
+  "at": [
+   [
+    "ports/sdam/published.rs",
+    "hello_op(n, a, h, d, u) == (Op::Hello { at: sp::lowered(n, a), hello: h, rtt: d.nanos as nat, updated: u }),"
+   ],
+   [
+    "ports/sdam/published.rs",
+    "m.is(n, op) == (match m {"
+   ]
+  ]
+ },
+ "port: a preference without options has a maxStaleness of 90 seconds": {
+  "errors": 1,
+  "at": [
+   [
+    "ports/sdam/published.rs",
+    "p@ == ({"
+   ]
+  ]
+ },
+ "port: every check is dated with the clock as it was at the start": {
+  "errors": 2,
+  "at": [
+   [
+    "ports/sdam/worker.rs",
+    "assert(r.host.told() =~= host.told() + all_said(r.history@@));"
+   ],
+   [
+    "ports/sdam/worker.rs",
+    "self.close(Ghost(was), Ghost(hello_op(was.host.names(), address@, hello, average_rtt, updated)));"
+   ]
+  ]
+ },
+ "port: the first compatibility error stays, though its server was upgraded": {
+  "errors": 1,
+  "at": [
+   [
+    "ports/sdam/topology.rs",
+    "sp::updates(host.names(), old(self)@, server_description.address@, server_description@, self@),"
+   ]
+  ]
+ },
+ "port: what a check reported is filed as a bad host name": {
+  "errors": 1,
+  "at": [
+   [
+    "ports/sdam/worker.rs",
+    "proof { failure_is_forgotten(self.host.names(), was.topology_description@, at, error@, self.topology_description@, was.journal.state()); }"
+   ],
+   [
+    "ports/sdam/worker.rs",
+    "self.close(Ghost(was), Ghost(Op::Failed { at, failure: error@ }));"
+   ]
+  ]
+ },
+ "port: the first new hosts of an SRV record are taken, not some at random": {
+  "errors": 1,
+  "at": [
+   [
+    "ports/sdam/topology.rs",
+    "sp::by_lot(old(self)@, addrs(hosts@), match old(self).srv_max_hosts { Some(m) => m as nat, None => 0 }, said(old(host), host), self@),"
+   ]
+  ]
+ },
+ "port: an update that a bad host name stops says that the primary is stale": {
+  "errors": 1,
+  "at": [
+   [
+    "ports/sdam/topology.rs",
+    "stopped(r) == sp::updated(host.names(), old(self)@, server_description.address@, server_description@).1,"
+   ]
+  ]
+ },
+ "port: the primary before is filed as a secondary": {
+  "errors": 1,
+  "at": [
+   [
+    "ports/sdam/topology.rs",
+    "forall|j: int| 0 <= j < i ==> self.servers@[(#[trigger] addresses@[j])@]@ == (if addresses@[j]@ != address@ && m[addresses@[j]@]@.server_type is RsPrimary { sp::marked(sp::Cause::NewerPrimary) } else { m[addresses@[j]@]@ }),"
+   ]
+  ]
+ },
+ "port: a host name that names no server is passed over": {
+  "errors": 1,
+  "at": [
+   [
+    "ports/sdam/server.rs",
+    "invariant i <= names@.len(), all == texts(names@), all == listed(list(*given)), parsed(host.names(), before + all.take(i as int), known@),"
+   ]
+  ]
+ },
+ "port: an error loses its topologyVersion, in the code and in its view": {
+  "errors": 1,
+  "at": [
+   [
+    "ports/sdam/published.rs",
+    "e@ == (sp::Failure {"
+   ]
+  ]
+ },
+ "port: maxElectionId and maxSetVersion are cleared when there is no primary": {
+  "errors": 1,
+  "at": [
+   [
+    "ports/sdam/topology.rs",
+    "ensures self@ == sp::check_if_has_primary(old(self)@), self.servers == old(self).servers, self.keeps(old(self)),"
+   ]
+  ]
+ },
+ "port: maxElectionId and maxSetVersion are cleared when no host before is left": {
+  "errors": 1,
+  "at": [
+   [
+    "ports/sdam/topology.rs",
+    "sp::synced(old(self)@, addrs(hosts@), match old(self).srv_max_hosts { Some(m) => m as nat, None => 0 }, self@),"
+   ]
+  ]
+ },
+ "port: a secondary's setVersion raises maxSetVersion": {
+  "errors": 1,
+  "at": [
+   [
+    "ports/sdam/topology.rs",
+    "self@ == sp::update_rs_with_primary_from_member(host.names(), old(self)@, server_description.address@, hello_of(server_description@)->0).0,"
+   ]
+  ]
+ },
+ "port: from 6.0 on, a primary without electionId is not stale": {
+  "errors": 1,
+  "at": [
+   [
+    "ports/sdam/topology.rs",
+    "ensures r == Ok::<bool, Error>(stale(claim, self@.newest)),"
+   ]
+  ]
+ },
+ "port: the first primary after there was none is trusted": {
+  "errors": 1,
+  "at": [
+   [
+    "ports/sdam/topology.rs",
+    "self@ == sp::acted(host.names(), old(self)@, server_description.address@, server_description@).0,"
+   ],
+   [
+    "ports/sdam/topology.rs",
+    "stopped(r) == sp::acted(host.names(), old(self)@, server_description.address@, server_description@).1,"
+   ]
+  ]
+ },
+ "port: mode primary falls back to the secondaries": {
+  "errors": 1,
+  "at": [
+   [
+    "ports/sdam/server_selection.rs",
+    "ensures lists(r@, self.servers@, sp::members(self@, among, read_preference@, self.limits())),"
+   ]
+  ]
+ },
+ "port: a retry without criteria asks for primaryPreferred": {
+  "errors": 2,
+  "at": [
+   [
+    "ports/sdam/contracts.rs",
+    "x.did(old(x), Op::Select {"
+   ],
+   [
+    "ports/sdam/exec_bridge.rs",
+    "assert(w.did(&was, op));"
+   ]
+  ]
+ },
+ "port: without a primary, a write goes to the last one there was": {
+  "errors": 1,
+  "at": [
+   [
+    "ports/sdam/worker.rs",
+    "assert(does(was.fixed(), t, op, said(&was.host, &self.host), t));"
+   ]
+  ]
+ },
+ "port: the last message is handled first": {
+  "errors": 1,
+  "at": [
+   [
+    "ports/sdam/contracts.rs",
+    "forall|i: int| 0 <= i < messages@.len() ==> (#[trigger] messages@[i]).is(x.host.names(), x.history@@[old(x).history@@.len() + i].op),"
+   ],
+   [
+    "ports/sdam/contracts.rs",
+    "recvd_gains(old(x).journal.received@@, x.journal.received@@, replies(x.host.names(), messages@)),"
+   ]
+  ]
+ },
+ "port: a primary's reply with an outdated topologyVersion is taken": {
+  "errors": 1,
+  "at": [
+   [
+    "ports/sdam/topology.rs",
+    "sp::updates(host.names(), old(self)@, server_description.address@, server_description@, self@),"
+   ],
+   [
+    "ports/sdam/topology.rs",
+    "stopped(r) == sp::updated(host.names(), old(self)@, server_description.address@, server_description@).1,"
+   ]
+  ]
+ },
+ "port: a localThreshold of 0 counts as 15 milliseconds": {
+  "errors": 2,
+  "at": [
+   [
+    "ports/sdam/published.rs",
+    "d.limits() == (Limits {"
+   ],
+   [
+    "ports/sdam/published.rs",
+    "fixed_of(&host, &o) == (Fixed {"
+   ]
+  ]
+ },
+ "port: the latency window starts at a server that does not suit": {
+  "errors": 1,
+  "at": [
+   [
+    "ports/sdam/server_selection.rs",
+    "assert forall|b: Addr| #[trigger] among.contains(b) && t.servers[b].rtt is Some implies t.servers[a].rtt->0 <= t.servers[b].rtt->0 + limits.local_threshold by {"
+   ],
+   [
+    "ports/sdam/server_selection.rs",
+    "assert(among.contains(v[k].address@) && t.servers[v[k].address@] == v[k]@);"
+   ]
+  ]
+ },
+ "port: the host may pick fewer positions than asked": {
+  "errors": 2,
+  "at": [
+   [
+    "ports/sdam/contracts.rs",
+    "r@.len() == if n <= len { n } else { len },"
+   ],
+   [
+    "ports/sdam/topology.rs",
+    "sp::synced(old(self)@, addrs(hosts@), match old(self).srv_max_hosts { Some(m) => m as nat, None => 0 }, self@),"
    ]
   ]
  }
