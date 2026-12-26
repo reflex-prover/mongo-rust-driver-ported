@@ -247,7 +247,7 @@ pub proof fn no_stale_primary_in(t: Topology, c: Client, a: Addr)
     ensures ({
         let k = claim_of(hello_of(t.servers[a])->0)->0;
         &&& k.modern ==> t.newest == k.tuple
-        &&& !below(k.modern, k.tuple, t.newest) || !k.modern && (!whole(k.tuple) || half_told(c.trusted))
+        &&& !below(k.modern, k.tuple, t.newest) || !k.modern && (!whole(k.tuple) || after_half(c.trusted))
     }),
 {
     holds_is_safe(c);

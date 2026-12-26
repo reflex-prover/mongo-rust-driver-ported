@@ -4,7 +4,7 @@
 network that loses, delays, repeats and reorders messages. It ensures:
 
 - the run is a behavior of the [model](spec.md), and the client in it ends as the worker did (`is_world`);
-- in every state of it, writes follow elections up to the look of each operation, as long as the client had trusted only primaries from 6.0 on by then (`writes_follow_elections`), and the client is safe (`client_safe`);
+- in every state of it, writes follow elections up to the look of each operation, but for the case that a primary from before 6.0 reports a newer configuration and an older election (`writes_follow_elections`), and the client is safe (`client_safe`);
 - the description shows what the model's client believes, at every call (`shows`), and has no stale primary (`no_stale_server`);
 - every operation was done as the standard says, in order, and nothing else was (`all_done`). The clock's readings and the random choices that an operation used are
   those that the host gave during it.
@@ -33,8 +33,8 @@ history has all that the host said.
 - That a write never goes to an older election's primary once the client has trusted a newer one. It says so of operations that look at the description after that. One that looked before may still write to the old primary
   ([property-map.md](property-map.md), "What clause 3b leaves open").
 - That upstream's overlapping tasks do what some order of whole calls does. That is an argument on paper ([host-contract.md](host-contract.md), "Tasks that overlap").
-- That a client that has trusted a primary from before 6.0 never goes back to the primary of an older election. Not even after an upgrade, though the standard keeps the primaries from 6.0 on in
-  order among themselves ([property-map.md](property-map.md), the exception in clause 3b).
+- That a write does not go to the primary of an older election when a primary from before 6.0 has reported a greater setVersion and an older electionId than the primary before it. The standard does not ensure it
+  ([property-map.md](property-map.md), the exception in clause 3b).
 - Who gets a write if its address has come to lead to another member.
 - That a server is found, a selection ends, or a check is made.
 - How long a call takes, beyond that it ends and how often it asks the host.

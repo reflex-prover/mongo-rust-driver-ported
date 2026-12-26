@@ -1774,6 +1774,47 @@ COPIES = [
         (T, "            compatibility_error: match &self.compatibility_error { Some(e) => Some(e.clone()), None => None },\n", "            compatibility_error: None,\n"),
         (T, "        ensures r@ == self@, r.same_settings(self),", "        ensures r@ == (Topology { incompatible: None, ..self@ }), r.same_settings(self),"),
     ], "whole"),
+    ("port: a selection that finds nothing by its copy tries the worker's description", [
+        (W, "        let r = attempt_to_select_server(&mut self.host, used, state, servers, deprioritized);\n", """        let mut r = attempt_to_select_server(&mut self.host, used, state, servers, deprioritized);
+        if matches!(r, Ok(None)) { r = attempt_to_select_server(&mut self.host, used, &self.topology_description, servers, deprioritized); }
+"""),
+    ], None),
+    ("port: a selection that finds nothing by its copy looks again, and nobody is told", [
+        (W, "        let r = attempt_to_select_server(&mut self.host, used, state, servers, deprioritized);\n", """        let mut r = attempt_to_select_server(&mut self.host, used, state, servers, deprioritized);
+        if matches!(r, Ok(None)) {
+            let again = self.observe_latest();
+            r = attempt_to_select_server(&mut self.host, used, &again, servers, deprioritized);
+        }
+"""),
+    ], None),
+    ("port: a selection by a copy from before another election finds nothing", [
+        (W, "        let r = attempt_to_select_server(&mut self.host, used, state, servers, deprioritized);\n", """        let mut r = attempt_to_select_server(&mut self.host, used, state, servers, deprioritized);
+        let same = match (&state.max_election_id, &self.topology_description.max_election_id) { (Some(x), Some(y)) => x.compare(y).1, _ => true };
+        if !same && r.is_ok() { r = Ok(None); }
+"""),
+    ], None),
+    ("port: a selection by an old copy asks for the primary, whatever the operation prefers", [
+        (W, "        let used = match criteria { Some(c) => c, None => &default };\n", """        let same = match (&state.max_election_id, &self.topology_description.max_election_id) { (Some(x), Some(y)) => x.compare(y).1, _ => true };
+        let used = match criteria { Some(c) => if same { c } else { &default }, None => &default };
+"""),
+    ], None),
+    ("port: a selection by an old copy makes the worker forget the primary", [
+        (W, "        self.close(Ghost(was), Ghost(op));\n        r\n", """        if matches!(r, Ok(Some(_))) && state.primary().is_some() { self.topology_description.topology_type = TopologyType::ReplicaSetNoPrimary; }
+        self.close(Ghost(was), Ghost(op));
+        r
+"""),
+        (W, "self.did(old(self), Op::Select {\n                by, shown", "self.topology_description.servers == old(self).topology_description.servers, self.did(old(self), Op::Select {\n                by, shown"),
+        (W, "            self.inv(), log_grows(old(self).journal.log@@, self.journal.log@@), self.topology_description == old(self).topology_description,\n            self.topology_description.servers",
+            "            self.inv(), log_grows(old(self).journal.log@@, self.journal.log@@),\n            self.topology_description.servers"),
+    ], None),
+    ("port: a copy that was used is a new one the next time", [
+        (X, "            let r = w.select_server(&held[by], Ghost(by as nat), criteria.as_ref(), &servers, deprioritized.as_ref());\n",
+            "            let r = w.select_server(&held[by], Ghost(by as nat), criteria.as_ref(), &servers, deprioritized.as_ref());\n            let again = w.topology_description.clone();\n            held.set(by, again);\n"),
+    ], None),
+    ("port: a copy leaves out the servers that have not answered yet, and says so", [
+        (T, "            entries.push((entry.0.clone(), entry.1.clone()));\n", "            if !matches!(entry.1.server_type, ServerType::Unknown) { entries.push((entry.0.clone(), entry.1.clone())); }\n"),
+        (T, "        ensures r@ == self@, r.same_settings(self),", "        ensures r@ == (Topology { servers: r@.servers, ..self@ }), r@.servers.dom().subset_of(self@.servers.dom()), r.same_settings(self),"),
+    ], "whole"),
     ("port: a copy has the default latency window", [
         (T, "            local_threshold: self.local_threshold,\n            heartbeat_freq: self.heartbeat_freq,\n            servers,\n            srv_max_hosts: self.srv_max_hosts,\n", "            local_threshold: None,\n            heartbeat_freq: self.heartbeat_freq,\n            servers,\n            srv_max_hosts: self.srv_max_hosts,\n"),
         (T, "        ensures r@ == self@, r.same_settings(self),", "        ensures r@ == self@,"),

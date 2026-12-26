@@ -617,12 +617,12 @@ pub proof fn theorem_stated<H: Host>(g: Replicas, st: Seq<Worker<H>>, runs: Seq<
             let t = st[c].topology_description@;
             (t.topology_type is ReplicaSetWithPrimary || t.topology_type is ReplicaSetNoPrimary) && t.servers.contains_key(a) && t.servers[a].server_type is RsPrimary ==> {
                 let k = claim_of(sp::hello_of(t.servers[a])->0)->0;
-                (k.modern ==> t.newest == k.tuple) && (!below(k.modern, k.tuple, t.newest) || !k.modern && (!whole(k.tuple) || half_told(st[c].journal.state().trusted)))
+                (k.modern ==> t.newest == k.tuple) && (!below(k.modern, k.tuple, t.newest) || !k.modern && (!whole(k.tuple) || after_half(st[c].journal.state().trusted)))
             }
         }),
 {
     hide(Worker::inv); hide(Worker::did); hide(gx::node_ok); hide(node_cert_from); hide(gx::net_ok); hide(gx::timing_ok); hide(gx::final_log); hide(world_step); hide(writes_follow_elections);
-    hide(client_safe); hide(shows); hide(all_done); hide(newest_grows); hide(below); hide(half_told); hide(claim_of); hide(sp::hello_of); hide(stepped);
+    hide(client_safe); hide(shows); hide(all_done); hide(newest_grows); hide(below); hide(after_half); hide(claim_of); hide(sp::hello_of); hide(stepped);
     assert forall|k: int| 0 <= k < st.len() - 1 implies #[trigger] called(st, k) by { let m = k + 1; let op = choose|op: Op| #[trigger] st[m].did(&st[k], op); }
     assert(client_ok(g, st));
     assert(runs[0] == client_run(st, runs[0].ts, runs[0].te));

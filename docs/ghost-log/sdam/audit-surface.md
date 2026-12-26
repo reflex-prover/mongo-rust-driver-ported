@@ -64,7 +64,7 @@ Method declarations whose contracts every implementation the host supplies is as
 | bindings | 31 | 115 | what the code emits or consumes against what the log records (the framework's obligations 2 and 3) |
 | other | 20 | 35 | definitions the name table did not place: read them |
 | library | 65 | 280 | the common library's visible definitions (shared by the four cases, read once) |
-| spec | 145 | 576 | the protocol specification (hand-written) |
+| spec | 147 | 582 | the protocol specification (hand-written) |
 | spec-generated | 2 | 2 | generated accessors of the specification (from the schema) |
 | **the case's own (views + scope + obligations + promises + coupling + bindings + trusted + other)** | | **555** | |
 
@@ -287,7 +287,7 @@ the common library's visible definitions (shared by the four cases, read once).
 | `view` | `src/protocol/ghost_log_handle.rs:470` | 1 | The history's records. |
 | `view` | `src/protocol/ghost_log_io.rs:34` | 1 | The messages, in the order they crossed. |
 
-## spec (145 items, 576 lines)
+## spec (147 items, 582 lines)
 
 the protocol specification (hand-written).
 
@@ -303,26 +303,26 @@ the protocol specification (hand-written).
 | `update_rs_with_primary_from_member` | `src/protocol/Sdam/table.rs:331` | 11 |  |
 | `update_rs_without_primary` | `src/protocol/Sdam/table.rs:319` | 11 |  |
 | `world_ok` | `src/protocol/Sdam/system.rs:107` | 10 |  |
-| `holds` | `src/protocol/Sdam/elections.rs:250` | 9 |  |
+| `holds` | `src/protocol/Sdam/elections.rs:262` | 9 |  |
 | `member_can` | `src/protocol/Sdam/elections.rs:203` | 9 |  |
+| `no_older_write` | `src/protocol/Sdam/elections.rs:317` | 9 | Clause 3: a write went to the server held to be the primary when its operation looked, by the last claim trusted until then. Take a claim that was trusted un... |
 | `with_session_timeout` | `src/protocol/Sdam/table.rs:259` | 9 | `source: code`. The standard wants the least timeout of the data-bearing servers there are now; the code only ever lowers the one it has (findings.md, F5). |
+| `writes_follow_elections` | `src/protocol/Sdam/system.rs:131` | 9 | What a write tells about elections: it went to a member that won the election of some term. Take a claim that had been trusted when its operation looked. It ... |
 | `claim_of` | `src/protocol/Sdam/elections.rs:60` | 8 | What the reply claims, if it is a primary's. |
 | `first_tagged` | `src/protocol/Sdam/select.rs:87` | 8 | "tag sets are tried in order until a tag set matches at least one candidate server". |
 | `initial` | `src/protocol/Sdam/table.rs:451` | 8 | "The hostname portion of each address MUST be normalized to lower-case." |
 | `member_after` | `src/protocol/Sdam/elections.rs:213` | 8 |  |
 | `named` | `src/protocol/Sdam/table.rs:183` | 8 | The servers that some names name. |
 | `newer` | `src/protocol/Sdam/elections.rs:50` | 8 | The newest tuple once a claim is trusted. Before 6.0 the version only grows, and the electionId is taken only with a version. |
-| `no_older_write` | `src/protocol/Sdam/elections.rs:300` | 8 | Clause 3: a write went to the server held to be the primary when its operation looked, by the last claim trusted until then, and none that had been trusted u... |
-| `no_stale_primary` | `src/protocol/Sdam/elections.rs:288` | 8 | Clause 2: no server whose tuple is below the newest is held to be the primary. Before 6.0 the standard trusts a primary after one that reported a setVersion ... |
+| `no_stale_primary` | `src/protocol/Sdam/elections.rs:301` | 8 | Clause 2: no server whose tuple is below the newest is held to be the primary. Before 6.0 the standard compares nothing if half a tuple is missing: it trusts... |
 | `synced` | `src/protocol/Sdam/table.rs:462` | 8 | Polling SRV Records, "For all verified host names": those that are gone are removed, "Hosts that have not changed, MUST be left alone", and new ones are adde... |
 | `updated` | `src/protocol/Sdam/table.rs:406` | 8 | The whole update with one new ServerDescription, but for the compatibility error, and why it stopped, if it did. |
-| `writes_follow_elections` | `src/protocol/Sdam/system.rs:130` | 8 | What a write tells about elections, in a set of servers from 6.0 on: it went to a member that won the election of some term, no claim that had been trusted w... |
 | `below` | `src/protocol/Sdam/elections.rs:34` | 7 | The version-appropriate order. "Server versions 6.0 and beyond MUST order the tuple by `electionId` then `setVersion`"; before that, "ordering the tuple by `... |
 | `client_sends` | `src/protocol/Sdam/elections.rs:190` | 7 |  |
-| `late_events` | `src/protocol/Sdam/elections.rs:477` | 7 |  |
+| `late_events` | `src/protocol/Sdam/elections.rs:599` | 7 |  |
 | `with_cluster_time` | `src/protocol/Sdam/table.rs:279` | 7 | Driver Sessions, "Gossipping the cluster time": the greatest one that was seen. |
 | `world_step` | `src/protocol/Sdam/system.rs:88` | 7 | Node `i` takes the action `e`. |
-| `by_look` | `src/protocol/Sdam/elections.rs:267` | 6 | Write `i` went to a server that its look held to be the primary, by the last claim that had been trusted then. |
+| `by_look` | `src/protocol/Sdam/elections.rs:279` | 6 | Write `i` went to a server that its look held to be the primary, by the last claim that had been trusted then. |
 | `by_lot` | `src/protocol/Sdam/table.rs:474` | 6 | The same: "If srvMaxHosts is greater than zero and less than the number of valid hosts, valid new hosts MUST be randomly selected". The surroundings were ask... |
 | `can` | `src/protocol/Sdam/system.rs:30` | 6 |  |
 | `checked` | `src/protocol/Sdam/table.rs:391` | 6 | The compatibility error is true of the servers there are now: it names one of those that the driver cannot talk to, and there is none only if the driver can ... |
@@ -335,31 +335,32 @@ the protocol specification (hand-written).
 | `sound` | `src/protocol/Sdam/link.rs:28` | 6 | Every RSPrimary said that it is one; there is at most one in a replica set, and none in a topology that is not known. |
 | `trusts` | `src/protocol/Sdam/link.rs:36` | 6 | The claim in a reply is trusted. |
 | `in_order` | `src/protocol/Sdam/elections.rs:236` | 5 | None of the claims was stale when it was trusted. |
-| `newest_grows` | `src/protocol/Sdam/elections.rs:280` | 5 | Clause 1: one step. The newest tuple does not go down, in the order of the primary that changed it. |
+| `newest_grows` | `src/protocol/Sdam/elections.rs:292` | 5 | Clause 1: one step. The newest tuple does not go down, in the order of the primary that changed it. |
 | `newest_of` | `src/protocol/Sdam/elections.rs:229` | 5 | The newest tuple after a run of trusted claims. |
 | `updates` | `src/protocol/Sdam/table.rs:417` | 5 | The update turns `t` into `u`. One that was taken and ran to its end checks the compatibility error; any other leaves it as it was (`source: code`). |
 | `with_transactions` | `src/protocol/Sdam/table.rs:270` | 5 | `source: code`. |
 | `eligible` | `src/protocol/Sdam/select.rs:97` | 4 | "Filter the suitable servers": by `maxStalenessSeconds` first, then by `tag_sets`. |
 | `greatest_write` | `src/protocol/Sdam/select.rs:53` | 4 | "the secondary with the greatest lastWriteDate" |
 | `least_timeout` | `src/protocol/Sdam/table.rs:252` | 4 | The least timeout among the data-bearing servers, where a server without one has the least. |
-| `look_ok` | `src/protocol/Sdam/elections.rs:261` | 4 | What a look saw was so when it looked. |
+| `look_ok` | `src/protocol/Sdam/elections.rs:273` | 4 | What a look saw was so when it looked. |
 | `suitable` | `src/protocol/Sdam/select.rs:133` | 4 | "Filter out any deprioritized server addresses. [...] If there are no suitable servers, perform the previous step again without filtering out deprioritized s... |
 | `verified` | `src/protocol/Sdam/table.rs:400` | 4 | "Verifying setName with TopologyType Single": "If the ServerDescription's setName is null or wrong, the ServerDescription MUST be replaced with a default Ser... |
-| `won` | `src/protocol/Sdam/system.rs:97` | 4 | The member at `at` won the election of `term`, and the claim is that election's. |
+| `won` | `src/protocol/Sdam/system.rs:97` | 4 | The member at `at` won the election of `term`, and the claim is that election's, with the version of some configuration. |
 | `add_new` | `src/protocol/Sdam/table.rs:215` | 3 | "if address is not in topologyDescription.servers: add new default ServerDescription of type "Unknown"" |
 | `after` | `src/protocol/Sdam/system.rs:37` | 3 |  |
+| `after_half` | `src/protocol/Sdam/elections.rs:243` | 3 | When the last claim was trusted, the newest tuple was a setVersion without an electionId. |
 | `check_if_has_primary` | `src/protocol/Sdam/table.rs:164` | 3 | "Set TopologyType to ReplicaSetWithPrimary if there is an RSPrimary in TopologyDescription.servers, otherwise set it to ReplicaSetNoPrimary." |
 | `choices` | `src/protocol/Sdam/select.rs:147` | 3 | The servers an operation may be given. |
 | `client_start` | `src/protocol/Sdam/elections.rs:104` | 3 |  |
 | `data_bearing` | `src/protocol/Sdam/table.rs:237` | 3 |  |
 | `fresh_enough` | `src/protocol/Sdam/select.rs:82` | 3 |  |
-| `half_told` | `src/protocol/Sdam/elections.rs:243` | 3 | Some primary reported a setVersion without an electionId. |
+| `goes_back` | `src/protocol/Sdam/elections.rs:255` | 3 | With claim `j` the client goes back to an older election: a primary from before 6.0 reported a greater setVersion and an older electionId than the primary be... |
 | `heard` | `src/protocol/Sdam/link.rs:44` | 3 | The description was `t`, and is `u` after the reply. |
 | `invalid_me` | `src/protocol/Sdam/table.rs:231` | 3 | "description.address != description.me". `None` if `me` names no server. A server that does not report `me` is kept (`source: code`). |
 | `invalidate_others` | `src/protocol/Sdam/table.rs:226` | 3 | "if server.address != serverDescription.address: if server.type is RSPrimary: [...] replace the server with a default ServerDescription of type "Unknown"" |
 | `keep_only` | `src/protocol/Sdam/table.rs:220` | 3 | "if server.address not in serverDescription's "hosts", "passives", or "arbiters": remove the server" |
 | `lag` | `src/protocol/Sdam/select.rs:38` | 3 | `S.lastUpdateTime - S.lastWriteDate`, in milliseconds. |
-| `looks_in_order` | `src/protocol/Sdam/elections.rs:275` | 3 | A later look had heard at least as much. |
+| `looks_in_order` | `src/protocol/Sdam/elections.rs:287` | 3 | A later look had heard at least as much. |
 | `lower_all` | `src/protocol/Sdam/table.rs:120` | 3 |  |
 | `lower_version` | `src/protocol/Sdam/elections.rs:28` | 3 |  |
 | `lowered` | `src/protocol/Sdam/table.rs:446` | 3 |  |
@@ -383,8 +384,6 @@ the protocol specification (hand-written).
 | `trigger_of` | `src/protocol/Sdam/system.rs:46` | 3 | What starts an action: a reply, or nothing from outside. The index of a log entry is not used: a message names its addresses. |
 | `update_unknown_with_standalone` | `src/protocol/Sdam/table.rs:343` | 3 |  |
 | `version_of` | `src/protocol/Sdam/table.rs:145` | 3 |  |
-| `all_before` | `src/protocol/Sdam/elections.rs:248` | 1 |  |
-| `all_modern` | `src/protocol/Sdam/elections.rs:247` | 1 |  |
 | `all_say_so` | `src/protocol/Sdam/link.rs:25` | 1 |  |
 | `apply` | `src/protocol/Sdam/system.rs:60` | 1 |  |
 | `at_most` | `src/protocol/Sdam/select.rs:61` | 1 | A staleness that cannot be computed is no staleness that is allowed. |
@@ -393,9 +392,10 @@ the protocol specification (hand-written).
 | `client_in` | `src/protocol/Sdam/system.rs:82` | 1 |  |
 | `client_max_wire_version` | `src/protocol/Sdam/table.rs:107` | 1 |  |
 | `client_min_wire_version` | `src/protocol/Sdam/table.rs:106` | 1 |  |
-| `client_safe` | `src/protocol/Sdam/elections.rs:312` | 1 |  |
-| `dinit` | `src/protocol/Sdam/system.rs:332` | 1 |  |
-| `dnext` | `src/protocol/Sdam/system.rs:336` | 1 |  |
+| `client_safe` | `src/protocol/Sdam/elections.rs:330` | 1 |  |
+| `compared` | `src/protocol/Sdam/elections.rs:251` | 1 | The standard compares the claim with others: before 6.0 it does not if half of the tuple is missing. |
+| `dinit` | `src/protocol/Sdam/system.rs:338` | 1 |  |
+| `dnext` | `src/protocol/Sdam/system.rs:342` | 1 |  |
 | `drawn` | `src/protocol/Sdam/table.rs:482` | 1 | The members of the list at the positions that were picked. |
 | `dst_ok` | `src/protocol/Sdam/system.rs:73` | 1 |  |
 | `enabled` | `src/protocol/Sdam/system.rs:61` | 1 |  |
@@ -427,17 +427,19 @@ the protocol specification (hand-written).
 | `no_more` | `src/protocol/Sdam/table.rs:249` | 1 |  |
 | `nothing` | `src/protocol/Sdam/elections.rs:102` | 1 |  |
 | `of_type` | `src/protocol/Sdam/select.rs:102` | 1 |  |
+| `one_kind` | `src/protocol/Sdam/elections.rs:248` | 1 | From claim `k` on, until `heard` claims had been trusted, all are of one kind, and so share an order: from 6.0 on, or from before. |
 | `put` | `src/protocol/Sdam/table.rs:156` | 1 |  |
 | `remove` | `src/protocol/Sdam/table.rs:157` | 1 |  |
 | `saw` | `src/protocol/Sdam/link.rs:233` | 1 | The description `t` is what the look saw. |
 | `says_so` | `src/protocol/Sdam/link.rs:23` | 1 |  |
+| `settled` | `src/protocol/Sdam/elections.rs:260` | 1 | Since claim `k`, until `heard` claims had been trusted, there was no such claim. |
 | `start_of` | `src/protocol/Sdam/system.rs:85` | 1 |  |
 | `term` | `src/protocol/Sdam/elections.rs:122` | 1 | The term of the last election it won. |
 | `typed` | `src/protocol/Sdam/table.rs:158` | 1 |  |
 | `whole` | `src/protocol/Sdam/elections.rs:42` | 1 |  |
 | `wire` | `src/protocol/Sdam/table.rs:374` | 1 | A version that is not reported counts as 0. |
 | `won_by` | `src/protocol/Sdam/system.rs:105` | 1 |  |
-| `writes_by_looks` | `src/protocol/Sdam/elections.rs:310` | 1 | Every write went by a look, to the server that was held to be the primary then. |
+| `writes_by_looks` | `src/protocol/Sdam/elections.rs:328` | 1 | Every write went by a look, to the server that was held to be the primary then. |
 
 ## spec-generated (2 items, 2 lines)
 

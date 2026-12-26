@@ -239,13 +239,25 @@ pub open spec fn in_order(cs: Seq<Claim>) -> bool
     cs.len() == 0 || in_order(cs.drop_last()) && !stale(cs.last(), newest_of(cs.drop_last()))
 }
 
-/// Some primary reported a setVersion without an electionId.
-pub open spec fn half_told(cs: Seq<Claim>) -> bool {
-    exists|k: int| 0 <= k < cs.len() && (#[trigger] cs[k]).tuple.version is Some && cs[k].tuple.election is None
+/// When the last claim was trusted, the newest tuple was a setVersion without an electionId.
+pub open spec fn after_half(cs: Seq<Claim>) -> bool {
+    cs.len() > 0 && newest_of(cs.drop_last()).version is Some && newest_of(cs.drop_last()).election is None
 }
 
-pub open spec fn all_modern(cs: Seq<Claim>) -> bool { forall|k: int| 0 <= k < cs.len() ==> (#[trigger] cs[k]).modern }
-pub open spec fn all_before(cs: Seq<Claim>) -> bool { forall|k: int| 0 <= k < cs.len() ==> !(#[trigger] cs[k]).modern && whole(cs[k].tuple) }
+/// From claim `k` on, until `heard` claims had been trusted, all are of one kind, and so share an order: from 6.0 on, or from before.
+pub open spec fn one_kind(cs: Seq<Claim>, k: int, heard: int) -> bool { forall|j: int| k <= j < heard ==> (#[trigger] cs[j]).modern == cs[k].modern }
+
+/// The standard compares the claim with others: before 6.0 it does not if half of the tuple is missing.
+pub open spec fn compared(c: Claim) -> bool { c.modern || whole(c.tuple) }
+
+/// With claim `j` the client goes back to an older election: a primary from before 6.0 reported a greater setVersion and an older electionId
+/// than the primary before it. There setVersion goes first, so the standard trusts it.
+pub open spec fn goes_back(cs: Seq<Claim>, j: int) -> bool {
+    !cs[j].modern && lower_version(cs[j - 1].tuple.version, cs[j].tuple.version) && older_election(cs[j].tuple.election, cs[j - 1].tuple.election)
+}
+
+/// Since claim `k`, until `heard` claims had been trusted, there was no such claim.
+pub open spec fn settled(cs: Seq<Claim>, k: int, heard: int) -> bool { forall|j: int| k < j < heard ==> !#[trigger] goes_back(cs, j) }
 
 pub open spec fn holds(s: Client) -> bool {
     &&& s.newest == newest_of(s.trusted)
@@ -283,26 +295,32 @@ pub open spec fn newest_grows(s: Client, t: Client) -> bool {
     &&& t.trusted.len() > s.trusted.len() ==> !below(t.trusted.last().modern, t.newest, s.newest)
 }
 
-/// Clause 2: no server whose tuple is below the newest is held to be the primary. Before 6.0 the standard trusts a primary after one
-/// that reported a setVersion without an electionId, whatever its own setVersion; that is the exception.
+/// Clause 2: no server whose tuple is below the newest is held to be the primary. Before 6.0 the standard compares nothing if half a tuple
+/// is missing: it trusts a primary that reports half of one, and any primary while a setVersion without an electionId is the newest that is
+/// known. These two are the exception, and `half_tuples` has a run with both.
 pub open spec fn no_stale_primary(s: Client) -> bool {
     forall|a: Addr| #[trigger] s.primaries.contains_key(a) ==> {
         let c = s.primaries[a];
         &&& c.modern ==> s.newest == c.tuple
-        &&& !below(c.modern, c.tuple, s.newest) || !c.modern && (!whole(c.tuple) || half_told(s.trusted))
-        &&& !c.modern && whole(c.tuple) && !half_told(s.trusted) ==> s.newest == c.tuple
+        &&& !below(c.modern, c.tuple, s.newest) || !c.modern && (!whole(c.tuple) || after_half(s.trusted))
+        &&& !c.modern && whole(c.tuple) && !after_half(s.trusted) ==> s.newest == c.tuple
     }
 }
 
-/// Clause 3: a write went to the server held to be the primary when its operation looked, by the last claim trusted until then, and none
-/// that had been trusted until then was newer. The order is the one all of them share; in a mixed set there is none. Of a claim trusted
-/// between the look and the write this says nothing: the write may then go to an older election's primary.
+/// Clause 3: a write went to the server held to be the primary when its operation looked, by the last claim trusted until then. Take a claim
+/// that was trusted until then.
+/// - The write's claim is not below it, in the order that they share, if none of the other kind was trusted since.
+/// - The write's claim has no older electionId, whatever the kinds, if since then no primary from before 6.0 reported a greater setVersion
+///   and an older electionId than the one before it. `reconfigured_write` is a run where one did, and the write goes to that one.
+/// Before 6.0 half a tuple is compared with nothing. Of a claim trusted between the look and the write this says nothing: the write may then
+/// go to an older election's primary (`late_write`).
 pub open spec fn no_older_write(s: Client) -> bool {
     forall|i: int, k: int| 0 <= i < s.writes.len() && 0 <= k < (#[trigger] s.writes[i]).heard ==> {
-        let w = s.writes[i];
-        let before = s.trusted.take(w.heard as int);
-        &&& all_modern(before) ==> !below(true, w.claim.tuple, (#[trigger] s.trusted[k]).tuple)
-        &&& all_before(before) ==> !below(false, w.claim.tuple, s.trusted[k].tuple)
+        let c = #[trigger] s.trusted[k];
+        let x = s.writes[i].claim;
+        let heard = s.writes[i].heard as int;
+        &&& one_kind(s.trusted, k, heard) && compared(c) && compared(x) ==> !below(c.modern, x.tuple, c.tuple)
+        &&& settled(s.trusted, k, heard) && (forall|j: int| k <= j < heard ==> compared(#[trigger] s.trusted[j])) ==> !older_election(x.tuple.election, c.tuple.election)
     }
 }
 
@@ -351,52 +369,102 @@ proof fn not_below_chain(modern: bool, a: Tuple, b: Tuple, c: Tuple)
 {
 }
 
-/// The newest tuple is never below any claim trusted before, if all share an order.
-proof fn newest_is_newest(cs: Seq<Claim>, k: int, modern: bool)
-    requires
-        0 <= k < cs.len(), in_order(cs),
-        forall|i: int| 0 <= i < cs.len() ==> (#[trigger] cs[i]).modern == modern && (modern || whole(cs[i].tuple)),
+/// The newest tuple, and the last claim, are not below a claim after which none of the other kind was trusted. Before 6.0 a primary that
+/// reports half a tuple is trusted unseen, but it does not take back what is known.
+proof fn newest_is_newest(cs: Seq<Claim>, k: int)
+    requires 0 <= k < cs.len(), in_order(cs), one_kind(cs, k, cs.len() as int), compared(cs[k]),
     ensures
-        newest_of(cs) == cs.last().tuple,
-        !below(modern, cs.last().tuple, cs[k].tuple),
+        cs[k].modern || whole(newest_of(cs)),
+        !below(cs[k].modern, newest_of(cs), cs[k].tuple),
+        compared(cs.last()) ==> !below(cs[k].modern, cs.last().tuple, cs[k].tuple),
     decreases cs.len(),
 {
     let p = cs.drop_last();
     let n = cs.len() - 1;
     let c = cs[n];
+    let modern = cs[k].modern;
+    assert(c.modern == modern);
     assert(!stale(c, newest_of(p)));
-    if n > 0 {
-        newest_is_newest(p, if k < n { k } else { 0 }, modern);
-        assert(p.last() == cs[n - 1]);
-        assert(!below(modern, c.tuple, p.last().tuple));
-        if k < n { not_below_chain(modern, c.tuple, p.last().tuple, cs[k].tuple); }
+    if k < n {
+        assert forall|j: int| k <= j < p.len() implies (#[trigger] p[j]).modern == p[k].modern by { assert(p[j] == cs[j]); }
+        assert(p[k] == cs[k]);
+        newest_is_newest(p, k);
+        if compared(c) { not_below_chain(modern, c.tuple, newest_of(p), cs[k].tuple); }
     }
 }
 
-proof fn newest_is_last(cs: Seq<Claim>)
-    requires cs.len() > 0, !cs.last().modern, whole(cs.last().tuple), !half_told(cs), !stale(cs.last(), newest_of(cs.drop_last())),
-    ensures newest_of(cs) == cs.last().tuple,
-{
-    let p = cs.drop_last();
-    assert(!half_told(p)) by {
-        if half_told(p) { let k = choose|k: int| 0 <= k < p.len() && (#[trigger] p[k]).tuple.version is Some && p[k].tuple.election is None; assert(cs[k] == p[k]); }
-    }
-    version_with_election(p);
-}
-
-/// Without half a tuple among the claims, there is a setVersion only with an electionId.
-proof fn version_with_election(cs: Seq<Claim>)
-    requires !half_told(cs),
-    ensures newest_of(cs).version is Some ==> newest_of(cs).election is Some,
+/// The newest tuple, and the last claim, have no older electionId than a claim since which the client did not go back.
+proof fn newest_election(cs: Seq<Claim>, k: int)
+    requires 0 <= k < cs.len(), in_order(cs), settled(cs, k, cs.len() as int), forall|j: int| k <= j < cs.len() ==> compared(#[trigger] cs[j]),
+    ensures
+        !older_election(newest_of(cs).election, cs[k].tuple.election),
+        !older_election(cs.last().tuple.election, cs[k].tuple.election),
+        !lower_version(newest_of(cs).version, cs.last().tuple.version),
     decreases cs.len(),
 {
-    if cs.len() > 0 {
-        let p = cs.drop_last();
-        assert(!half_told(p)) by {
-            if half_told(p) { let k = choose|k: int| 0 <= k < p.len() && (#[trigger] p[k]).tuple.version is Some && p[k].tuple.election is None; assert(cs[k] == p[k]); }
-        }
-        version_with_election(p);
-        assert(cs[cs.len() - 1] == cs.last());
+    let p = cs.drop_last();
+    let n = cs.len() - 1;
+    let c = cs[n];
+    assert(compared(c) && !stale(c, newest_of(p)));
+    if k < n {
+        assert forall|j: int| k < j < p.len() implies !#[trigger] goes_back(p, j) by { assert(!goes_back(cs, j)); assert(p[j] == cs[j] && p[j - 1] == cs[j - 1]); }
+        assert forall|j: int| k <= j < p.len() implies compared(#[trigger] p[j]) by { assert(p[j] == cs[j]); }
+        newest_election(p, k);
+        assert(p[k] == cs[k] && p.last() == cs[n - 1]);
+        assert(!goes_back(cs, n));
+    }
+}
+
+/// The claims that had been trusted when the operation of write `i` looked.
+proof fn heard_by(s: Client, i: int) -> (cs: Seq<Claim>)
+    requires holds(s), 0 <= i < s.writes.len(),
+    ensures
+        cs.len() == s.writes[i].heard, 0 < cs.len() <= s.trusted.len(), in_order(cs), cs.last() == s.writes[i].claim,
+        forall|j: int| 0 <= j < cs.len() ==> #[trigger] cs[j] == s.trusted[j],
+{
+    assert(by_look(s, i));
+    in_order_before(s.trusted, s.writes[i].heard as int);
+    s.trusted.take(s.writes[i].heard as int)
+}
+
+proof fn not_below(s: Client, i: int, k: int)
+    requires
+        holds(s), 0 <= i < s.writes.len(), 0 <= k < s.writes[i].heard, one_kind(s.trusted, k, s.writes[i].heard as int), compared(s.trusted[k]), compared(s.writes[i].claim),
+    ensures !below(s.trusted[k].modern, s.writes[i].claim.tuple, s.trusted[k].tuple),
+{
+    let cs = heard_by(s, i);
+    assert forall|j: int| k <= j < cs.len() implies (#[trigger] cs[j]).modern == cs[k].modern by { assert(cs[j] == s.trusted[j]); }
+    newest_is_newest(cs, k);
+}
+
+proof fn not_older(s: Client, i: int, k: int)
+    requires
+        holds(s), 0 <= i < s.writes.len(), 0 <= k < s.writes[i].heard, settled(s.trusted, k, s.writes[i].heard as int),
+        forall|j: int| k <= j < s.writes[i].heard ==> compared(#[trigger] s.trusted[j]),
+    ensures !older_election(s.writes[i].claim.tuple.election, s.trusted[k].tuple.election),
+{
+    let cs = heard_by(s, i);
+    assert forall|j: int| k < j < cs.len() implies !#[trigger] goes_back(cs, j) by { assert(!goes_back(s.trusted, j)); assert(cs[j] == s.trusted[j] && cs[j - 1] == s.trusted[j - 1]); }
+    assert forall|j: int| k <= j < cs.len() implies compared(#[trigger] cs[j]) by { assert(compared(s.trusted[j])); }
+    newest_election(cs, k);
+}
+
+/// Clause 3, of any state in which the invariant holds.
+proof fn no_older(s: Client)
+    requires holds(s),
+    ensures no_older_write(s),
+{
+    hide(holds); hide(one_kind); hide(settled); hide(below); hide(older_election); hide(compared);
+    assert forall|i: int, k: int| 0 <= i < s.writes.len() && 0 <= k < (#[trigger] s.writes[i]).heard implies ({
+        let c = #[trigger] s.trusted[k];
+        let x = s.writes[i].claim;
+        let heard = s.writes[i].heard as int;
+        &&& one_kind(s.trusted, k, heard) && compared(c) && compared(x) ==> !below(c.modern, x.tuple, c.tuple)
+        &&& settled(s.trusted, k, heard) && (forall|j: int| k <= j < heard ==> compared(#[trigger] s.trusted[j])) ==> !older_election(x.tuple.election, c.tuple.election)
+    }) by {
+        let heard = s.writes[i].heard as int;
+        if one_kind(s.trusted, k, heard) && compared(s.trusted[k]) && compared(s.writes[i].claim) { not_below(s, i, k); }
+        if settled(s.trusted, k, heard) && (forall|j: int| k <= j < heard ==> compared(#[trigger] s.trusted[j])) { not_older(s, i, k); }
     }
 }
 
@@ -407,31 +475,85 @@ pub proof fn holds_is_safe(s: Client)
     assert forall|a: Addr| #[trigger] s.primaries.contains_key(a) implies ({
         let c = s.primaries[a];
         &&& c.modern ==> s.newest == c.tuple
-        &&& !below(c.modern, c.tuple, s.newest) || !c.modern && (!whole(c.tuple) || half_told(s.trusted))
-        &&& !c.modern && whole(c.tuple) && !half_told(s.trusted) ==> s.newest == c.tuple
+        &&& !below(c.modern, c.tuple, s.newest) || !c.modern && (!whole(c.tuple) || after_half(s.trusted))
+        &&& !c.modern && whole(c.tuple) && !after_half(s.trusted) ==> s.newest == c.tuple
     }) by {
-        let cs = s.trusted;
-        let c = cs.last();
-        if !c.modern && whole(c.tuple) && !half_told(cs) { newest_is_last(cs); }
+        assert(s.primaries[a] == s.trusted.last() && !stale(s.trusted.last(), newest_of(s.trusted.drop_last())));
     }
-    assert forall|i: int, k: int| 0 <= i < s.writes.len() && 0 <= k < (#[trigger] s.writes[i]).heard implies ({
-        let w = s.writes[i];
-        let before = s.trusted.take(w.heard as int);
-        &&& all_modern(before) ==> !below(true, w.claim.tuple, (#[trigger] s.trusted[k]).tuple)
-        &&& all_before(before) ==> !below(false, w.claim.tuple, s.trusted[k].tuple)
-    }) by {
-        let w = s.writes[i];
-        assert(by_look(s, i));
-        let cs = s.trusted.take(w.heard as int);
-        if all_modern(cs) || all_before(cs) {
-            in_order_before(s.trusted, w.heard as int);
-            assert(all_modern(cs) && all_before(cs) ==> cs.len() == 0) by { if cs.len() > 0 { assert(cs[0] == cs[0]); } }
-            newest_is_newest(cs, k, all_modern(cs));
-            assert(cs.last() == s.trusted[w.heard - 1]);
-            assert(cs[k] == s.trusted[k]);
-            assert(cs[cs.len() - 1] == cs.last());
-        }
-    }
+    no_older(s);
+}
+
+/// What clause 3 leaves out, as a run. The client trusts B, of any version, and writes to it. Then A, from before 6.0, reports an older election and
+/// a greater setVersion. For A's version setVersion goes first, so the client trusts A and writes to it.
+pub proof fn reconfigured_write(a: Addr, b: Addr, ha: Hello, hb: Hello, all: Set<Addr>) -> (run: Seq<Client>)
+    requires
+        a != b, all.contains(a), all.contains(b), claim_of(ha) is Some, claim_of(hb) is Some, !claim_of(ha)->0.modern,
+        older_election(claim_of(ha)->0.tuple.election, claim_of(hb)->0.tuple.election),
+        lower_version(claim_of(hb)->0.tuple.version, claim_of(ha)->0.tuple.version),
+    ensures ({
+        let events = reconfigured_events(a, b, ha, hb, all);
+        &&& run.len() == 7 && run[0] == client_start()
+        &&& forall|k: int| 0 <= k < 6 ==> client_can(#[trigger] run[k], events[k]) && run[k + 1] == client_after(run[k], events[k])
+        // first the write to B, then the one to A, whose operation had heard of both
+        &&& run[6].writes.len() == 2 && run[6].writes[0].to == b && run[6].writes[1].to == a && run[6].writes[1].heard == 2
+        &&& client_safe(run[6])
+    }),
+{
+    let events = reconfigured_events(a, b, ha, hb, all);
+    let s1 = client_after(client_start(), events[0]);
+    let s2 = client_after(s1, events[1]);
+    let s3 = client_after(s2, events[2]);
+    let s4 = client_after(s3, events[3]);
+    let s5 = client_after(s4, events[4]);
+    let s6 = client_after(s5, events[5]);
+    holds_at_start();
+    holds_step(client_start(), events[0]);
+    assert(s1.primaries.contains_key(b));
+    holds_step(s1, events[1]);
+    assert(s2.looks[0].primaries == s1.primaries);
+    holds_step(s2, events[2]);
+    holds_step(s3, events[3]);
+    assert(s4.primaries.contains_key(a));
+    holds_step(s4, events[4]);
+    assert(s5.looks[1].primaries == s4.primaries);
+    holds_step(s5, events[5]);
+    holds_is_safe(s6);
+    seq![client_start(), s1, s2, s3, s4, s5, s6]
+}
+
+pub open spec fn reconfigured_events(a: Addr, b: Addr, ha: Hello, hb: Hello, all: Set<Addr>) -> Seq<Event> {
+    seq![
+        Event::Hear { at: b, hello: hb, trusts: true, keeps: all, is_set: true }, Event::Look, Event::Write { to: b, by: 0 },
+        Event::Hear { at: a, hello: ha, trusts: true, keeps: all, is_set: true }, Event::Look, Event::Write { to: a, by: 1 },
+    ]
+}
+
+/// The exception of clause 2, as a run of servers from before 6.0. C reports a setVersion alone. The client then trusts A, whose setVersion is
+/// lower, and C again, which still reports half a tuple. Each time the primary is below the newest tuple.
+pub proof fn half_tuples(a: Addr, c: Addr, ha: Hello, hc: Hello, all: Set<Addr>) -> (run: Seq<Client>)
+    requires
+        a != c, all.contains(a), all.contains(c), claim_of(ha) is Some, claim_of(hc) is Some, !claim_of(ha)->0.modern, !claim_of(hc)->0.modern,
+        whole(claim_of(ha)->0.tuple), claim_of(hc)->0.tuple.election is None, lower_version(claim_of(ha)->0.tuple.version, claim_of(hc)->0.tuple.version),
+    ensures ({
+        let events = half_events(a, c, ha, hc, all);
+        &&& run.len() == 4 && run[0] == client_start()
+        &&& forall|k: int| 0 <= k < 3 ==> client_can(#[trigger] run[k], events[k]) && run[k + 1] == client_after(run[k], events[k])
+        &&& run[2].primaries.contains_key(a) && below(false, run[2].primaries[a].tuple, run[2].newest)
+        &&& run[3].primaries.contains_key(c) && below(false, run[3].primaries[c].tuple, run[3].newest)
+    }),
+{
+    let events = half_events(a, c, ha, hc, all);
+    let s1 = client_after(client_start(), events[0]);
+    let s2 = client_after(s1, events[1]);
+    let s3 = client_after(s2, events[2]);
+    seq![client_start(), s1, s2, s3]
+}
+
+pub open spec fn half_events(a: Addr, c: Addr, ha: Hello, hc: Hello, all: Set<Addr>) -> Seq<Event> {
+    seq![
+        Event::Hear { at: c, hello: hc, trusts: true, keeps: all, is_set: true }, Event::Hear { at: a, hello: ha, trusts: true, keeps: all, is_set: true },
+        Event::Hear { at: c, hello: hc, trusts: true, keeps: all, is_set: true },
+    ]
 }
 
 /// What clause 3 leaves open, as a run. An operation looks while A is held to be the primary. The client then trusts B, the primary of a

@@ -16,7 +16,7 @@ The clauses of the row's Property, one by one. "Tuple" is (electionId, setVersio
 | 1 | The topology's (maxElectionId, maxSetVersion) never decreases in the version-appropriate order | SDAM, "updateRSFromPrimary" and "Using electionId and setVersion to detect stale primaries" | `newest_grows` | `grew` at every call | proved |
 | 2 | A server whose tuple is below it is never RSPrimary in the description | the same | `no_stale_primary` | `client_safe` and `shows` at every call, `no_stale_server` for the description itself | proved, but for the exception below |
 | 3a | Writes are only selected onto the description's RSPrimary | Server Selection, "Write operations" | guard of `Write` | `did` of a `Select` that asks for the primary (`for_write`): the event is `Write`, and its guard holds; `chooses`: the server is one of `choices`, by the copy that the operation took (`went_by`) | proved, for the RSPrimary of that copy |
-| 3b | No oscillation to an older election's primary | SDAM, "Detecting a stale primary" | `no_older_write`, `writes_follow_elections` | `client_safe` at every call; `writes_follow_elections` in every world | proved up to the moment when the operation looked at the description, not up to the write ("What clause 3b leaves open" below). So far for a client that has trusted only primaries from 6.0 on, by tuples and by elections. By tuples alone for one that has trusted only primaries from before 6.0, each with both halves. Not proved for any other client: the exception below |
+| 3b | No oscillation to an older election's primary | SDAM, "Detecting a stale primary" | `no_older_write`, `writes_follow_elections` | `client_safe` at every call; `writes_follow_elections` in every world | proved up to the moment when the operation looked at the description, not up to the write ("What clause 3b leaves open" below), and but for one case: a primary from before 6.0 that reports a greater setVersion and an older electionId than the primary before it. That case is not proved: the exception below |
 
 `theorem_client` in [exec_bridge.rs](../../../src/ports/sdam/exec_bridge.rs) has the first three and 3b by tuples (`no_older_write`), with no premise on the servers or the network (`client_stated` in
 [published.rs](../../../src/ports/sdam/published.rs) says it a second time, so a premise added there fails).
@@ -28,22 +28,21 @@ the worker are what the theorem takes them to be: it starts the worker and gives
 **What clause 1 means.** The order is the one of the primary that changes the tuple. In a set that has primaries before and after 6.0 there is no order that all of them share,
 so the clause is about each change.
 
-**The exception in clause 2 is `not proved`: the clause is false of the standard there.** Before 6.0 the standard compares tuples only if both halves are there. It trusts a primary that
-reports half a tuple, and one that comes after a setVersion without an electionId (`half_told`). Such a primary may be below the newest tuple. From 6.0 on there is no exception.
+**The exception in clause 2 is `not proved`: the clause is false of the standard there.** Before 6.0 the standard compares two tuples only if neither lacks a half. So it trusts a primary that
+reports half a tuple, and any primary while the newest tuple that the client knows is a setVersion without an electionId (`after_half`). Such a primary may be below the newest tuple. `half_tuples` in
+[elections.rs](../../../src/protocol/Sdam/elections.rs) proves that the model has a run with both. From 6.0 on there is no exception.
 
-**The exception in clause 3b is `not proved`: over the whole life of such a client the clause is false of the standard.** A client is outside `writes_follow_elections` as soon as it has trusted one primary from before 6.0. It is outside
-`no_older_write` too, if it has also trusted one from 6.0 on, or if one from before 6.0 reported half a tuple. The proof says nothing of older primaries in such a client. What was trusted counts
-from the start of the client, so one that lives through a rolling upgrade to 6.0 stays outside until it is started anew. An example that the standard's rules and the model allow:
+**The exception in clause 3b is `not proved`: the clause is false of the standard there.** The standard compares by the version of the primary that reports. From 6.0 on electionId goes first, so such a primary is never of an
+older election than the one before it. Before 6.0 setVersion goes first. So a primary from before 6.0 that reports a greater setVersion than the primary before it is trusted, even if its electionId is older (`goes_back`). The
+standard has kept it so on purpose ([DRIVERS-2412](https://jira.mongodb.org/browse/DRIVERS-2412)). `reconfigured_write` in elections.rs proves that the model has this run:
 
-1. B, from 6.0 on, says that it is the primary, with electionId 2 and setVersion 1. The client trusts it and writes to it.
-2. A, from before 6.0, says that it is the primary, with electionId 1 and setVersion 2. For its version setVersion goes first, and 2 is more than 1. So the client trusts it and writes to it, the
-   primary of the older election.
+1. B, of any version, says that it is the primary, with electionId 2 and setVersion 1. The client trusts it and writes to it.
+2. A, from before 6.0, says that it is the primary, with electionId 1 and setVersion 2. The client trusts it and writes to it, the primary of the older election.
 
-If all servers are from before 6.0 the same can happen, because setVersion goes first there as well: the tuples then grow and the elections do not. The standard has kept it so on purpose
-([DRIVERS-2412](https://jira.mongodb.org/browse/DRIVERS-2412)). 3a holds in all these cases.
+The theorem says nothing of a write and an earlier primary if such a step lies between them. It is the only step at which a client can go back to an older election, if the servers tell the truth. If they do not, a primary from
+before 6.0 that reports half a tuple is another, as in clause 2: it is compared with none.
 
-The exception is wider than it has to be. Once such a client trusts only primaries from 6.0 on, the standard keeps these in order among themselves, and the port computes the standard's table. The theorem does not
-say so, because its condition is on all that the client has trusted ([spec-changes.md](spec-changes.md)).
+3a holds in all these cases. A client that lives through an upgrade to 6.0 stays inside, unless this step happens, and is inside again after it.
 
 **Which operations are writes (3a, 3b).** The driver has no word for it at the selection: an operation asks for a server by its criteria, and one without criteria asks for the
 primary. In upstream these are the inserts, updates, deletes, bulk writes, `findAndModify`, and the commands that create and drop things. So `Write` is every
@@ -62,12 +61,15 @@ worker and channel. It is `not proved` because it is false of the driver, and it
 one and read it, without holding a lock that would block a monitor from making further updates" (SDAM, "Immutable data"). Its example of a selection holds one lock over both steps, and it leaves drivers "free to
 implement whatever concurrency model best suits their design" (Server Selection, "Multi-threaded server selection implementation"). In the driver the time is short, since nothing waits between the two steps. Each further attempt of an operation takes a new copy, and so does a retry.
 
-**What 3b by tuples says** (`no_older_write`). Take the primaries that the client had trusted when the operation of a write looked. If all are from 6.0 on, the tuple of the primary that got the write is below none of theirs, with
-electionId first. If all are from before 6.0, and each reported both halves, it is below none of theirs, with setVersion first.
+**What 3b by tuples says** (`no_older_write`), whatever the servers report. Take the primary of a write, and one that the client had trusted when the operation of the write looked.
 
-**What 3b by elections says** (`writes_follow_elections`). If all the primaries that the client had trusted when the operation of a write looked are from 6.0 on, the write went to the address of a member that won some
-election. No claim that was trusted by then is of a later election. And no other write went to the winner of a later one, if its operation had heard no more when it looked; that is so for every
-operation that looked before. So once such a client has trusted a newer primary, no operation that looks after that writes to the primary of an older election. The write goes to an address: that the same member is still behind it is an assumption ([spec.md](spec.md), "Members and addresses").
+- The primary of the write reported no older electionId, if since the other one no primary from before 6.0 reported a greater setVersion and an older electionId than the primary before it (`settled`), or half a tuple.
+- Its tuple is not below the other one's, in the order that both have, if they are of one kind, from 6.0 on or from before, and none of the other kind was trusted between them (`one_kind`). Before 6.0 both tuples have to be whole.
+
+**What 3b by elections says** (`writes_follow_elections`), if the servers tell the truth. Every write to the replica set went to the address of a member that won some election. Take a primary that the client had trusted when the
+operation of the write looked. It had not won a later election, if since then no primary from before 6.0 reported a greater setVersion and an older electionId than the primary before it (`settled`). And if another write went to it, by an operation that had heard no
+more when it looked (so by any that looked before), then not to the winner of a later election. So if all servers are from 6.0 on, no operation that looks after the client has trusted a newer primary writes to the primary of an older
+election. The write goes to an address: that the same member is still behind it is an assumption ([spec.md](spec.md), "Members and addresses").
 
 Beyond the row's Property:
 

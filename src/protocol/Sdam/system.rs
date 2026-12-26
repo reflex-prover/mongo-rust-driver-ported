@@ -93,9 +93,9 @@ pub open spec fn world_step(g: Replicas, w: World, v: World, i: int, e: Event) -
     &&& v.net == w.net.union(sends(w.nodes[i], e).to_set())
 }
 
-/// The member at `at` won the election of `term`, and the claim is that election's.
+/// The member at `at` won the election of `term`, and the claim is that election's, with the version of some configuration.
 pub open spec fn won(g: Replicas, w: World, at: Addr, c: Claim, term: nat) -> bool {
-    &&& c.tuple.election == Some((g.ids)(term))
+    &&& c.tuple.election == Some((g.ids)(term)) && c.tuple.version is Some
     &&& exists|i: int| 0 < i < w.nodes.len() && #[trigger] g.addrs[i] == at && member_in(w, i).terms.contains(term)
 }
 
@@ -124,15 +124,17 @@ pub open spec fn set_ok(g: Replicas) -> bool {
     g.addrs.len() > 0 && forall|s: nat, t: nat| s < t ==> #[trigger] (g.ids)(s) < #[trigger] (g.ids)(t)
 }
 
-/// What a write tells about elections, in a set of servers from 6.0 on: it went to a member that won the election of some term, no claim
-/// that had been trusted when its operation looked was of a later term, and no write whose operation had heard no more when it looked (so
-/// none whose operation looked before) went to the winner of a later one.
+/// What a write tells about elections: it went to a member that won the election of some term. Take a claim that had been trusted when its
+/// operation looked. It was of no later term, if the client did not go back since (`settled`): no primary from before 6.0 reported a greater
+/// setVersion and an older electionId than the one before it. And if a write went by such a claim, by an operation that had heard no more when
+/// it looked (so by any that looked before), it did not go to the winner of a later election.
 pub open spec fn writes_follow_elections(g: Replicas, w: World) -> bool {
     let c = client_in(w);
-    forall|j: int| 0 <= j < c.writes.len() && all_modern(c.trusted.take((#[trigger] c.writes[j]).heard as int)) ==> exists|t: nat| {
+    forall|j: int| #![trigger c.writes[j]] 0 <= j < c.writes.len() ==> exists|t: nat| {
         &&& #[trigger] won(g, w, c.writes[j].to, c.writes[j].claim, t)
-        &&& forall|k: int, s: nat| 0 <= k < c.writes[j].heard && (#[trigger] c.trusted[k]).tuple.election == Some(#[trigger] (g.ids)(s)) ==> s <= t
-        &&& forall|i: int, s: nat| 0 <= i < c.writes.len() && c.writes[i].heard <= c.writes[j].heard && #[trigger] won(g, w, c.writes[i].to, c.writes[i].claim, s) ==> s <= t
+        &&& forall|k: int, s: nat| 0 <= k < c.writes[j].heard && settled(c.trusted, k, c.writes[j].heard as int) && (#[trigger] c.trusted[k]).tuple.election == Some(#[trigger] (g.ids)(s)) ==> s <= t
+        &&& forall|i: int, s: nat| 0 <= i < c.writes.len() && c.writes[i].heard <= c.writes[j].heard && settled(c.trusted, c.writes[i].heard - 1, c.writes[j].heard as int)
+                && #[trigger] won(g, w, c.writes[i].to, c.writes[i].claim, s) ==> s <= t
     }
 }
 
@@ -149,20 +151,24 @@ pub proof fn world_is_safe(g: Replicas, w: World)
 {
     let c = client_in(w);
     holds_is_safe(c);
-    assert forall|j: int| 0 <= j < c.writes.len() && all_modern(c.trusted.take((#[trigger] c.writes[j]).heard as int)) implies exists|t: nat| {
+    assert forall|j: int| #![trigger c.writes[j]] 0 <= j < c.writes.len() implies exists|t: nat| {
         &&& #[trigger] won(g, w, c.writes[j].to, c.writes[j].claim, t)
-        &&& forall|k: int, s: nat| 0 <= k < c.writes[j].heard && (#[trigger] c.trusted[k]).tuple.election == Some(#[trigger] (g.ids)(s)) ==> s <= t
-        &&& forall|i: int, s: nat| 0 <= i < c.writes.len() && c.writes[i].heard <= c.writes[j].heard && #[trigger] won(g, w, c.writes[i].to, c.writes[i].claim, s) ==> s <= t
+        &&& forall|k: int, s: nat| 0 <= k < c.writes[j].heard && settled(c.trusted, k, c.writes[j].heard as int) && (#[trigger] c.trusted[k]).tuple.election == Some(#[trigger] (g.ids)(s)) ==> s <= t
+        &&& forall|i: int, s: nat| 0 <= i < c.writes.len() && c.writes[i].heard <= c.writes[j].heard && settled(c.trusted, c.writes[i].heard - 1, c.writes[j].heard as int)
+                && #[trigger] won(g, w, c.writes[i].to, c.writes[i].claim, s) ==> s <= t
     } by {
         let x = c.writes[j];
         assert(by_look(c, j));
         assert(won_by(g, w, x.to, x.claim));
         let t = choose|t: nat| #[trigger] won(g, w, x.to, x.claim, t);
-        assert forall|k: int, s: nat| 0 <= k < x.heard && (#[trigger] c.trusted[k]).tuple.election == Some(#[trigger] (g.ids)(s)) implies s <= t by {
-            assert(!below(true, x.claim.tuple, c.trusted[k].tuple));
+        // a member that tells the truth reports both halves of its tuple
+        assert forall|k: int| 0 <= k < x.heard implies compared(#[trigger] c.trusted[k]) by { assert(backed(g, w, c.trusted[k])); }
+        assert forall|k: int, s: nat| 0 <= k < x.heard && settled(c.trusted, k, x.heard as int) && (#[trigger] c.trusted[k]).tuple.election == Some(#[trigger] (g.ids)(s)) implies s <= t by {
+            assert(!older_election(x.claim.tuple.election, c.trusted[k].tuple.election));
             ids_order(g, s, t);
         }
-        assert forall|i: int, s: nat| 0 <= i < c.writes.len() && c.writes[i].heard <= x.heard && #[trigger] won(g, w, c.writes[i].to, c.writes[i].claim, s) implies s <= t by {
+        assert forall|i: int, s: nat| 0 <= i < c.writes.len() && c.writes[i].heard <= x.heard && settled(c.trusted, c.writes[i].heard - 1, x.heard as int)
+            && #[trigger] won(g, w, c.writes[i].to, c.writes[i].claim, s) implies s <= t by {
             let k = c.writes[i].heard - 1;
             assert(by_look(c, i));
             assert(c.trusted[k] == c.writes[i].claim);

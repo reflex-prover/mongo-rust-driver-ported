@@ -15,7 +15,7 @@ at 49d9ac24: Server Discovery and Monitoring (SDAM), Server Selection, and Polli
 | `table.rs` | `updated`: the description after one check; `initial`; `synced`: after the seed list changed | SDAM, "Updating the TopologyDescription"; Polling SRV Records |
 | `select.rs` | `choices`: the servers an operation may be given | Server Selection, "Rules for server selection" |
 | `elections.rs` | The client and a member, action by action; `newest_grows` and `client_safe`: clause 1, and clauses 2 and 3 by tuples, for any replies | SDAM, "Using electionId and setVersion to detect stale primaries" |
-| `system.rs` | The client and the members over a network; `writes_follow_elections`: clause 3 in terms of elections, from 6.0 on, up to the look of each write | SDAM, the same; the electionId's order |
+| `system.rs` | The client and the members over a network; `writes_follow_elections`: clause 3 in terms of elections, up to the look of each write | SDAM, the same; the electionId's order |
 | `link.rs` | The table implements the client | |
 
 ## The model
@@ -61,11 +61,10 @@ exceptions for primaries from before 6.0: [property-map.md](property-map.md), an
 
 - **ElectionIds grow with the term** (`set_ok`). The standard says so of MongoDB 3.2.1 and later. It is a premise of `writes_follow_elections`, as is that every member
   keeps the model's contract.
-- **Primaries from before 6.0** (`all_modern`, `all_before`). Clause 3 compares the primary that gets a write with those that the client had trusted when the operation looked, from its start on.
-  `writes_follow_elections` does so only if all of them are from 6.0 on. `no_older_write` does so if all are from 6.0 on, with electionId first, or if all are from before and each reported
-  both halves, with setVersion first. Of any other client nothing is said: one that has trusted primaries from before 6.0 and from 6.0 on, or one from before 6.0 with half a tuple. That stays
-  so when all servers have been upgraded. The standard compares by the version of the primary that reports. So while both kinds are primaries in turn there is no one order, and the client can go
-  back to the primary of an older election. [property-map.md](property-map.md) has an example.
+- **Primaries from before 6.0** (`goes_back`, `after_half`, `one_kind`). They are compared by setVersion first. So the client trusts one that reports a greater setVersion than the primary before it even if its electionId is older,
+  and can write to it. Clause 3 says nothing of a write and an earlier primary with such a step between them (`reconfigured_write` in `elections.rs` has the run). Half a tuple of such a primary is compared with nothing, so clause 3
+  leaves it out too, and in clause 2 a primary from before 6.0 may be below the newest tuple if it reports half of one, or if the newest tuple is a setVersion without an electionId (`half_tuples` has a run with
+  both). [property-map.md](property-map.md) says what is left of each clause.
 - **Members and addresses** (`Replicas`, `can`). For clause 3 by elections the list of members is fixed for the whole run, and each member answers only under its own address. One that joins
   later is a member that has done nothing until then. An address that comes to lead to another member, because a DNS entry changed or a host was replaced, is outside. A write is sent to an
   address, and the claim takes the member that gets it to be the one that answered there.

@@ -136,8 +136,7 @@ A check of the finished case found that the documents claimed more than the theo
 - **Addresses.** That a member answers only under its own address, and that the address leads to it for the whole run, is a premise of `writes_follow_elections` that no document named.
 - **What the caller does first.** The documents did not say that upstream may change the criteria of an aggregation before the attempt that is ported.
 
-A stronger statement would be possible: that a write goes to no older primary than any trusted since the last one from before 6.0. We tried only the part of it that speaks of the model's client and of tuples,
-on a copy, and Verus accepts it. It is not part of this case, and nothing here claims it.
+A stronger statement was possible, for more clients. It was left for later then, and is part of the case now ("The exceptions made narrower" below).
 
 ## After a second check: an operation looks, and chooses later
 
@@ -158,3 +157,21 @@ Clause 3b is weaker in words than before. For a client whose operations each cho
 
 `diff.sh` now lets operations keep their copies over several steps, on both sides. The controls have ports that choose by the worker's description, that ask for the newest copy, that forbid messages in between, that give a stale
 or reduced copy, or that do not record a look; and weaker definitions of each new part. No reviewer has seen this change.
+
+## The exceptions made narrower
+
+The conditions of clause 3b spoke of all that the client had trusted from its start on, and the exception of clause 2 of any half tuple since then. So one old primary took a client out of the claim for good, though the
+standard keeps most of what comes later in order. The specification's conclusions changed; the model's actions, the port and the standard's table did not:
+
+| | Before | Now |
+|---|---|---|
+| Clause 3b by elections | Only for a client that had trusted no primary from before 6.0 | For every client, but for a step at which a primary from before 6.0 reports a greater setVersion and an older electionId than the primary before it (`settled`) |
+| Clause 3b by tuples | For a client that had trusted only primaries from 6.0 on, or only primaries from before, all with whole tuples | For every client: compared with the primaries trusted since the last one of the other kind (`one_kind`), where a half tuple is left out by itself, and not the whole client. New: by electionId alone, across both kinds, with the condition of clause 3b by elections |
+| Clause 2 | The exception held for the rest of the run after any setVersion without an electionId (`half_told`) | It holds only while the newest tuple is one (`after_half`) |
+| New examples | | `reconfigured_write` and `half_tuples`: runs of the model in which the clauses, without their exceptions, are false |
+
+The new conclusions imply the old ones. Verus proved that on a copy that had both, with the old definitions under other names; the proof is not in this repository. The controls have the clauses without
+each of the exceptions, and Verus rejects them all. No reviewer has seen this change.
+
+In the same session we wrote seven more wrong ports for the two steps of a selection. They try the worker's description when the copy gives no server, look again and tell nobody, turn an old copy away, choose the primary by an
+old copy whatever was asked for, let the worker forget the primary, renew a copy that was used, or leave servers out of a copy. Verus rejects all seven, and they are controls. This was our own test, and not a review.

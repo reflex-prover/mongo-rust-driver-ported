@@ -6,7 +6,7 @@ The specification has not been reviewed by a person.
 
 ## Claim
 
-Verus accepts the port and rejects these 235 named controls, under the [host contract](docs/ghost-log/sdam/host-contract.md). It accepts 17 more wrong versions, and the gates of
+Verus accepts the port and rejects these 257 named controls, under the [host contract](docs/ghost-log/sdam/host-contract.md). It accepts 17 more wrong versions, and the gates of
 `check.sh` stop those. So what these 17 are about is checked, and not proved.
 
 The port is how the MongoDB Rust driver at `fcbb705d` keeps its view of a deployment and picks a server for an operation: the description of the topology and its updates, and one attempt of
@@ -15,22 +15,20 @@ between. For any replies, in any order, late or repeated, the clauses of the [pr
 
 1. the greatest (electionId, setVersion) never goes down, in the order that fits the primary's version;
 2. a server below it is not held to be the primary;
-3. in a replica set, an operation that asks for the primary, as the driver's writes do, is given only the server that was held to be the primary when the operation looked. What is claimed of the primaries before that one
-   depends on which primaries the client had trusted, from its start until that look:
-   - all from MongoDB 6.0 on: the pair of the primary is not below that of any of them. On the premises below, it is also not the primary of an earlier election than any of them, or than the
-     primary of a write whose operation looked before;
-   - all from before 6.0, and each reported both halves of the pair: the pair is not below that of any of them, in the order of those versions, with setVersion first. This is not the order of the elections;
-   - any other client: nothing.
+3. in a replica set, an operation that asks for the primary, as the driver's writes do, is given only the server that was held to be the primary when the operation looked. And on the premises
+   below that one is not the primary of an earlier election than any primary that the client had trusted until then, or than the primary of a write whose operation looked before. There is one exception: if a primary from
+   before MongoDB 6.0 reports a greater setVersion and an older electionId than the primary before it, nothing is said across that step. Without the premises the same holds of the electionIds that the servers report, and of the whole pairs among primaries of
+   one kind, from 6.0 on or from before; there, half a pair from before 6.0 is an exception too.
 
 - **Not proved,** since it is false of the driver, and the standard allows it to be: that a write does not go to an older election's primary when the client has trusted a newer one after the operation looked. Then the write can go to the old
   primary, even after another operation has written to the new one. `late_write` in [elections.rs](src/protocol/Sdam/elections.rs) proves that the model has this run, and `recovery.sh` shows it on the unmodified driver. The
   row's Property ("no oscillation to an older election's primary") does not mention this case. A person should decide whether the clause, read this way, is what was meant.
 - **Not proved,** since it is false of the standard itself:
-  - clause 2 for a primary before 6.0 that reports half of the pair, or that comes after a setVersion without an electionId. The standard trusts such a primary;
-  - the part of clause 3 that says that writes do not go back to the primary of an older election, for a client that has trusted a primary from before 6.0. Since everything counts that the client
-    has trusted from its start on, a client that lives through a rolling upgrade to 6.0 stays outside until it is started anew. The [property map](docs/ghost-log/sdam/property-map.md) has an example.
-    After the upgrade the standard does keep the primaries from 6.0 on in order among themselves. That part is true of it, and the theorem does not say it.
-- **Premises.** Clauses 1 and 2, and clause 3 by pairs, have none on the servers or the network: the conditions in clause 3 are about what the client has trusted. Clause 3 by elections needs more: every reply
+  - clause 2 for a primary before 6.0 that reports half of the pair, or that is trusted while the newest pair is a setVersion without an electionId. The standard trusts such a primary (`half_tuples` in the same file has a run);
+  - the part of clause 3 that says that writes do not go back to the primary of an older election, across a step at which a primary from before 6.0 reports a greater setVersion and an older electionId than the primary before it (`reconfigured_write` has
+    a run), and by pairs for half a pair from before 6.0 ([property map](docs/ghost-log/sdam/property-map.md)). A client that has trusted only primaries from 6.0 on is always inside. One that lives through an
+    upgrade to 6.0 is outside only across such a step.
+- **Premises.** Clauses 1 and 2, and clause 3 by pairs, have none on the servers or the network. Clause 3 by elections needs more: every reply
   comes from a member of the set that tells the truth about itself and answers only under its own address; the list of members is fixed, and an address leads to the same member for the whole run;
   electionIds grow with the term, which is the protocol's own rule; and no two calls of the client overlap, where an update, a look and a choice are a call each. Why the driver's tasks fit that is an argument on paper ([host contract](docs/ghost-log/sdam/host-contract.md), "Tasks that overlap").
 - **Shape:** several nodes yes, interleaving yes, restart no. The ticket library is not used ([why](docs/ghost-log/sdam/property-map.md)).
@@ -61,8 +59,8 @@ Those of [spec.md](docs/ghost-log/sdam/spec.md#assumptions-and-omissions). The o
 `scripts/sdam/negative_controls.py` changes a copy of the case and runs Verus. [controls.py](scripts/sdam/controls.py) and [wrong_ports.py](scripts/sdam/wrong_ports.py) name the changes;
 [expected.json](scripts/sdam/expected.json) has the error that each has to give.
 
-- Verus rejects 235: upstream's code put back at each fix, a wrong step in each clause, records that do not match what crossed, selections that go by another copy than the operation's, weaker definitions and contracts, a weaker model, `assert(false)`
-  at the end of the theorems and the entry points, and the wrong ports of the reviews.
+- Verus rejects 257: upstream's code put back at each fix, a wrong step in each clause, records that do not match what crossed, selections that go by another copy than the operation's, weaker definitions and contracts, a weaker model, the clauses
+  without their exceptions, `assert(false)` at the end of the theorems and the entry points, and the wrong ports of the reviews.
 - The gates stop 17 that Verus accepts: code that differs from build to build, a public function, constant or type that no statement speaks of, a trait, an attribute or a function of std or
   vstd that is not on the lists, a function that calls itself, and proofs that take something on faith.
 - 6 other fixes are accepted, so the claim does not depend on how the findings were fixed.
@@ -80,6 +78,9 @@ gate ([spec changes](docs/ghost-log/sdam/spec-changes.md)), and all 78 and the p
 
 After the reviews an independent check found that the case had no interleaving at all, and that no document said so. The driver's operations choose by a copy, beside the worker. The model, the port and the theorem now have
 the two steps, the look and the choice. **No reviewer has seen that change.** Our own controls for it are `COPIES` in [wrong_ports.py](scripts/sdam/wrong_ports.py) and those on looks in [controls.py](scripts/sdam/controls.py).
+Later another session of the same worker wrote seven more wrong ports for the two steps, and Verus rejects all seven. That was our own test, not a review.
+
+That session also made the exceptions of clauses 2 and 3 narrower ([spec changes](docs/ghost-log/sdam/spec-changes.md#the-exceptions-made-narrower)). The new conclusions imply the old ones, which Verus proved on a copy. **No reviewer has seen that change either.**
 
 **No review came back empty.** The rule for this work is to stop after four, so expect that more gaps can be found. What closed those of the last round has been reviewed by nobody. In the last three
 rounds no accepted port did something else with the values that it had. They got round the statements: a type too narrow, a part that no statement named, a type in between, a build that differs, a lock.

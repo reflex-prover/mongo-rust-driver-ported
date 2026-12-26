@@ -377,7 +377,7 @@ pub open spec fn no_stale_server<H: Host>(w: Worker<H>, a: Addr) -> bool {
     is_set(t) && t.servers.contains_key(a) && t.servers[a].server_type is RsPrimary ==> {
         let k = claim_of(hello_of(t.servers[a])->0)->0;
         &&& k.modern ==> t.newest == k.tuple
-        &&& !below(k.modern, k.tuple, t.newest) || !k.modern && (!whole(k.tuple) || half_told(w.journal.state().trusted))
+        &&& !below(k.modern, k.tuple, t.newest) || !k.modern && (!whole(k.tuple) || after_half(w.journal.state().trusted))
     }
 }
 
