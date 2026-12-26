@@ -1,43 +1,45 @@
-tree 15dda99ef8aa80eb24ab181798b6cf24911254ab
+tree 5375ae72f1e9738d71223926228d525406159d9d
 Verus
   Version: 0.2026.12.20.7c69201
   Profile: release
   Platform: linux_x86_64
   Toolchain: 1.100.1-x86_64-unknown-linux-gnu (overridden by environment variable RUSTUP_TOOLCHAIN)
 
-reflex d1bdcf1d511ec929074ebd1f642cd07c3105865c
-case 15dda99ef8aa80eb24ab181798b6cf24911254ab
-verification results:: 601 verified, 0 errors
-verification results:: 601 verified, 0 errors
-1758 functions
-61 public functions of the port, each with its contract in contracts.rs, and 7 constants, each with its value there
-118 parts of 31 types, each with its type in published.rs
-## sdam: 7 steps (vocabulary: inv `::worker::impl&%\d+::inv$`, growth ['log_grows'], send ['sent_gains', 'sent_same'], recv ['recvd_gains', 'recvd_same'])
+reflex 81499eeb5f1a1d9a826f399fa8e6a899605b407c
+case 5375ae72f1e9738d71223926228d525406159d9d
+verification results:: 616 verified, 0 errors
+verification results:: 616 verified, 0 errors
+1793 functions
+63 public functions of the port, each with its contract in contracts.rs, and 7 constants, each with its value there
+121 parts of 31 types, each with its type in published.rs
+## sdam: 8 steps (vocabulary: inv `::worker::impl&%\d+::inv$`, growth ['log_grows'], send ['sent_gains', 'sent_same'], recv ['recvd_gains', 'recvd_same'])
 
 | step | inv | growth | send | recv | where |
 |---|---|---|---|---|---|
-| `advance_cluster_time` | `inv` | `log_grows` | `sent_gains` | `recvd_gains` | `src/ports/sdam/worker.rs:369` |
-| `handle` | `inv` | `log_grows` | `sent_gains`, `sent_same` | `recvd_gains` | `src/ports/sdam/worker.rs:384` |
-| `mark_server_as_unknown` | `inv` | `log_grows` | `sent_gains` | `recvd_gains` | `src/ports/sdam/worker.rs:336` |
-| `select_server` | `inv` | `log_grows` | `sent_gains` | `recvd_gains` | `src/ports/sdam/worker.rs:482` |
-| `start` | `inv` | `log_grows` | `sent_same` | `recvd_gains` | `src/ports/sdam/worker.rs:419` |
-| `sync_hosts` | `inv` | `log_grows` | `sent_gains` | `recvd_gains` | `src/ports/sdam/worker.rs:353` |
-| `update_server` | `inv` | `log_grows` | `sent_gains` | `recvd_gains` | `src/ports/sdam/worker.rs:310` |
+| `advance_cluster_time` | `inv` | `log_grows` | `sent_gains` | `recvd_gains` | `src/ports/sdam/worker.rs:402` |
+| `handle` | `inv` | `log_grows` | `sent_gains`, `sent_same` | `recvd_gains` | `src/ports/sdam/worker.rs:417` |
+| `mark_server_as_unknown` | `inv` | `log_grows` | `sent_gains` | `recvd_gains` | `src/ports/sdam/worker.rs:369` |
+| `observe_latest` | `inv` | `log_grows` | `sent_gains` | `recvd_gains` | `src/ports/sdam/worker.rs:515` |
+| `select_server` | `inv` | `log_grows` | `sent_gains` | `recvd_gains` | `src/ports/sdam/worker.rs:532` |
+| `start` | `inv` | `log_grows` | `sent_same` | `recvd_gains` | `src/ports/sdam/worker.rs:452` |
+| `sync_hosts` | `inv` | `log_grows` | `sent_gains` | `recvd_gains` | `src/ports/sdam/worker.rs:386` |
+| `update_server` | `inv` | `log_grows` | `sent_gains` | `recvd_gains` | `src/ports/sdam/worker.rs:343` |
 
 I/O-like definitions the postconditions reach: arrow_Send_0, client_max_wire_version, client_min_wire_version, client_sends, io_ok, io_same, recvd_gains, sends_between, sent_gains, sent_same, told, wire
 
 step contracts: no new gap (0 listed)
-audit surface matches the index (336 items, 27 roots, 21 entry points, 11 host-trait methods)
-sdam: StateMatch format ok (5 fields: 3 code, 2 replay, 0 mixed)
+audit surface matches the index (355 items, 29 roots, 25 entry points, 11 host-trait methods)
+sdam: StateMatch format ok (6 fields: 3 code, 3 replay, 0 mixed)
 | `Client` field | Source | View reads | Tie | Clauses, when, relation |
 |---|---|---|---|---|
 | `is_set` | code | `is_set(self.topology_description@)` | | |
 | `newest` | code | `self.topology_description@.newest` | | |
 | `primaries` | code | `primaries(self.topology_description@)` | | |
 | `trusted` | replay | `self.journal.state().trusted` | `state_match` | `trusted`: every claim that was believed. when: always. relation: the greatest of them is `newest`, which the code has. |
-| `writes` | replay | `self.journal.state().writes` | `state_match` | `writes`: every operation that asked for the primary and got a server. when: always. relation: each got one that was in `primaries` then. |
+| `looks` | replay | `self.journal.state().looks` | `state_match` | `looks`: what each copy of the description that was taken shows. when: always. relation: `saw_all`, on the history. The copies are with the operations. |
+| `writes` | replay | `self.journal.state().writes` | `state_match` | `writes`: every operation that asked for the primary and got a server. when: always. relation: each got one that was in the `primaries` of its look. |
 trusted manifest ok: 0 trusted items in 0 lines, all listed with a reason
 trusted manifest ok: 0 trusted items in 0 lines, all listed with a reason
 ghost fields: 9 in 1 cases, every one with a kind
 io boundary: 2 record fields, 2 extensions, 2 fresh records, 5 calls of listed crossings, 0 raw hand-overs, 0 row-tagged readings over 1 case(s) (sdam); not yet on IoRec: none; no violation
-exit=0 wall=104s
+exit=0 wall=112s
