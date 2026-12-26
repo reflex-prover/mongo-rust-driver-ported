@@ -17,7 +17,7 @@ history has all that the host said.
 
 - `Worker::state_match` ties the model's client to the description. The clauses are also stated on the description itself.
 - The references are functions of what crossed the host's boundary: each operation in the history holds the reply, the address and the time as they were given.
-- [published.rs](../../../src/ports/sdam/published.rs) spells out every definition the theorem is written with, so none can be weakened alone. `theorem_stated` and
+- [published.rs](../../../src/ports/sdam/published.rs) spells out every definition of the port that the theorem is written with, so none of these can be weakened alone. The specification's own definitions are not repeated there, but for those that tie the standard's table to the model: they are for a person to read ([spec.md](spec.md), [audit-surface.md](audit-surface.md)). `theorem_stated` and
   `operations_stated` restate the theorem with its premises written out.
 - [contracts.rs](../../../src/ports/sdam/contracts.rs) states each public function's contract a second time and calls it, so a contract cannot be weakened, nor its precondition
   strengthened, in the port alone. It also states what is asked of the host a second time, and `Plain` is a host that meets it. And it makes each input from the types of

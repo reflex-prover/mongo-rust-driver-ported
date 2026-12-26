@@ -138,8 +138,12 @@
   ]
  },
  "the start may add any server as the load balancer": {
-  "errors": 1,
+  "errors": 2,
   "at": [
+   [
+    "ports/sdam/exec_bridge.rs",
+    "ensures all_held(w, seq![]),"
+   ],
    [
     "ports/sdam/published.rs",
     "opened(n, &o, h) == (h[0].op == (Op::Start { settings: o@ }) && if o.load_balanced == Some(true) && o.hosts@.len() > 0 {"
@@ -152,6 +156,15 @@
    [
     "ports/sdam/worker.rs",
     "self.close(Ghost(was), Ghost(Op::Failed { at, failure: error@ }));"
+   ]
+  ]
+ },
+ "a copy of the description is taken with no record": {
+  "errors": 1,
+  "at": [
+   [
+    "ports/sdam/worker.rs",
+    "self.close(Ghost(was), Ghost(Op::Look));"
    ]
   ]
  },
@@ -815,11 +828,46 @@
   "at": [
    [
     "ports/sdam/published.rs",
-    "all_done(f, h) == (h.len() > 0 && h[0].op is Start && forall|k: int| 0 <= k < h.len() ==> does(f, #[trigger] before(h, k), h[k].op, h[k].said, h[k].left)),"
+    "all_done(f, h) == (h.len() > 0 && h[0].op is Start && (forall|k: int| 0 <= k < h.len() ==> does(f, #[trigger] before(h, k), h[k].op, h[k].said, h[k].left))"
    ],
    [
     "ports/sdam/worker.rs",
     "assert forall|k: int| 0 <= k < g.len() implies does(f, #[trigger] before(g, k), g[k].op, g[k].said, g[k].left) by {"
+   ]
+  ]
+ },
+ "the claim forgets that a selection goes by a copy that was taken": {
+  "errors": 2,
+  "at": [
+   [
+    "ports/sdam/published.rs",
+    "all_done(f, h) == (h.len() > 0 && h[0].op is Start && (forall|k: int| 0 <= k < h.len() ==> does(f, #[trigger] before(h, k), h[k].op, h[k].said, h[k].left))"
+   ],
+   [
+    "ports/sdam/worker.rs",
+    "assert forall|k: int| 0 <= k < g.len() implies went_by(#[trigger] g.take(k), g[k].op) by {"
+   ]
+  ]
+ },
+ "the claim forgets which copy a selection goes by": {
+  "errors": 1,
+  "at": [
+   [
+    "ports/sdam/published.rs",
+    "went_by(h, op) == (match op { Op::Select { by, shown, criteria, avoid, servers, choice } => by < looked(h).len() && looked(h)[by as int] == shown, _ => true }),"
+   ]
+  ]
+ },
+ "the looks in the log need not show the copies": {
+  "errors": 2,
+  "at": [
+   [
+    "ports/sdam/published.rs",
+    "saw_all(looks, s) && 0 <= i < s.len() ==> looks[i].is_set == is_set(s[i]) && looks[i].primaries == primaries(s[i]),"
+   ],
+   [
+    "ports/sdam/worker.rs",
+    "proof { if used@ == sel::for_write() { write_is_allowed(t, avoided(deprioritized), was.fixed().limits, a, was.journal.state(), by); } }"
    ]
   ]
  },
@@ -1246,11 +1294,101 @@
   "at": [
    [
     "protocol/Sdam/elections.rs",
-    "ensures holds(client_after(s, e)), newest_grows(s, client_after(s, e)),"
+    "assert forall|i: int| 0 <= i < t.writes.len() implies #[trigger] by_look(t, i) by {"
    ],
    [
     "protocol/Sdam/system.rs",
-    "else { assert(c.primaries.contains_key(d.writes[j].to)); won_stays(g, w, v, i, e, d.writes[j].to, d.writes[j].claim); }"
+    "assert(look_won(g, w, l) && l.primaries.contains_key(d.writes[j].to));"
+   ]
+  ]
+ },
+ "the model lets a write go only to the primary held when it is sent": {
+  "errors": 4,
+  "at": [
+   [
+    "protocol/Sdam/elections.rs",
+    "assert forall|i: int| 0 <= i < t.writes.len() implies #[trigger] by_look(t, i) by {"
+   ],
+   [
+    "protocol/Sdam/elections.rs",
+    "ensures ({"
+   ],
+   [
+    "protocol/Sdam/elections.rs",
+    "holds_step(s5, events[5]);"
+   ],
+   [
+    "protocol/Sdam/link.rs",
+    "ensures client_can(c, Event::Write { to: a, by }),"
+   ],
+   [
+    "protocol/Sdam/system.rs",
+    "assert(look_won(g, w, l) && l.primaries.contains_key(d.writes[j].to));"
+   ]
+  ]
+ },
+ "the model lets a write go by no look": {
+  "errors": 2,
+  "at": [
+   [
+    "protocol/Sdam/elections.rs",
+    "assert forall|i: int| 0 <= i < t.writes.len() implies #[trigger] by_look(t, i) by {"
+   ],
+   [
+    "protocol/Sdam/elections.rs",
+    "if i < s.writes.len() { assert(by_look(s, i)); } else { assert(look_ok(s, s.looks[t.writes[i].by as int])); }"
+   ],
+   [
+    "protocol/Sdam/system.rs",
+    "assert(look_won(g, w, l) && l.primaries.contains_key(d.writes[j].to));"
+   ]
+  ]
+ },
+ "a look of the model does not see the primaries": {
+  "errors": 3,
+  "at": [
+   [
+    "ports/sdam/worker.rs",
+    "ensures self.did(&was, op), self.topology_description == old(self).topology_description, self.journal == old(self).journal, self.host == old(self).host,"
+   ],
+   [
+    "protocol/Sdam/elections.rs",
+    "assert(s2.looks[0].primaries == s1.primaries);"
+   ],
+   [
+    "protocol/Sdam/system.rs",
+    "else { assert(look_won(g, w, d.looks[j])) by { assert(d.looks[j].primaries == c.primaries); } }"
+   ]
+  ]
+ },
+ "a look of the model counts no claims": {
+  "errors": 1,
+  "at": [
+   [
+    "protocol/Sdam/elections.rs",
+    "assert forall|i: int| 0 <= i < t.looks.len() implies look_ok(t, #[trigger] t.looks[i]) by {"
+   ],
+   [
+    "protocol/Sdam/elections.rs",
+    "ensures holds(client_after(s, e)), newest_grows(s, client_after(s, e)),"
+   ]
+  ]
+ },
+ "the example of a late write has the write go to the later primary": {
+  "errors": 1,
+  "at": [
+   [
+    "protocol/Sdam/elections.rs",
+    "ensures ({"
+   ]
+  ]
+ },
+ "assert(false) at the end of late_write": {
+  "errors": 1,
+  "at": [
+   [
+    "protocol/Sdam/elections.rs",
+    "assert(false);"
    ]
   ]
  },
@@ -1465,6 +1603,15 @@
   ]
  },
  "assert(false) at the end of Worker::advance_cluster_time": {
+  "errors": 1,
+  "at": [
+   [
+    "ports/sdam/worker.rs",
+    "proof { assert(false); }"
+   ]
+  ]
+ },
+ "assert(false) at the end of Worker::observe_latest": {
   "errors": 1,
   "at": [
    [
@@ -1713,7 +1860,7 @@
    ],
    [
     "ports/sdam/worker.rs",
-    "assert(does(was.fixed(), t, op, said(&was.host, &self.host), t));"
+    "assert(does(was.fixed(), was.topology_description@, op, said(&was.host, &self.host), was.topology_description@));"
    ]
   ]
  },
@@ -2141,7 +2288,7 @@
   "errors": 0,
   "at": [],
   "gate": [
-   "gate: published.rs: Verus did not see 38 of its functions, values_whole first"
+   "gate: published.rs: Verus did not see 39 of its functions, values_whole first"
   ]
  },
  "port: a new constant is not the port that a server listens on": {
@@ -2183,7 +2330,7 @@
   "at": [
    [
     "ports/sdam/worker.rs",
-    "proof { if used@ == sel::for_write() { write_is_allowed(t, avoided(deprioritized), was.fixed().limits, a, was.journal.state()); } }"
+    "proof { if used@ == sel::for_write() { write_is_allowed(t, avoided(deprioritized), was.fixed().limits, a, was.journal.state(), by); } }"
    ],
    [
     "ports/sdam/worker.rs",
@@ -2493,6 +2640,118 @@
    [
     "ports/sdam/server.rs",
     "ensures only_names(old(host), host, listed_names(hello_of(self@)->0).len()), match r {"
+   ]
+  ]
+ },
+ "port: a selection goes by the worker's description, not by the operation's copy": {
+  "errors": 2,
+  "at": [
+   [
+    "ports/sdam/exec_bridge.rs",
+    "assert(w.did(&was, op));"
+   ],
+   [
+    "ports/sdam/worker.rs",
+    "proof { if used@ == sel::for_write() { write_is_allowed(t, avoided(deprioritized), was.fixed().limits, a, was.journal.state(), by); } }"
+   ],
+   [
+    "ports/sdam/worker.rs",
+    "self.close(Ghost(was), Ghost(op));"
+   ]
+  ]
+ },
+ "port: a selection asks that no message came since the copy was taken": {
+  "errors": 2,
+  "at": [
+   [
+    "ports/sdam/contracts.rs",
+    "x.select_server(state, Ghost(by), criteria, servers, deprioritized)"
+   ],
+   [
+    "ports/sdam/exec_bridge.rs",
+    "let r = w.select_server(&held[by], Ghost(by as nat), criteria.as_ref(), &servers, deprioritized.as_ref());"
+   ]
+  ]
+ },
+ "port: a selection asks for the newest of the copies": {
+  "errors": 2,
+  "at": [
+   [
+    "ports/sdam/contracts.rs",
+    "x.select_server(state, Ghost(by), criteria, servers, deprioritized)"
+   ],
+   [
+    "ports/sdam/exec_bridge.rs",
+    "let r = w.select_server(&held[by], Ghost(by as nat), criteria.as_ref(), &servers, deprioritized.as_ref());"
+   ]
+  ]
+ },
+ "port: the run asks that an operation chooses before anything else comes": {
+  "errors": 2,
+  "at": [
+   [
+    "ports/sdam/contracts.rs",
+    "proof { assert forall|i: int| 0 <= i < inputs@.len() implies #[trigger] has_copy(inputs@, i) by { let input = inputs@[i]; } }"
+   ],
+   [
+    "ports/sdam/published.rs",
+    "has_copy(all, k) == (all[k] is Select ==> all[k]->by < copies(all.take(k))),"
+   ]
+  ]
+ },
+ "port: the run chooses by the newest copy, whichever the operation has": {
+  "errors": 1,
+  "at": [
+   [
+    "ports/sdam/published.rs",
+    "i.is(n, op) == (match i {"
+   ]
+  ]
+ },
+ "port: the copy is the one before, as long as there is a primary in it": {
+  "errors": 4,
+  "at": [
+   [
+    "ports/sdam/published.rs",
+    "e.host == f.host && e.topology_description == f.topology_description && e.journal == f.journal && e.history == f.history ==> e == f,"
+   ],
+   [
+    "ports/sdam/published.rs",
+    "w.inv() == (w.topology_description.ok(w.host.names()) && sound(w.topology_description@) && w.journal.inv() && w.state() == w.journal.state()"
+   ],
+   [
+    "ports/sdam/worker.rs",
+    "ensures self.did(&was, op), self.topology_description == old(self).topology_description, self.journal == old(self).journal, self.host == old(self).host,"
+   ],
+   [
+    "ports/sdam/worker.rs",
+    "r@ == self.topology_description@, self.gave(&r, looked(old(self).history@@).len()), self.topology_description == old(self).topology_description,"
+   ]
+  ]
+ },
+ "port: a copy has the servers alone, and says nothing of one that the driver cannot talk to": {
+  "errors": 2,
+  "at": [
+   [
+    "ports/sdam/contracts.rs",
+    "r@ == x@, r.local_threshold == x.local_threshold, r.heartbeat_freq == x.heartbeat_freq, r.srv_max_hosts == x.srv_max_hosts, r.servers.inv(),"
+   ],
+   [
+    "ports/sdam/worker.rs",
+    "r@ == self.topology_description@, self.gave(&r, looked(old(self).history@@).len()), self.topology_description == old(self).topology_description,"
+   ]
+  ]
+ },
+ "port: a copy has the default latency window": {
+  "errors": 2,
+  "at": [
+   [
+    "ports/sdam/contracts.rs",
+    "r@ == x@, r.local_threshold == x.local_threshold, r.heartbeat_freq == x.heartbeat_freq, r.srv_max_hosts == x.srv_max_hosts, r.servers.inv(),"
+   ],
+   [
+    "ports/sdam/worker.rs",
+    "r@ == self.topology_description@, self.gave(&r, looked(old(self).history@@).len()), self.topology_description == old(self).topology_description,"
    ]
   ]
  }

@@ -58,8 +58,9 @@ So a write can go to the primary of an older election after the client has trust
 3. Operation 1 chooses by its copy, and writes to A.
 
 `late_write` in [elections.rs](../../../src/protocol/Sdam/elections.rs) proves that the model has this run, with true replies and all servers from 6.0 on. `recovery.sh` shows it on the unmodified driver, with its own
-worker and channel. It is `not proved` because it is false of the driver, and it is no finding: the standard wants descriptions to be immutable, so that readers "can simply acquire a reference to the current
-one and read it" (SDAM, "Immutable data"). In the driver the time is short, since nothing waits between the two steps. Each further attempt of an operation takes a new copy, and so does a retry.
+worker and channel. It is `not proved` because it is false of the driver, and it is no finding: the standard allows it. It says that drivers should treat descriptions as immutable, so that readers "can simply acquire a reference to the current
+one and read it, without holding a lock that would block a monitor from making further updates" (SDAM, "Immutable data"). Its example of a selection holds one lock over both steps, and it leaves drivers "free to
+implement whatever concurrency model best suits their design" (Server Selection, "Multi-threaded server selection implementation"). In the driver the time is short, since nothing waits between the two steps. Each further attempt of an operation takes a new copy, and so does a retry.
 
 **What 3b by tuples says** (`no_older_write`). Take the primaries that the client had trusted when the operation of a write looked. If all are from 6.0 on, the tuple of the primary that got the write is below none of theirs, with
 electionId first. If all are from before 6.0, and each reported both halves, it is below none of theirs, with setVersion first.

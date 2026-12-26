@@ -6,7 +6,7 @@ The specification has not been reviewed by a person.
 
 ## Claim
 
-Verus accepts the port and rejects these 216 named controls, under the [host contract](docs/ghost-log/sdam/host-contract.md). It accepts 17 more wrong versions, and the gates of
+Verus accepts the port and rejects these 235 named controls, under the [host contract](docs/ghost-log/sdam/host-contract.md). It accepts 17 more wrong versions, and the gates of
 `check.sh` stop those. So what these 17 are about is checked, and not proved.
 
 The port is how the MongoDB Rust driver at `fcbb705d` keeps its view of a deployment and picks a server for an operation: the description of the topology and its updates, and one attempt of
@@ -22,7 +22,7 @@ between. For any replies, in any order, late or repeated, the clauses of the [pr
    - all from before 6.0, and each reported both halves of the pair: the pair is not below that of any of them, in the order of those versions, with setVersion first. This is not the order of the elections;
    - any other client: nothing.
 
-- **Not proved,** since it is false of the driver and of the standard: that a write does not go to an older election's primary when the client has trusted a newer one after the operation looked. Then the write can go to the old
+- **Not proved,** since it is false of the driver, and the standard allows it to be: that a write does not go to an older election's primary when the client has trusted a newer one after the operation looked. Then the write can go to the old
   primary, even after another operation has written to the new one. `late_write` in [elections.rs](src/protocol/Sdam/elections.rs) proves that the model has this run, and `recovery.sh` shows it on the unmodified driver. The
   row's Property ("no oscillation to an older election's primary") does not mention this case. A person should decide whether the clause, read this way, is what was meant.
 - **Not proved,** since it is false of the standard itself:
@@ -31,9 +31,8 @@ between. For any replies, in any order, late or repeated, the clauses of the [pr
     has trusted from its start on, a client that lives through a rolling upgrade to 6.0 stays outside until it is started anew. The [property map](docs/ghost-log/sdam/property-map.md) has an example.
     After the upgrade the standard does keep the primaries from 6.0 on in order among themselves. That part is true of it, and the theorem does not say it.
 - **Premises.** Clauses 1 and 2, and clause 3 by pairs, have none on the servers or the network: the conditions in clause 3 are about what the client has trusted. Clause 3 by elections needs more: every reply
-  comes from a member of the set that tells the truth about itself and answers only under its own address; an address leads to the same member for the whole run; and electionIds grow with the term,
-  which is the protocol's own rule.
-  And no two calls of the client overlap, where an update, a look and a choice are a call each. Why the driver's tasks fit that is an argument on paper ([host contract](docs/ghost-log/sdam/host-contract.md), "Tasks that overlap").
+  comes from a member of the set that tells the truth about itself and answers only under its own address; the list of members is fixed, and an address leads to the same member for the whole run;
+  electionIds grow with the term, which is the protocol's own rule; and no two calls of the client overlap, where an update, a look and a choice are a call each. Why the driver's tasks fit that is an argument on paper ([host contract](docs/ghost-log/sdam/host-contract.md), "Tasks that overlap").
 - **Shape:** several nodes yes, interleaving yes, restart no. The ticket library is not used ([why](docs/ghost-log/sdam/property-map.md)).
 - **`source: code` clauses**, where the standard is silent or the driver differs from it: what is left of an update that a bad host name ends; a server that does not report `me`; the logical
   session timeout, which is only ever lowered (F5), and the support for transactions that follows from it; load balancing; a user's own test of a server; the primary's staleness in mode
@@ -53,7 +52,7 @@ Those of [spec.md](docs/ghost-log/sdam/spec.md#assumptions-and-omissions). The o
 - An aggregation with `$out` or `$merge`, and a command of the user's own, count as reads if the selection is given another read preference. For the first two the driver puts the primary in its place
   while a server from before 5.0 is there. That step is before the port, and not in the claim.
 - A write goes to an address. If the address has come to lead to another member (a changed DNS entry, a replaced host), clause 3 by elections says nothing of who gets the write.
-- A stale primary can still get a write if the client has not heard of the later election, or has heard of it only after the operation looked. That is so in the standard too.
+- A stale primary can still get a write if the client has not heard of the later election, or has heard of it only after the operation looked. The standard allows both.
 - What comes after the choice, such as the wait for a connection, is outside, so nothing says how old the choice is when the write is sent.
 - How long a call takes is not claimed, beyond that it ends and how often it asks the host.
 
@@ -62,7 +61,7 @@ Those of [spec.md](docs/ghost-log/sdam/spec.md#assumptions-and-omissions). The o
 `scripts/sdam/negative_controls.py` changes a copy of the case and runs Verus. [controls.py](scripts/sdam/controls.py) and [wrong_ports.py](scripts/sdam/wrong_ports.py) name the changes;
 [expected.json](scripts/sdam/expected.json) has the error that each has to give.
 
-- Verus rejects 216: upstream's code put back at each fix, a wrong step in each clause, records that do not match what crossed, weaker definitions and contracts, a weaker model, `assert(false)`
+- Verus rejects 235: upstream's code put back at each fix, a wrong step in each clause, records that do not match what crossed, selections that go by another copy than the operation's, weaker definitions and contracts, a weaker model, `assert(false)`
   at the end of the theorems and the entry points, and the wrong ports of the reviews.
 - The gates stop 17 that Verus accepts: code that differs from build to build, a public function, constant or type that no statement speaks of, a trait, an attribute or a function of std or
   vstd that is not on the lists, a function that calls itself, and proofs that take something on faith.

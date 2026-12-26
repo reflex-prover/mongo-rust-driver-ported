@@ -701,6 +701,13 @@ ROUND_3 = [
             srv_max_hosts: options.srv_max_hosts,
             primary_address: None,
 """),
+        (T, """            servers,
+            srv_max_hosts: self.srv_max_hosts,
+""",
+         """            servers,
+            srv_max_hosts: self.srv_max_hosts,
+            primary_address: match &self.primary_address { Some(a) => Some(a.clone()), None => None },
+"""),
         (T, """        let ghost t1 = self@;
         proof { assert(t1 == (Topology { set_name: h.set_name, ..old(self)@ })); }
 """,

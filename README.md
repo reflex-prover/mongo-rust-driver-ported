@@ -16,7 +16,7 @@ The mongo-rust-driver case of [ReFlex](https://github.com/reflex-prover/reflex).
   address, the members of the set are fixed, and electionIds grow with the term.
 
 **What this leaves open.** If the driver hears of a newer primary between an operation's look and its write, the write can still go to the
-old one. That is so in the driver and in the standard. And for a client that has ever trusted a primary from before 6.0 the last claim is not
+old one. That is so in the driver, and the standard allows it. And for a client that has ever trusted a primary from before 6.0 the last claim is not
 made, not even after an upgrade. While both kinds are primaries in turn, the standard itself does not ensure it.
 
 The port carries six fixes, so this is a claim about the corrected port, not about upstream as it stands. The specification has not been

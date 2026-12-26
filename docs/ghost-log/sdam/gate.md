@@ -6,7 +6,7 @@ Run from a reflex checkout with this repository mounted at `cases/mongo-rust-dri
 |---|---|---|
 | `scripts/sdam/check.sh` | No forbidden attribute; ghost logs created only where `surface/ghost-sites.txt` says; the calls in `surface/top.txt` are made; `gates.py` (below); Verus on the whole case, with debug assertions and without; step contracts, StateMatch, ghost fields and I/O boundary; the trusted manifest is empty; `audit-surface.md` is current | `check.log` |
 | `scripts/sdam/negative_controls.py --evidence FILE` | Each named wrong version (`controls.py`) is rejected by Verus with the error it names, or verifies and is stopped by the gate it names; each alternative fix verifies | `negative-controls.txt` |
-| `scripts/sdam/diff.sh` | The port and unmodified upstream agree on 20,000 random histories, after every step; the port passes the standard's test files; the host keeps its contract | `diff.log` |
+| `scripts/sdam/diff.sh` | The port and unmodified upstream agree on 20,000 random histories, after every step and on every selection, by new copies of the description and by older ones; the port passes the standard's test files; the host keeps its contract | `diff.log` |
 | `scripts/sdam/port_diff.sh` | Each function that differs from upstream carries a tag and has a row in `port-audit.md` | `port_diff.log` |
 | `scripts/sdam/recovery.sh` | Upstream, at the pin and at head, behaves on each recovery path and finding as the documents say | `recovery.log` |
 | `scripts/ci_local.sh lint` (reflex) | Reflex's own lints, with this case mounted | `ci_lint.log` |

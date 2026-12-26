@@ -71,8 +71,8 @@ exceptions for primaries from before 6.0: [property-map.md](property-map.md), an
   address, and the claim takes the member that gets it to be the one that answered there.
 - **How members vote and what they do with a write** is not modeled. The claim is about which server a write is sent to, not whether it is accepted or lasts.
 - **A stale primary can still get a write** in two ways. The client may not have heard of the later election; that is so in the standard too. Or it has heard of it, but only after the operation took its copy of the
-  description. Clause 3 speaks of what was trusted when the operation looked, and `late_write` in `elections.rs` is a proved example of what that leaves open. The standard wants descriptions to be immutable and read
-  without a lock ("Immutable data"), so it has this too ([property-map.md](property-map.md)).
+  description. Clause 3 speaks of what was trusted when the operation looked, and `late_write` in `elections.rs` is a proved example of what that leaves open. The standard allows it: descriptions should be immutable, and readers
+  need no lock ("Immutable data"; [property-map.md](property-map.md)).
 - **After the choice** nothing is said: not how long an operation waits for a connection, nor when its write is on the wire.
 - **The calls of the client do not overlap** (`timing_ok`). A call is one update, one look or one choice, and others may come between the look and the choice of an operation. That upstream's tasks do what some such order does
   is an argument on paper ([host-contract.md](host-contract.md), "Tasks that overlap").
