@@ -77,7 +77,7 @@ how the code's values read as the spec's (the meaning of every comparison the th
 | `view` | `src/ports/sdam/types.rs:301` | 13 |  |
 | `view` | `src/ports/sdam/topology.rs:20` | 10 |  |
 | `state` | `src/ports/sdam/worker.rs:201` | 9 | The state of the model's client, read off the code. |
-| `view` | `src/ports/sdam/server.rs:67` | 8 |  |
+| `view` | `src/ports/sdam/server.rs:85` | 8 |  |
 | `view` | `src/ports/sdam/topology.rs:57` | 8 |  |
 | `view` | `src/ports/sdam/topology.rs:36` | 7 |  |
 | `view` | `src/ports/sdam/server.rs:37` | 6 |  |
@@ -127,7 +127,7 @@ the invariant tying the code to the log and the log to the spec (`Couple`), with
 | `all_said` | `src/ports/sdam/worker.rs:114` | 5 | What the host said during all of them. |
 | `opened` | `src/ports/sdam/worker.rs:523` | 5 | The operations of the start: the settings, and in a load-balanced topology its one server. |
 | `all_done` | `src/ports/sdam/worker.rs:105` | 4 |  |
-| `ok` | `src/ports/sdam/server.rs:77` | 4 | A type other than Unknown and LoadBalancer comes from a reply, and the address is in lower case. |
+| `ok` | `src/ports/sdam/server.rs:95` | 4 | A type other than Unknown and LoadBalancer comes from a reply, and the address is in lower case. |
 | `ok` | `src/ports/sdam/topology.rs:102` | 4 | Every server is filed under its own address, in lower case. |
 | `inv` | `src/ports/sdam/types.rs:340` | 3 | No address twice. |
 | `ok` | `src/ports/sdam/exec_bridge.rs:114` | 3 |  |

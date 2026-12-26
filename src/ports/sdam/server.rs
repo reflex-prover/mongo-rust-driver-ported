@@ -63,6 +63,24 @@ pub struct ServerDescription {
     pub reply: Result<Option<HelloReply>, Error>,
 }
 
+/// If every listed name was parsed, in order, these are the servers that the reply lists.
+proof fn all_are_listed(n: Names, h: crate::protocol::Sdam::hello::Hello, known: Seq<ServerAddress>)
+    requires parsed(n, listed_names(h), known),
+    ensures
+        names_parse(n, h), addrs(known) == listed_servers(n, h), known.len() == listed_names(h).len(),
+        forall|i: int| 0 <= i < known.len() ==> lowered(n, (#[trigger] known[i])@) == known[i]@,
+{
+    let ts = listed_names(h);
+    assert forall|i: int| 0 <= i < known.len() implies lowered(n, (#[trigger] known[i])@) == known[i]@ by { let t = ts[i]; assert((n.parse)(t) == Some(known[i]@)); }
+    assert forall|x: Addr| addrs(known).contains(x) <==> #[trigger] named(n, ts).contains(x) by {
+        addrs_has(known, x);
+        named_is(n, ts, x);
+        if addrs(known).contains(x) { let i = choose|i: int| 0 <= i < known.len() && (#[trigger] known[i])@ == x; assert((n.parse)(ts[i]) == Some(x)); }
+        if named(n, ts).contains(x) { let i = choose|i: int| 0 <= i < ts.len() && (n.parse)(#[trigger] ts[i]) == Some(x); assert(known[i]@ == x); }
+    }
+    assert(addrs(known) =~= named(n, ts));
+}
+
 impl ServerDescription {
     pub open spec fn view(&self) -> Server {
         Server {
@@ -185,6 +203,7 @@ impl ServerDescription {
             Err(e) => !names_parse(host.names(), hello_of(self@)->0) && e@ == (Failure { cause: Cause::BadName, topology_version: None }),
         },
     {
+        hide(parsed); hide(names_parse); hide(one_is_no_name); hide(listed_servers);
         let ghost n = host.names();
         let ghost h = hello_of(self@)->0;
         let mut known: Vec<ServerAddress> = Vec::new();
@@ -195,24 +214,14 @@ impl ServerDescription {
             proof {
                 assert(known@ =~= Seq::empty());
                 assert(listed_names(h) =~= a + b + c);
-                lemma_parts(n, a, b, c);
+                three_lists(n, h, a, b, c);
             }
             if !parse_all(host, &reply.command_response.hosts, &mut known, Ghost(Seq::empty())) { return Err(Error::new(ErrorKind::InvalidAddress)); }
             if !parse_all(host, &reply.command_response.passives, &mut known, Ghost(a)) { return Err(Error::new(ErrorKind::InvalidAddress)); }
             if !parse_all(host, &reply.command_response.arbiters, &mut known, Ghost(a + b)) { return Err(Error::new(ErrorKind::InvalidAddress)); }
             proof {
-                let ts = listed_names(h);
-                assert(ts =~= a + b + c);
-                assert(parsed(n, ts, known@));
-                assert(names_parse(n, h));
-                assert forall|i: int| 0 <= i < known@.len() implies lowered(n, (#[trigger] known@[i])@) == known@[i]@ by { let t = ts[i]; assert((n.parse)(t) == Some(known@[i]@)); }
-                assert forall|x: Addr| addrs(known@).contains(x) <==> #[trigger] named(n, ts).contains(x) by {
-                    addrs_has(known@, x);
-                    named_is(n, ts, x);
-                    if addrs(known@).contains(x) { let i = choose|i: int| 0 <= i < known@.len() && (#[trigger] known@[i])@ == x; assert((n.parse)(ts[i]) == Some(x)); }
-                    if named(n, ts).contains(x) { let i = choose|i: int| 0 <= i < ts.len() && (n.parse)(#[trigger] ts[i]) == Some(x); assert(known@[i]@ == x); }
-                }
-                assert(addrs(known@) =~= named(n, ts));
+                assert(listed_names(h) =~= a + b + c);
+                all_are_listed(n, h, known@);
             }
         }
         Ok(known)
@@ -383,7 +392,7 @@ fn parse_all<H: Host>(host: &mut H, given: &Option<Vec<String>>, known: &mut Vec
     ensures
         only_names(old(host), host, listed(list(*given)).len()),
         r ==> parsed(host.names(), before + listed(list(*given)), known@),
-        !r ==> exists|i: int| 0 <= i < listed(list(*given)).len() && (host.names().parse)(#[trigger] listed(list(*given))[i]) is None,
+        !r ==> one_is_no_name(host.names(), listed(list(*given))),
 {
     let ghost all = listed(list(*given));
     match given {
@@ -418,14 +427,21 @@ pub open spec fn parsed(n: Names, ts: Seq<Text>, v: Seq<ServerAddress>) -> bool 
     &&& forall|i: int| 0 <= i < ts.len() ==> (n.parse)(#[trigger] ts[i]) == Some(v[i]@) && lowered(n, v[i]@) == v[i]@
 }
 
-proof fn lemma_parts(n: Names, a: Seq<Text>, b: Seq<Text>, c: Seq<Text>)
+/// One of `ts` names no server.
+pub open spec fn one_is_no_name(n: Names, ts: Seq<Text>) -> bool { exists|i: int| 0 <= i < ts.len() && (n.parse)(#[trigger] ts[i]) is None }
+
+/// At first nothing is parsed, and one bad name in any of the three lists is one in the reply.
+proof fn three_lists(n: Names, h: crate::protocol::Sdam::hello::Hello, a: Seq<Text>, b: Seq<Text>, c: Seq<Text>)
+    requires listed_names(h) == a + b + c,
     ensures
-        Seq::<Text>::empty() + a == a,
-        forall|i: int| 0 <= i < a.len() && (n.parse)(#[trigger] a[i]) is None ==> (n.parse)((a + b + c)[i]) is None,
-        forall|i: int| 0 <= i < b.len() && (n.parse)(#[trigger] b[i]) is None ==> (n.parse)((a + b + c)[a.len() + i]) is None,
-        forall|i: int| 0 <= i < c.len() && (n.parse)(#[trigger] c[i]) is None ==> (n.parse)((a + b + c)[a.len() + b.len() + i]) is None,
+        parsed(n, Seq::empty(), Seq::empty()), Seq::<Text>::empty() + a == a,
+        one_is_no_name(n, a) || one_is_no_name(n, b) || one_is_no_name(n, c) ==> !names_parse(n, h),
 {
     assert(Seq::<Text>::empty() + a =~= a);
+    let all = listed_names(h);
+    if one_is_no_name(n, a) { let i = choose|i: int| 0 <= i < a.len() && (n.parse)(#[trigger] a[i]) is None; assert(all[i] == a[i]); }
+    if one_is_no_name(n, b) { let i = choose|i: int| 0 <= i < b.len() && (n.parse)(#[trigger] b[i]) is None; assert(all[a.len() + i] == b[i]); }
+    if one_is_no_name(n, c) { let i = choose|i: int| 0 <= i < c.len() && (n.parse)(#[trigger] c[i]) is None; assert(all[a.len() + b.len() + i] == c[i]); }
 }
 
 } // verus!

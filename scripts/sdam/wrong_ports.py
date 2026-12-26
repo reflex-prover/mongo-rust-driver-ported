@@ -142,7 +142,7 @@ ROUND_1 = [
     # ---- rejected from the start ----
     ("port: the primary before is filed as a secondary", [
         (T, "                    let description = ServerDescription::new_from_error(host, &addresses[i], Error::new(ErrorKind::NewerPrimary));\n",
-         """                    let mut description = match self.servers.get(&addresses[i]) { Some(server) => server.clone(), None => ServerDescription::new(&*host, &addresses[i]) };
+         """                    let mut description = match self.servers.get(&addresses[i]) { Some(server) => server.clone(), None => ServerDescription::new(host, &addresses[i]) };
                     description.server_type = ServerType::RsSecondary;
 """),
     ], "whole"),
