@@ -95,15 +95,18 @@ pub open spec fn client_start() -> Client {
 // ---- a member ----
 
 pub struct Member {
-    /// The last election it won.
-    pub term: nat,
+    /// The terms of the elections it won, in order.
+    pub terms: Seq<nat>,
     /// It has not stepped down since.
     pub leads: bool,
     /// The version of its configuration.
     pub config: int,
 }
 
-pub open spec fn member_start() -> Member { Member { term: 0, leads: false, config: 0 } }
+pub open spec fn member_start() -> Member { Member { terms: Seq::empty(), leads: false, config: 0 } }
+
+/// The term of the last election it won.
+pub open spec fn term(m: Member) -> nat { if m.terms.len() == 0 { 0 } else { m.terms.last() } }
 
 pub enum Event {
     /// The client takes in a reply. It trusts the claim in it or not, and still holds the servers in `keeps` to be what they were.
@@ -173,12 +176,12 @@ pub open spec fn client_sends(e: Event) -> Seq<Msg> {
 
 /// The reply tells what the member is: a primary, in the election it won last and with its configuration, or none.
 pub open spec fn tells(ids: Ids, m: Member, h: Hello) -> bool {
-    claim_of(h) matches Some(c) ==> m.leads && c.tuple == (Tuple { election: Some(ids(m.term)), version: Some(m.config) })
+    claim_of(h) matches Some(c) ==> m.leads && c.tuple == (Tuple { election: Some(ids(term(m))), version: Some(m.config) })
 }
 
 pub open spec fn member_can(ids: Ids, m: Member, e: Event) -> bool {
     match e {
-        Event::Win { term, config } => term > m.term,
+        Event::Win { term: new, config } => new > term(m),
         Event::Reconfigure { config } => m.leads && config > m.config,
         Event::Follow { config } => true,
         Event::Answer { at, hello } => tells(ids, m, hello),
@@ -188,7 +191,7 @@ pub open spec fn member_can(ids: Ids, m: Member, e: Event) -> bool {
 
 pub open spec fn member_after(m: Member, e: Event) -> Member {
     match e {
-        Event::Win { term, config } => Member { term, leads: true, config },
+        Event::Win { term, config } => Member { terms: m.terms.push(term), leads: true, config },
         Event::Reconfigure { config } => Member { config, ..m },
         Event::Follow { config } => Member { leads: false, config, ..m },
         _ => m,
@@ -208,6 +211,13 @@ pub open spec fn newest_of(cs: Seq<Claim>) -> Tuple
     if cs.len() == 0 { nothing() } else { newer(cs.last(), newest_of(cs.drop_last())) }
 }
 
+/// None of the claims was stale when it was trusted.
+pub open spec fn in_order(cs: Seq<Claim>) -> bool
+    decreases cs.len(),
+{
+    cs.len() == 0 || in_order(cs.drop_last()) && !stale(cs.last(), newest_of(cs.drop_last()))
+}
+
 /// Some primary reported a setVersion without an electionId.
 pub open spec fn half_told(cs: Seq<Claim>) -> bool {
     exists|k: int| 0 <= k < cs.len() && (#[trigger] cs[k]).tuple.version is Some && cs[k].tuple.election is None
@@ -218,7 +228,7 @@ pub open spec fn all_before(cs: Seq<Claim>) -> bool { forall|k: int| 0 <= k < cs
 
 pub open spec fn holds(s: Client) -> bool {
     &&& s.newest == newest_of(s.trusted)
-    &&& forall|k: int| 0 <= k < s.trusted.len() ==> !stale(#[trigger] s.trusted[k], newest_of(s.trusted.take(k)))
+    &&& in_order(s.trusted)
     &&& forall|a: Addr| #[trigger] s.primaries.contains_key(a) ==> s.is_set && s.trusted.len() > 0 && s.primaries[a] == s.trusted.last()
     &&& forall|a: Addr, b: Addr| #[trigger] s.primaries.contains_key(a) && #[trigger] s.primaries.contains_key(b) ==> a == b
     &&& forall|i: int| 0 <= i < s.writes.len() ==> 0 < (#[trigger] s.writes[i]).heard <= s.trusted.len() && s.writes[i].claim == s.trusted[s.writes[i].heard - 1]
@@ -261,15 +271,13 @@ pub proof fn holds_at_start()
 {
 }
 
-proof fn trusted_grows(cs: Seq<Claim>, c: Claim)
-    ensures
-        newest_of(cs.push(c)) == newer(c, newest_of(cs)),
-        forall|k: int| 0 <= k <= cs.len() ==> #[trigger] cs.push(c).take(k) == cs.take(k),
-        cs.push(c).take(cs.len() as int) == cs,
+proof fn in_order_before(cs: Seq<Claim>, n: int)
+    requires in_order(cs), 0 <= n <= cs.len(),
+    ensures in_order(cs.take(n)),
+    decreases cs.len(),
 {
-    assert(cs.push(c).drop_last() =~= cs);
-    assert forall|k: int| 0 <= k <= cs.len() implies #[trigger] cs.push(c).take(k) == cs.take(k) by { assert(cs.push(c).take(k) =~= cs.take(k)); }
-    assert(cs.take(cs.len() as int) =~= cs);
+    if n == cs.len() { assert(cs.take(n) =~= cs); }
+    else { assert(cs.take(n) =~= cs.drop_last().take(n)); in_order_before(cs.drop_last(), n); }
 }
 
 pub proof fn holds_step(s: Client, e: Event)
@@ -280,37 +288,37 @@ pub proof fn holds_step(s: Client, e: Event)
     if let Event::Hear { at, hello, trusts, keeps, is_set } = e {
         if trusts {
             let c = claim_of(hello)->0;
-            trusted_grows(s.trusted, c);
-            assert forall|k: int| 0 <= k < t.trusted.len() implies !stale(#[trigger] t.trusted[k], newest_of(t.trusted.take(k))) by {
-                if k < s.trusted.len() { assert(t.trusted[k] == s.trusted[k]); }
-            }
+            assert(t.trusted.drop_last() =~= s.trusted);
             assert(s.trusted.is_prefix_of(t.trusted));
         }
     }
 }
 
+proof fn not_below_chain(modern: bool, a: Tuple, b: Tuple, c: Tuple)
+    requires !below(modern, a, b), !below(modern, b, c),
+    ensures !below(modern, a, c),
+{
+}
+
 /// The newest tuple is never below any claim trusted before, if all share an order.
-proof fn newest_is_newest(cs: Seq<Claim>, k: int)
+proof fn newest_is_newest(cs: Seq<Claim>, k: int, modern: bool)
     requires
-        0 <= k < cs.len(), all_modern(cs) || all_before(cs),
-        forall|i: int| 0 <= i < cs.len() ==> !stale(#[trigger] cs[i], newest_of(cs.take(i))),
+        0 <= k < cs.len(), in_order(cs),
+        forall|i: int| 0 <= i < cs.len() ==> (#[trigger] cs[i]).modern == modern && (modern || whole(cs[i].tuple)),
     ensures
         newest_of(cs) == cs.last().tuple,
-        !below(cs.last().modern, cs.last().tuple, cs[k].tuple),
+        !below(modern, cs.last().tuple, cs[k].tuple),
     decreases cs.len(),
 {
     let p = cs.drop_last();
     let n = cs.len() - 1;
-    assert(cs.take(n) =~= p);
-    assert(!stale(cs[n], newest_of(cs.take(n))));
-    assert forall|i: int| 0 <= i < p.len() implies !stale(#[trigger] p[i], newest_of(p.take(i))) by {
-        assert(p.take(i) =~= cs.take(i)); assert(p[i] == cs[i]);
-    }
-    if all_modern(cs) { assert(all_modern(p)); } else { assert(all_before(p)); }
-    if p.len() > 0 {
-        let j = if k < n { k } else { 0 };
-        newest_is_newest(p, j);
-        assert(cs[n].modern == p.last().modern);
+    let c = cs[n];
+    assert(!stale(c, newest_of(p)));
+    if n > 0 {
+        newest_is_newest(p, if k < n { k } else { 0 }, modern);
+        assert(p.last() == cs[n - 1]);
+        assert(!below(modern, c.tuple, p.last().tuple));
+        if k < n { not_below_chain(modern, c.tuple, p.last().tuple, cs[k].tuple); }
     }
 }
 
@@ -352,9 +360,6 @@ pub proof fn holds_is_safe(s: Client)
         &&& !c.modern && whole(c.tuple) && !half_told(s.trusted) ==> s.newest == c.tuple
     }) by {
         let cs = s.trusted;
-        let n = cs.len() - 1;
-        assert(cs.take(n) =~= cs.drop_last());
-        assert(!stale(cs[n], newest_of(cs.take(n))));
         let c = cs.last();
         if !c.modern && whole(c.tuple) && !half_told(cs) { newest_is_last(cs); }
     }
@@ -367,10 +372,9 @@ pub proof fn holds_is_safe(s: Client)
         let w = s.writes[i];
         let cs = s.trusted.take(w.heard as int);
         if all_modern(cs) || all_before(cs) {
-            assert forall|j: int| 0 <= j < cs.len() implies !stale(#[trigger] cs[j], newest_of(cs.take(j))) by {
-                assert(cs.take(j) =~= s.trusted.take(j)); assert(cs[j] == s.trusted[j]);
-            }
-            newest_is_newest(cs, k);
+            in_order_before(s.trusted, w.heard as int);
+            assert(all_modern(cs) && all_before(cs) ==> cs.len() == 0) by { if cs.len() > 0 { assert(cs[0] == cs[0]); } }
+            newest_is_newest(cs, k, all_modern(cs));
             assert(cs.last() == s.trusted[w.heard - 1]);
             assert(cs[k] == s.trusted[k]);
             assert(cs[cs.len() - 1] == cs.last());
