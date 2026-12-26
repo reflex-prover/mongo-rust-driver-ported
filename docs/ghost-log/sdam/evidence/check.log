@@ -1,16 +1,16 @@
-tree 6848dfc6f7b48d24796b8e1a09f377d712d4a2d4
+tree 4ae610bc76beeef0ef7918309c031f0aba3397a1
 Verus
   Version: 0.2026.12.20.7c69201
   Profile: release
   Platform: linux_x86_64
   Toolchain: 1.100.1-x86_64-unknown-linux-gnu (overridden by environment variable RUSTUP_TOOLCHAIN)
 
-reflex 3a52d238870292f06d2187a23c3ec6a529aac82b
-case 6848dfc6f7b48d24796b8e1a09f377d712d4a2d4
-verification results:: 587 verified, 0 errors
-verification results:: 587 verified, 0 errors
-1707 functions
-62 public functions of the port, each with its contract in contracts.rs
+reflex e377cef7b4f09514df272d033b9d3b4ee7dfe15d
+case 4ae610bc76beeef0ef7918309c031f0aba3397a1
+verification results:: 593 verified, 0 errors
+verification results:: 593 verified, 0 errors
+1747 functions
+61 public functions of the port, each with its contract in contracts.rs, and 7 constants, each with its value there
 ## sdam: 7 steps (vocabulary: inv `::worker::impl&%\d+::inv$`, growth ['log_grows'], send ['sent_gains', 'sent_same'], recv ['recvd_gains', 'recvd_same'])
 
 | step | inv | growth | send | recv | where |
@@ -26,7 +26,7 @@ verification results:: 587 verified, 0 errors
 I/O-like definitions the postconditions reach: arrow_Send_0, client_max_wire_version, client_min_wire_version, client_sends, io_ok, io_same, recvd_gains, sends_between, sent_gains, sent_same, told, wire
 
 step contracts: no new gap (0 listed)
-audit surface matches the index (335 items, 27 roots, 21 entry points, 11 host-trait methods)
+audit surface matches the index (336 items, 27 roots, 21 entry points, 11 host-trait methods)
 sdam: StateMatch format ok (5 fields: 3 code, 2 replay, 0 mixed)
 | `Client` field | Source | View reads | Tie | Clauses, when, relation |
 |---|---|---|---|---|
@@ -39,4 +39,4 @@ trusted manifest ok: 0 trusted items in 0 lines, all listed with a reason
 trusted manifest ok: 0 trusted items in 0 lines, all listed with a reason
 ghost fields: 9 in 1 cases, every one with a kind
 io boundary: 2 record fields, 2 extensions, 2 fresh records, 5 calls of listed crossings, 0 raw hand-overs, 0 row-tagged readings over 1 case(s) (sdam); not yet on IoRec: none; no violation
-exit=0 wall=141s
+exit=0 wall=205s

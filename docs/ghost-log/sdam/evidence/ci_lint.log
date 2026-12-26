@@ -1,6 +1,6 @@
-tree 6848dfc6f7b48d24796b8e1a09f377d712d4a2d4
+tree 4ae610bc76beeef0ef7918309c031f0aba3397a1
 JOB      RESULT     TIME   LOG
-lint     pass        48s   WORK/mongo-rust-driver/reflex/ci-local/20261226-082040/lint.log
-logs: WORK/mongo-rust-driver/reflex/ci-local/20261226-082040
+lint     pass        43s   WORK/mongo-rust-driver/reflex/ci-local/20261226-104644/lint.log
+logs: WORK/mongo-rust-driver/reflex/ci-local/20261226-104644
 CI (local): all green
-exit=0 wall=48s
+exit=0 wall=43s

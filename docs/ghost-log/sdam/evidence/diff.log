@@ -1,12 +1,12 @@
-tree 6848dfc6f7b48d24796b8e1a09f377d712d4a2d4
+tree 4ae610bc76beeef0ef7918309c031f0aba3397a1
 mongo @ fcbb705d31df5394f0dd4136de44c9292ded8117
 mongo-head @ 93f49d0384a2cbbf5897b44c71b82cd852640c81
 specifications @ 49d9ac24315a5d4b3d0ab367bdc42b4374dd5e6d
 mongo-access: mongo @ fcbb705d31df5394f0dd4136de44c9292ded8117 and access.rs
-verification results:: 587 verified, 0 errors
+verification results:: 593 verified, 0 errors
    Compiling mongodb v3.11.0 (WORK/mongo-rust-driver/reflex/cases/mongo-rust-driver-ported/third_party/mongo-access/driver)
    Compiling sdam-reflex-diff v0.1.0 (WORK/mongo-rust-driver/reflex/cases/mongo-rust-driver-ported/scripts/sdam)
-    Finished `dev` profile [unoptimized] target(s) in 12.06s
+    Finished `dev` profile [unoptimized] target(s) in 7.93s
 host contract: every character, 200000 strings, 144317 addresses, 16800 random choices
 server-discovery-and-monitoring: 106 files, 188 phases; 72 files with errors of operations not run
   the driver fails: {
@@ -17,8 +17,8 @@ server-discovery-and-monitoring: 106 files, 188 phases; 72 files with errors of 
     "use_setversion_without_electionid": "maxSetVersion: 2, not 1",
 }
 server-selection and max-staleness: 119 files, 1 not run (options that the driver rejects)
-20000 histories: 183199 steps, 176846 selections, 41771 of them with a server, 328 ended by a random choice of hosts, 76 by the choice of the server to blame
-seen: {"LoadBalanced": 5399, "LoadBalancer": 3260, "Mongos": 2812, "RSArbiter": 26366, "RSGhost": 9331, "RSOther": 5344, "RSPrimary": 39014, "RSSecondary": 53123, "ReplicaSetNoPrimary": 87511, "ReplicaSetWithPrimary": 38307, "Sharded": 4643, "Single": 15453, "Standalone": 1382, "Unknown": 350449, "incompatible": 8216}
-ended by a fix: {"F1": 3190, "F2": 2410, "F6": 622, "F7": 386}
+20000 histories: 182997 steps, 176641 selections, 41719 of them with a server, 355 ended by a random choice of hosts, 64 by the choice of the server to blame
+seen: {"LoadBalanced": 5428, "LoadBalancer": 3275, "Mongos": 2812, "RSArbiter": 26287, "RSGhost": 9319, "RSOther": 5361, "RSPrimary": 38953, "RSSecondary": 53072, "ReplicaSetNoPrimary": 87374, "ReplicaSetWithPrimary": 38303, "Sharded": 4608, "Single": 15417, "Standalone": 1378, "Unknown": 350007, "incompatible": 8253}
+ended by a fix: {"F1": 3182, "F2": 2406, "F6": 622, "F7": 386}
 ok
-exit=0 wall=127s
+exit=0 wall=113s
