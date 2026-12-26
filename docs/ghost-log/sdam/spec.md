@@ -67,14 +67,14 @@ goes first.
 - **Which of the allowed servers is chosen** is not claimed. The driver takes the less busy one of two at random; the claim is that the choice is allowed.
 - **Which incompatible server the compatibility error names**, if there are several, is not claimed: in the driver it depends on the order of a hash map.
 - **The time of a check.** The date of a reply is a reading of the clock made while the worker takes it in. The standard says that clients SHOULD use a monotonic
-  clock; the driver uses the system's, which may be set back, and the claim allows that. The date of a check that failed is not in the specification: only
-  `ServerInfo` shows it, and no rule reads it.
+  clock; the driver uses the system's, which may be set back, and the claim allows that. A server that was never checked has no date. The date of a check that
+  failed is not in the specification: only `ServerInfo` shows it, and no rule reads it. The contracts say of it that a description made for an error has the clock's reading, and that a copy keeps it.
 - **Which errors of an operation mark a server Unknown** is the host's decision (`handle_application_error`: its comparison of topologyVersion and of the pool's
   generation, and its kinds of errors). The claim starts at the mark.
 - **Monitors and pools are not ported.** Nothing says when a server is checked, that a pool is cleared, or that a selected server's connection works.
 - **SRV polling:** the message with the new hosts is an input. Nothing says that it comes, or that it comes only in the topologies where the standard polls.
   If one comes for a replica set, the claim holds, and the hosts are replaced as the message says.
-- **Events, `Display`, `serde`, and `PartialEq` of the descriptions** are not ported, so nothing is said of what an application is told.
+- **Events, `Display`, `serde`, and `PartialEq` of the descriptions** are not ported, so nothing is said of what an application is told. `==` of two addresses is, and has a contract; their `Hash` is not.
 - **Texts of errors** are replaced by their facts: a kind, and for the compatibility error the server and its version. A selection reports two: the topology is
   incompatible, with that error, or `maxStalenessSeconds` is too small.
 - **Which operation asks for what** is the caller's. A selection for the primary is a `Write` in the claim. An aggregation with `$out` or `$merge`, or a command of the

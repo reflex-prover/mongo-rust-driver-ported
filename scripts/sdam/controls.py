@@ -8,7 +8,7 @@ A case is (label, edits, how). An edit is (path under src/, old text, new text);
   "release" verify the whole case as it is compiled for a release, without debug assertions
   "gate"   the change verifies, and a gate of check.sh must stop it (gates.py)
 What Verus must report for each is in expected.json."""
-from wrong_ports import ROUND_1, ROUND_2
+from wrong_ports import ROUND_1, ROUND_2, ROUND_3
 
 P = "ports/sdam/"
 M = "protocol/Sdam/"
@@ -262,4 +262,4 @@ CASES = [
         ("TopologyDescription::update", "topology.rs", "        // Record any compatibility error.\n", False),
         ("attempt_to_select_server", "server_selection.rs", "    let ghost picked = in_window_servers@[selected as int];\n", True),
     ]
-] + ROUND_1 + ROUND_2
+] + ROUND_1 + ROUND_2 + ROUND_3

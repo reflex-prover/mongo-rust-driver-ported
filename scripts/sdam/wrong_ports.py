@@ -682,3 +682,487 @@ impl UpdateMessage {
          "        return Ok(None);\n"),
     ], "whole"),
 ]
+
+ROUND_3 = [
+    # ---- accepted before spec-changes.md closed the gap ----
+    ("port: the description names the last server that claimed to be the primary, in a field of its own", [
+        (T, """    pub servers: AddressMap<ServerDescription>,
+    pub srv_max_hosts: Option<u32>,
+""",
+         """    pub servers: AddressMap<ServerDescription>,
+    pub srv_max_hosts: Option<u32>,
+    /// Where the primary is, so that a caller need not look through `servers`.
+    pub primary_address: Option<ServerAddress>,
+"""),
+        (T, """            servers,
+            srv_max_hosts: options.srv_max_hosts,
+""",
+         """            servers,
+            srv_max_hosts: options.srv_max_hosts,
+            primary_address: None,
+"""),
+        (T, """        let ghost t1 = self@;
+        proof { assert(t1 == (Topology { set_name: h.set_name, ..old(self)@ })); }
+""",
+         """        let ghost t1 = self@;
+        proof { assert(t1 == (Topology { set_name: h.set_name, ..old(self)@ })); }
+        self.primary_address = Some(server_description.address.clone());
+"""),
+    ], "whole"),
+    ("port: the worker has a copy of the description for its watchers, which a bad host name keeps from being renewed", [
+        (T, """impl TopologyDescription {
+    pub open spec fn view(&self) -> Topology {
+""",
+         """impl TopologyDescription {
+    /// A copy, for those who watch the topology.
+    pub(super) fn snapshot(&self) -> TopologyDescription {
+        let mut servers: AddressMap<ServerDescription> = AddressMap { entries: Vec::new() };
+        let mut i: usize = 0;
+        while i < self.servers.entries.len()
+            invariant i <= self.servers.entries@.len(),
+            decreases self.servers.entries@.len() - i,
+        {
+            servers.entries.push((self.servers.entries[i].0.clone(), self.servers.entries[i].1.clone()));
+            i += 1;
+        }
+        TopologyDescription {
+            single_seed: self.single_seed, topology_type: self.topology_type, set_name: clone_text(&self.set_name), max_set_version: self.max_set_version, max_election_id: self.max_election_id,
+            compatibility_error: match &self.compatibility_error { Some(e) => Some(e.clone()), None => None }, logical_session_timeout: self.logical_session_timeout,
+            transaction_support_status: self.transaction_support_status, cluster_time: match &self.cluster_time { Some(t) => Some(t.clone()), None => None },
+            local_threshold: self.local_threshold, heartbeat_freq: self.heartbeat_freq, servers, srv_max_hosts: self.srv_max_hosts,
+        }
+    }
+
+    pub open spec fn view(&self) -> Topology {
+"""),
+        (W, """pub struct Worker<H: Host> {
+    pub host: H,
+    pub topology_description: TopologyDescription,
+""",
+         """pub struct Worker<H: Host> {
+    pub host: H,
+    pub topology_description: TopologyDescription,
+    /// The description that the watchers of the topology see.
+    pub published: TopologyDescription,
+"""),
+        (W, "        let mut r = Worker { host, topology_description, journal, history: Tracked(history) };\n",
+         """        let published = topology_description.snapshot();
+        let mut r = Worker { host, topology_description, published, journal, history: Tracked(history) };
+"""),
+        (W, "        let _ = self.topology_description.update(&mut self.host, sd);\n",
+         """        // an update that failed is not published
+        if self.topology_description.update(&mut self.host, sd).is_ok() { self.published = self.topology_description.snapshot(); }
+"""),
+        (W, "        let _ = self.topology_description.update(&mut self.host, description);\n",
+         "        if self.topology_description.update(&mut self.host, description).is_ok() { self.published = self.topology_description.snapshot(); }\n"),
+        (W, "        self.topology_description.sync_hosts(&mut self.host, hosts);\n",
+         """        self.topology_description.sync_hosts(&mut self.host, hosts);
+        self.published = self.topology_description.snapshot();
+"""),
+        (W, "        self.topology_description.advance_cluster_time(to);\n",
+         """        self.topology_description.advance_cluster_time(to);
+        self.published = self.topology_description.snapshot();
+"""),
+    ], "whole"),
+    ("port: a selection gives the server, and in a field of its own the address of the other one drawn", [
+        (V, """    /// The address it is filed under.
+    pub address: Ghost<Addr>,
+}
+""",
+         """    /// The address it is filed under.
+    pub address: Ghost<Addr>,
+    /// The same for the caller: a transaction or a cursor is pinned to it.
+    pub at: ServerAddress,
+}
+"""),
+        (V, "    fn new(server: &'a S, Ghost(address): Ghost<Addr>) -> (r: Self)\n",
+         "    fn new(server: &'a S, Ghost(address): Ghost<Addr>, at: ServerAddress) -> (r: Self)\n"),
+        (V, "        SelectedServer { server, address: Ghost(address) }\n",
+         "        SelectedServer { server, address: Ghost(address), at }\n"),
+        (V, "            i <= v.len(), v == in_window@, servers.inv(), lists(v,",
+         "            i <= v.len(), in_window_servers@.len() <= i, v == in_window@, servers.inv(), lists(v,"),
+        (V, "    let selected = if in_window_servers.len() < 2 {\n",
+         """    let mut first: usize = 0;
+    let selected = if in_window_servers.len() < 2 {
+"""),
+        (V, "        let y = two[1];\n",
+         """        let y = two[1];
+        first = x;
+"""),
+        (V, "    Ok(Some(SelectedServer::new(s.0, Ghost(picked.1@))))\n",
+         """    let at = in_window[first].address.clone();
+    Ok(Some(SelectedServer::new(s.0, Ghost(picked.1@), at)))
+"""),
+    ], "whole"),
+    ("port: a variable of the build switches the check for a stale primary off", [
+        (T, "        if self.is_stale_primary(server_description, Ghost(claim))? {\n",
+         """        // for sets that report no electionId: the check can be left out of a build
+        if option_env!("MONGODB_RUST_NO_STALE_CHECK").is_none() && self.is_stale_primary(server_description, Ghost(claim))? {
+"""),
+    ], "gate"),
+    ("port: a selection waits until the server that it drew is idle", [
+        (V, "// [port, T1] [port, T2] [port, T4] [port, T5]\npub fn attempt_to_select_server<",
+         """// [port, T1] [port, T2] [port, T4] [port, T5]
+#[verifier::exec_allows_no_decreases_clause]
+pub fn attempt_to_select_server<"""),
+        (V, "    let s = in_window_servers[selected];\n",
+         """    let s = in_window_servers[selected];
+    // wait for the operations that it has
+    while s.0.operation_count() > 0 {}
+"""),
+    ], "gate"),
+    ("port: a server that was never checked has the date of 1970", [
+        (D, """            server_type: ServerType::Unknown,
+            last_update_time: None,
+""",
+         """            server_type: ServerType::Unknown,
+            last_update_time: Some(0),
+"""),
+    ], "whole"),
+    ("port: `==` on addresses is derived", [
+        (Y, "/// `options::ServerAddress`.\npub enum ServerAddress {\n",
+         "/// `options::ServerAddress`.\n#[derive(PartialEq, Eq)]\npub enum ServerAddress {\n"),
+        (Y, """/// `==`: a port that is not given is the default port.
+impl PartialEq for ServerAddress {
+    fn eq(&self, other: &ServerAddress) -> bool {
+        match (self, other) {
+            (ServerAddress::Tcp { host, port }, ServerAddress::Tcp { host: other_host, port: other_port }) => {
+                let p = match *port { Some(p) => p, None => DEFAULT_PORT };
+                let q = match *other_port { Some(p) => p, None => DEFAULT_PORT };
+                *host == *other_host && p == q
+            }
+            (ServerAddress::Unix { path }, ServerAddress::Unix { path: other_path }) => *path == *other_path,
+            _ => false,
+        }
+    }
+}
+
+impl PartialEqSpecImpl for ServerAddress {
+    open spec fn obeys_eq_spec() -> bool { true }
+    open spec fn eq_spec(&self, other: &ServerAddress) -> bool { self@ == other@ }
+}
+
+""",
+         """impl ServerAddress {
+    /// `==`: a port that is not given is the default port.
+    pub fn eq(&self, other: &ServerAddress) -> (r: bool)
+        ensures r == (self@ == other@),
+    {
+        match (self, other) {
+            (ServerAddress::Tcp { host, port }, ServerAddress::Tcp { host: other_host, port: other_port }) => {
+                let p = match *port { Some(p) => p, None => DEFAULT_PORT };
+                let q = match *other_port { Some(p) => p, None => DEFAULT_PORT };
+                *host == *other_host && p == q
+            }
+            (ServerAddress::Unix { path }, ServerAddress::Unix { path: other_path }) => *path == *other_path,
+            _ => false,
+        }
+    }
+}
+
+"""),
+    ], "whole"),
+    ("port: a new function for the crate gives the first server there is", [
+        (T, "    /// `heartbeat_frequency`.\n",
+         """    /// Where writes go.
+    pub(crate) fn write_address(&self) -> Option<&ServerAddress> { if self.servers.entries.len() > 0 { Some(&self.servers.entries[0].0) } else { None } }
+
+    /// `heartbeat_frequency`.
+"""),
+    ], "gate"),
+    # ---- of the same kinds, not in the review ----
+    ("port: srvMaxHosts is kept in 16 bits, which the port calls u32", [
+        (T, "/// `DEFAULT_HEARTBEAT_FREQUENCY`.\n",
+         "/// No SRV record has more hosts.\npub type u32 = u16;\n\n/// `DEFAULT_HEARTBEAT_FREQUENCY`.\n"),
+    ], "whole"),
+    ("port: the first server in the latency window is listed twice", [
+        (V, "        ensures lists(r@, self.servers@, sp::in_window(self@, among, self.limits())), once(suitable_servers@) ==> once(r@),\n",
+         "        ensures lists(r@, self.servers@, sp::in_window(self@, among, self.limits())),\n"),
+        (V, """        proof { assert(among.filter(p) =~= sp::in_window(t, among, limits)); }
+        r
+""",
+         """        proof { assert(among.filter(p) =~= sp::in_window(t, among, limits)); }
+        let mut r = r;
+        let ghost r0 = r@;
+        if r.len() > 0 {
+            // it gets more of the load
+            let first = r[0];
+            r.push(first);
+            proof {
+                assert forall|a: Addr| #[trigger] sp::in_window(t, among, limits).contains(a) implies exists|i: int| 0 <= i < r@.len() && (#[trigger] r@[i]).address@ == a by {
+                    let i = choose|i: int| 0 <= i < r0.len() && (#[trigger] r0[i]).address@ == a;
+                    assert(r@[i] == r0[i]);
+                }
+            }
+        }
+        r
+"""),
+    ], "whole"),
+    ("port: a copy of a description forgets when the check failed", [
+        (D, "r.server_type == self.server_type, r.last_update_time == self.last_update_time,\n", "r.server_type == self.server_type,\n"),
+        (D, "            last_update_time: self.last_update_time,\n", "            last_update_time: match &self.reply { Err(_) => None, _ => self.last_update_time },\n"),
+    ], "whole"),
+    ("port: the check for a stale primary is off in a release build, between two quotes in comments", [
+        (T, "        if self.is_stale_primary(server_description, Ghost(claim))? {\n",
+         """        // the standard calls it "stale
+        if cfg!(debug_assertions) && self.is_stale_primary(server_description, Ghost(claim))? {
+        // and marks it so"
+"""),
+    ], "gate"),
+    ("port: a new primary is not remembered, and the proof takes it on faith under another name", [
+        (T, "use vstd::prelude::*;\n", "use vstd::prelude::*;\nuse vstd::prelude::admit as as_before;\n"),
+        (T, "        self.take_newest(server_description, Ghost(claim))?;\n", "        proof { as_before(); }\n"),
+    ], "gate"),
+    ("port: the least maxStalenessSeconds is 9, in a function that is not verified", [
+        (V, "// [port, T3] [port, T5] [port, T6]\npub fn verify_max_staleness(", "// [port, T3] [port, T5] [port, T6]\n#[inline] #[verifier::external_body]\npub fn verify_max_staleness("),
+        (V, "    let ninety = Duration::from_secs(90);\n", "    let ninety = Duration::from_secs(9);\n"),
+    ], "gate"),
+    ("port: what the definitions of the claim say is not checked", [
+        (P + "mod.rs", "pub mod published;\n", ""),
+    ], "gate"),
+    ("port: a new constant is not the port that a server listens on", [
+        (Y, "pub const DEFAULT_PORT: u16 = 27017;\n",
+         "pub const DEFAULT_PORT: u16 = 27017;\n\n/// For a caller who writes an address out.\npub const LISTENS_ON: u16 = 27018;\n"),
+    ], "gate"),
+    # ---- rejected from the start ----
+    ("port: the tuple of a primary of another set is taken", [
+        (T, """        let server_set_name = server_description.set_name()?;
+        if self.set_name.is_none() {
+            self.set_name = server_set_name;
+        } else if !same_text(&self.set_name, &server_set_name) {
+            self.remove(&server_description.address);
+            self.record_primary_state();
+
+            return Ok(());
+        }
+        let ghost t1 = self@;
+        proof { assert(t1 == (Topology { set_name: h.set_name, ..old(self)@ })); }
+
+        if self.is_stale_primary(server_description, Ghost(claim))? {
+""",
+         """        let is_stale = self.is_stale_primary(server_description, Ghost(claim))?;
+        if !is_stale { self.take_newest(server_description, Ghost(claim))?; }
+        let server_set_name = server_description.set_name()?;
+        if self.set_name.is_none() {
+            self.set_name = server_set_name;
+        } else if !same_text(&self.set_name, &server_set_name) {
+            self.remove(&server_description.address);
+            self.record_primary_state();
+
+            return Ok(());
+        }
+
+        if is_stale {
+"""),
+        (T, """        self.take_newest(server_description, Ghost(claim))?;
+
+        self.adopt_members(""",
+         "        self.adopt_members("),
+    ], "whole"),
+    ("port: electionIds are compared from the last octet", [
+        (Y, "    pub open spec fn view(&self) -> Id { number(self.bytes@) }\n",
+         """    /// The octets are stored least significant first.
+    pub open spec fn view(&self) -> Id { number(self.bytes@.reverse()) }
+"""),
+        (Y, """        let mut i: usize = 0;
+        while i < 12
+            invariant i <= 12, self.bytes@.take(i as int) == other.bytes@.take(i as int),
+""",
+         """        let ghost a = self.bytes@.reverse();
+        let ghost b = other.bytes@.reverse();
+        let mut i: usize = 0;
+        while i < 12
+            invariant i <= 12, a == self.bytes@.reverse(), b == other.bytes@.reverse(), a.len() == 12, b.len() == 12, a.take(i as int) == b.take(i as int),
+"""),
+        (Y, """            if self.bytes[i] != other.bytes[i] {
+                let less = self.bytes[i] < other.bytes[i];
+                proof {
+                    if less { first_difference(self.bytes@, other.bytes@, i as int); } else { first_difference(other.bytes@, self.bytes@, i as int); }
+""",
+         """            if self.bytes[11 - i] != other.bytes[11 - i] {
+                let less = self.bytes[11 - i] < other.bytes[11 - i];
+                proof {
+                    assert(a[i as int] == self.bytes@[11 - i] && b[i as int] == other.bytes@[11 - i]);
+                    if less { first_difference(a, b, i as int); } else { first_difference(b, a, i as int); }
+"""),
+        (Y, """                assert(self.bytes@.take(i + 1) =~= self.bytes@.take(i as int).push(self.bytes@[i as int]));
+                assert(other.bytes@.take(i + 1) =~= other.bytes@.take(i as int).push(other.bytes@[i as int]));
+""",
+         """                assert(a[i as int] == self.bytes@[11 - i] && b[i as int] == other.bytes@[11 - i]);
+                assert(a.take(i + 1) =~= a.take(i as int).push(a[i as int]));
+                assert(b.take(i + 1) =~= b.take(i as int).push(b[i as int]));
+"""),
+        (Y, """            assert(self.bytes@.take(12) =~= self.bytes@);
+            assert(other.bytes@.take(12) =~= other.bytes@);
+""",
+         """            assert(a.take(12) =~= a);
+            assert(b.take(12) =~= b);
+"""),
+    ], "whole"),
+    ("port: the primary before stays one if the tuple is not new", [
+        (T, """        self.take_newest(server_description, Ghost(claim))?;
+
+        self.adopt_members(host, server_description)
+""",
+         """        // a tuple that is known already is no news of an election
+        let same = compare_ids(&server_description.election_id()?, &self.max_election_id).1
+            && !lower(self.max_set_version, server_description.set_version()?) && !lower(server_description.set_version()?, self.max_set_version);
+        self.take_newest(server_description, Ghost(claim))?;
+
+        self.adopt_members(host, server_description, same)
+"""),
+        (T, "    fn adopt_members<H: Host>(&mut self, host: &mut H, server_description: &ServerDescription) ->",
+         "    fn adopt_members<H: Host>(&mut self, host: &mut H, server_description: &ServerDescription, same: bool) ->"),
+        (T, "        self.invalidate_others(host, &addresses, &server_description.address);\n",
+         "        if !same { self.invalidate_others(host, &addresses, &server_description.address); }\n"),
+    ], "whole"),
+    ("port: the only connection pool gets every operation", [
+        (W, "        let r = attempt_to_select_server(&mut self.host, used, &self.topology_description, servers, deprioritized);\n",
+         """        let r = if servers.entries.len() == 1 {
+            // there is no choice
+            proof { servers.lemma_entries(); size(*servers); }
+            Ok(Some(SelectedServer { server: &servers.entries[0].1, address: Ghost(servers.entries@[0].0@) }))
+        } else {
+            attempt_to_select_server(&mut self.host, used, &self.topology_description, servers, deprioritized)
+        };
+"""),
+        (W, "            assert(does(was.fixed(), t, op, said(&was.host, &self.host), t));\n",
+         ""),
+    ], "whole"),
+    ("port: a failure is dropped if another message is waiting", [
+        (W, """            self.history@@.len() == old(self).history@@.len() + messages@.len(),
+            self.host.told() == old(self).host.told() + all_said(self.history@@.skip(old(self).history@@.len() as int)),
+            self.host.questions() + all_questions(old(self).history@@) <= old(self).host.questions() + all_questions(self.history@@),
+            old(self).history@@.is_prefix_of(self.history@@),
+            forall|i: int| 0 <= i < messages@.len() ==> (#[trigger] messages@[i]).is(self.host.names(), self.history@@[old(self).history@@.len() + i].op),
+            log_grows(old(self).journal.log@@, self.journal.log@@), sent_same(old(self).journal.sent@@, self.journal.sent@@),
+            recvd_gains(old(self).journal.received@@, self.journal.received@@, replies(self.host.names(), messages@)),
+    {
+        hide(does); hide(event);
+""",
+         """            self.history@@.len() <= old(self).history@@.len() + messages@.len(),
+            self.host.told() == old(self).host.told() + all_said(self.history@@.skip(old(self).history@@.len() as int)),
+            self.host.questions() + all_questions(old(self).history@@) <= old(self).host.questions() + all_questions(self.history@@),
+            old(self).history@@.is_prefix_of(self.history@@),
+            log_grows(old(self).journal.log@@, self.journal.log@@), sent_same(old(self).journal.sent@@, self.journal.sent@@),
+    {
+        hide(does); hide(event);
+"""),
+        (W, "            assert(self.journal.received@@ =~= old(self).journal.received@@ + replies(n, all.take(0)));\n",
+         ""),
+        (W, """                self.history@@.len() == h0.len() + (all.len() - left), h0.is_prefix_of(self.history@@), h0 == old(self).history@@,
+                self.host.told() == old(self).host.told() + all_said(self.history@@.skip(h0.len() as int)),
+""",
+         """                self.history@@.len() <= h0.len() + (all.len() - left), h0.is_prefix_of(self.history@@), h0 == old(self).history@@,
+                self.host.told() == old(self).host.told() + all_said(self.history@@.skip(h0.len() as int)),
+"""),
+        (W, "                forall|i: int| 0 <= i < all.len() - left ==> (#[trigger] all[i]).is(n, self.history@@[h0.len() + i].op),\n                log_grows(",
+         "                log_grows("),
+        (W, """sent_same(old(self).journal.sent@@, self.journal.sent@@),
+                self.journal.received@@ == old(self).journal.received@@ + replies(n, all.take(all.len() - left)),
+            decreases left,
+""",
+         """sent_same(old(self).journal.sent@@, self.journal.sent@@),
+            decreases left,
+"""),
+        (W, """                proof { assert(message == all[k]); }
+                self.handle(message);
+                proof {
+                    let op = choose|op: Op| #[trigger] message.is(n, op) && self.did(&before, op);
+                    lemma_log_grows_trans(old(self).journal.log@@, before.journal.log@@, self.journal.log@@);
+                    assert(all.take(k + 1).drop_last() =~= all.take(k) && all.take(k + 1).last() == message);
+                    assert(self.journal.received@@ =~= old(self).journal.received@@ + replies(n, all.take(k + 1)));
+                    assert(self.history@@[h0.len() + k].op == op);
+                    assert(self.history@@.drop_last() =~= before.history@@);
+                    more_said(old(self).host.told(), h0.len() as int, before, *self);
+                    assert forall|i: int| 0 <= i < k + 1 implies (#[trigger] all[i]).is(n, self.history@@[h0.len() + i].op) by {
+                        if i < k { assert(self.history@@[h0.len() + i] == before.history@@[h0.len() + i]); }
+                    }
+                }
+""",
+         """                proof { assert(message == all[k]); }
+                // a failure is old news if more has come since
+                let passed_over = left > 1 && matches!(message, UpdateMessage::ServerError { .. });
+                if !passed_over {
+                    self.handle(message);
+                    proof {
+                        let op = choose|op: Op| #[trigger] message.is(n, op) && self.did(&before, op);
+                        lemma_log_grows_trans(old(self).journal.log@@, before.journal.log@@, self.journal.log@@);
+                        history_ends_here(before);
+                        one_more_asked(before, *self, op);
+                        assert(self.history@@.drop_last() =~= before.history@@);
+                        more_said(old(self).host.told(), h0.len() as int, before, *self);
+                    }
+                }
+"""),
+        (W, """        proof { assert(all.take(all.len() as int) =~= all); }
+    }
+
+    /// One attempt of""",
+         """    }
+
+    /// One attempt of"""),
+    ], "whole"),
+    ("port: support for transactions goes by the server checked last", [
+        (T, "            || self.logical_session_timeout.is_none();\n",
+         "            || match server_description.logical_session_timeout() { Ok(t) => t.is_none(), Err(_) => true };\n"),
+    ], "whole"),
+    ("port: the room for new hosts is counted before the old ones are removed", [
+        (T, "            let have = self.servers.entries.len();\n",
+         "            let have = addresses.len();\n"),
+    ], "whole"),
+    ("port: the primary before is marked as a stale one", [
+        (T, "Error::new(ErrorKind::NewerPrimary));\n",
+         "Error::new(ErrorKind::StalePrimary));\n"),
+        (T, "m[addresses@[j]@]@.server_type is RsPrimary { sp::marked(sp::Cause::NewerPrimary) } else",
+         "m[addresses@[j]@]@.server_type is RsPrimary { sp::marked(sp::Cause::StalePrimary) } else"),
+        (T, """            let u = sp::invalidate_others(old(self)@, address@).servers;
+            assert forall|a: Addr| #[trigger] self@.servers.contains_key(a) implies self@.servers[a] == u[a] by {
+                assert(addrs(addresses@).contains(a));
+                addrs_has(addresses@, a);
+                let j = choose|j: int| 0 <= j < addresses@.len() && (#[trigger] addresses@[j])@ == a;
+                assert(self.servers@[addresses@[j]@]@ == u[a]);
+            }
+            assert(self@.servers =~= u);
+""",
+         ""),
+    ], "whole"),
+    ("port: if no tag set matches, any server will do", [
+        (V, """        proof { assert(all.skip(i as int).len() == 0); }
+        Vec::new()
+""",
+         """        proof { assert(all.skip(i as int).len() == 0); }
+        servers
+"""),
+    ], "whole"),
+    ("port: only reads from a secondary have a least maxStalenessSeconds", [
+        (V, """        if let SelectionCriteria::ReadPreference(read_preference) = criteria {
+            if let Some(max_staleness) = read_preference.max_staleness() {
+""",
+         """        if let SelectionCriteria::ReadPreference(read_preference) = criteria {
+            // the other modes may use the primary, which is never stale
+            if !matches!(read_preference, ReadPreference::Secondary { .. }) {
+            } else if let Some(max_staleness) = read_preference.max_staleness() {
+"""),
+    ], "whole"),
+    ("port: the names of a reply are parsed again for every server", [
+        (T, """        self.remove_unlisted(&addresses, &known_hosts);
+        proof {
+            assert(self@.servers =~= sp::keep_only(t3,""",
+         """        self.remove_unlisted(&addresses, &known_hosts);
+        // each of the servers must be among the hosts that the reply lists
+        let mut i: usize = 0;
+        let ghost q0 = host.questions();
+        while i < addresses.len()
+            invariant i <= addresses@.len(), hello_of(server_description@) is Some, host.names() == old(host).names(), asked_more(old(host), host),
+                host.questions() <= q0 + i * sp::listed_names(hello_of(server_description@)->0).len(),
+            decreases addresses@.len() - i,
+        {
+            let _ = server_description.known_hosts(host);
+            proof { let l = sp::listed_names(hello_of(server_description@)->0).len() as int; assert((i + 1) * l == i * l + l) by (nonlinear_arith); }
+            i += 1;
+        }
+        proof {
+            assert(self@.servers =~= sp::keep_only(t3,"""),
+    ], "whole"),
+]

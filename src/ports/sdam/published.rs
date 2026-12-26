@@ -2,14 +2,22 @@
 //! a view cannot be changed along with the code unseen. The specification's own definitions are not repeated, but for those of link.rs
 //! that tie the standard's table to the model.
 use vstd::prelude::*;
-use super::exec_bridge::*;
-use super::hello::*;
-use super::journal::*;
-use super::server::*;
-use super::server_selection::*;
-use super::topology::*;
-use super::types::*;
-use super::worker::*;
+// The port's names one by one, never `*`: a name that the port adds then cannot stand here for one of the language's or of std's.
+use super::exec_bridge::{asked, called, carries, client_ok, client_run, grew, is_world, members_ok, no_stale_server, shunned, stepped, theorem_exec_sdam, Input, Wire};
+use super::hello::{list, pairs, texts, whole_number, HelloCommandResponse, HelloReply, ServerType};
+use super::journal::{gained, rx, tx, Journal, Log};
+use super::server::{blame, CompatibilityError, ServerDescription};
+use super::server_selection::{
+    avoided, lists, no_longer, once, sets, staleness_ok, Predicate, ReadPreference, ReadPreferenceOptions, SelectedServer, SelectionCriteria, SelectionError, ServerHandle, TagSet,
+};
+use super::topology::{because, heartbeat, stopped, views, ClientOptions, TopologyDescription, TopologyType, TransactionSupportStatus};
+use super::types::{
+    addrs, addrs_has, asked_more, cluster_time, id, nanos, number, only_names, positions, said, text, topology_version, AddressMap, ClusterTime, Duration, Error, ErrorKind, Host,
+    ObjectId, ServerAddress,
+};
+use super::worker::{
+    all_done, all_questions, all_said, before, choice_of, chooses, does, event, fixed_of, hello_op, names_given, opened, replies, Choice, Done, Fixed, Op, UpdateMessage, Worker,
+};
 use crate::protocol::ghost_log_compose::{node_cert_from, ComposeProtocol};
 use crate::protocol::ghost_log_core::{log_grows, replay, Entry};
 use crate::protocol::ghost_log_exec as gx;
@@ -24,6 +32,60 @@ use crate::protocol::Sdam::table as sp;
 use crate::protocol::Sdam::table::{Answer, Cause, Failure, Names, Server, Topology};
 
 verus! {
+
+// ---- the values have no other parts ----
+//
+// Two values that agree on the fields named here are the same value. A new field of any of these types makes a lemma fail, whoever writes it
+// and reads it: it would be a thing that the caller sees and that no view and no contract speaks of. (The variants of the enums are written
+// out field by field in the matches of this file.)
+
+pub proof fn values_whole(
+    a: Duration, b: Duration, c: ObjectId, d: ObjectId, e: super::types::TopologyVersion, f: super::types::TopologyVersion, g: ClusterTime, h: ClusterTime, i: Error, j: Error,
+    k: ReadPreferenceOptions, l: ReadPreferenceOptions, m: ClientOptions, n: ClientOptions,
+)
+    ensures
+        a.nanos == b.nanos ==> a == b,
+        c.bytes == d.bytes ==> c == d,
+        e.process_id == f.process_id && e.counter == f.counter ==> e == f,
+        g.time == h.time && g.increment == h.increment && g.signature == h.signature ==> g == h,
+        i.kind == j.kind && i.topology_version == j.topology_version ==> i == j,
+        k.tag_sets == l.tag_sets && k.max_staleness == l.max_staleness ==> k == l,
+        m.hosts == n.hosts && m.direct_connection == n.direct_connection && m.load_balanced == n.load_balanced && m.repl_set_name == n.repl_set_name &&
+            m.local_threshold == n.local_threshold && m.heartbeat_freq == n.heartbeat_freq && m.srv_max_hosts == n.srv_max_hosts ==> m == n,
+{
+}
+
+pub proof fn replies_whole(a: HelloCommandResponse, b: HelloCommandResponse, c: HelloReply, d: HelloReply)
+    ensures
+        a.is_writable_primary == b.is_writable_primary && a.is_master == b.is_master && a.hosts == b.hosts && a.passives == b.passives && a.arbiters == b.arbiters &&
+            a.msg == b.msg && a.me == b.me && a.set_name == b.set_name && a.set_version == b.set_version && a.election_id == b.election_id &&
+            a.secondary == b.secondary && a.arbiter_only == b.arbiter_only && a.hidden == b.hidden && a.is_replica_set == b.is_replica_set &&
+            a.logical_session_timeout_minutes == b.logical_session_timeout_minutes && a.last_write == b.last_write && a.min_wire_version == b.min_wire_version &&
+            a.max_wire_version == b.max_wire_version && a.tags == b.tags && a.topology_version == b.topology_version ==> a == b,
+        c.command_response == d.command_response && c.cluster_time == d.cluster_time ==> c == d,
+{
+}
+
+pub proof fn descriptions_whole<V>(a: ServerDescription, b: ServerDescription, c: AddressMap<V>, d: AddressMap<V>, e: TopologyDescription, f: TopologyDescription)
+    ensures
+        a.address == b.address && a.server_type == b.server_type && a.last_update_time == b.last_update_time && a.average_round_trip_time == b.average_round_trip_time &&
+            a.reply == b.reply ==> a == b,
+        c.entries == d.entries ==> c == d,
+        e.single_seed == f.single_seed && e.topology_type == f.topology_type && e.set_name == f.set_name && e.max_set_version == f.max_set_version &&
+            e.max_election_id == f.max_election_id && e.compatibility_error == f.compatibility_error && e.logical_session_timeout == f.logical_session_timeout &&
+            e.transaction_support_status == f.transaction_support_status && e.cluster_time == f.cluster_time && e.local_threshold == f.local_threshold &&
+            e.heartbeat_freq == f.heartbeat_freq && e.servers == f.servers && e.srv_max_hosts == f.srv_max_hosts ==> e == f,
+{
+}
+
+/// What a selection hands out, and the worker.
+pub proof fn worker_whole<'a, H: Host, T: ServerHandle>(a: SelectedServer<'a, T>, b: SelectedServer<'a, T>, c: Journal, d: Journal, e: Worker<H>, f: Worker<H>)
+    ensures
+        a.server == b.server && a.address == b.address ==> a == b,
+        c.log == d.log && c.received == d.received && c.sent == d.sent && c.input == d.input && c.output == d.output ==> c == d,
+        e.host == f.host && e.topology_description == f.topology_description && e.journal == f.journal && e.history == f.history ==> e == f,
+{
+}
 
 // ---- what the code's values mean ----
 
@@ -93,7 +155,7 @@ pub proof fn server_fixed(s: ServerDescription, n: Names, k: ServerType, e: Comp
             server_type: s.server_type@,
             answer: match s.reply { Ok(None) => Answer::Nothing, Ok(Some(r)) => Answer::Hello(r@), Err(e) => Answer::Failed(e@) },
             rtt: nanos(s.average_round_trip_time),
-            updated: match s.reply { Ok(Some(_)) => match s.last_update_time { Some(t) => Some(t as int), None => None }, _ => None },
+            updated: match s.reply { Ok(_) => match s.last_update_time { Some(t) => Some(t as int), None => None }, Err(_) => None },
         }),
         s.ok(n) == ((s@.server_type is Unknown || s@.server_type is LoadBalancer || s@.answer is Hello) && sp::lowered(n, s.address@) == s.address@),
         k@ == (match k {
@@ -171,11 +233,12 @@ pub proof fn criteria_fixed<P: Predicate>(p: ReadPreference, f: P, c: SelectionC
 {
 }
 
-/// A list of servers, by their descriptions in the topology.
+/// A list of servers, by their descriptions in the topology, and that none is in it twice.
 pub proof fn lists_fixed(v: Seq<&ServerDescription>, m: Map<Addr, ServerDescription>, s: Set<Addr>)
     ensures
         lists(v, m, s) == ((forall|i: int| 0 <= i < v.len() ==> s.contains((#[trigger] v[i]).address@) && m.contains_key(v[i].address@) && *v[i] == m[v[i].address@])
             && forall|a: Addr| #[trigger] s.contains(a) ==> exists|i: int| 0 <= i < v.len() && (#[trigger] v[i]).address@ == a),
+        once(v) == forall|i: int, j: int| 0 <= i < j < v.len() ==> (#[trigger] v[i]).address@ != (#[trigger] v[j]).address@,
 {
 }
 

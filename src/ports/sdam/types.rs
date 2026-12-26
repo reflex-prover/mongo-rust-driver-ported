@@ -1,6 +1,7 @@
 //! What the port takes from elsewhere: the host, and plain versions of the std and bson types that upstream uses. [port, T2] [port, T3]
 //! `ServerAddress`, `ClusterTime`, `TopologyVersion` and the errors are adapted from the MongoDB Rust driver, and changed.
 use vstd::prelude::*;
+use vstd::std_specs::cmp::PartialEqSpecImpl;
 use crate::protocol::Sdam::hello::{Addr, ClusterTime as SpecClusterTime, Id, Text, TopologyVersion as SpecTopologyVersion};
 use crate::protocol::Sdam::table::{lowered, Cause, Failure, Names, Told};
 
@@ -230,11 +231,11 @@ impl ServerAddress {
             ServerAddress::Unix { path } => ServerAddress::Unix { path: path.clone() },
         }
     }
+}
 
-    /// `==`: a port that is not given is the default port.
-    pub fn eq(&self, other: &ServerAddress) -> (r: bool)
-        ensures r == (self@ == other@),
-    {
+/// `==`: a port that is not given is the default port.
+impl PartialEq for ServerAddress {
+    fn eq(&self, other: &ServerAddress) -> bool {
         match (self, other) {
             (ServerAddress::Tcp { host, port }, ServerAddress::Tcp { host: other_host, port: other_port }) => {
                 let p = match *port { Some(p) => p, None => DEFAULT_PORT };
@@ -245,6 +246,11 @@ impl ServerAddress {
             _ => false,
         }
     }
+}
+
+impl PartialEqSpecImpl for ServerAddress {
+    open spec fn obeys_eq_spec() -> bool { true }
+    open spec fn eq_spec(&self, other: &ServerAddress) -> bool { self@ == other@ }
 }
 
 pub open spec fn addrs(v: Seq<ServerAddress>) -> Set<Addr> { v.map_values(|a: ServerAddress| a@).to_set() }

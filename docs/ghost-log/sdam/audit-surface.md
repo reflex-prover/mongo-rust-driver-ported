@@ -14,11 +14,11 @@ The port's public entry points, with the names their `requires` clauses use: wha
 | Entry point | Where | Requires names | Ensures names |
 |---|---|---|---|
 | `run_client` | `src/ports/sdam/exec_bridge.rs:198` | `names`, `ok` | `all_questions`, `all_said`, `client_ok`, `fixed`, `fixed_of`, `is`, `names`, `opened`, `questions`, `told`, `view` |
-| `attempt_to_select_server` | `src/ports/sdam/server_selection.rs:641` | `filed`, `inv`, `sound`, `view` | `asked_more`, `avoided`, `choices`, `is_set`, `limits`, `questions`, `staleness_ok`, `view` |
+| `attempt_to_select_server` | `src/ports/sdam/server_selection.rs:668` | `filed`, `inv`, `sound`, `view` | `asked_more`, `avoided`, `choices`, `is_set`, `limits`, `questions`, `staleness_ok`, `view` |
 | `max_staleness` | `src/ports/sdam/server_selection.rs:73` | (none) | `nanos`, `view` |
-| `filter_servers_by_selection_criteria` | `src/ports/sdam/server_selection.rs:225` | `filed`, `sound`, `view` | `avoided`, `limits`, `lists`, `suitable`, `view` |
-| `retain_servers_within_latency_window` | `src/ports/sdam/server_selection.rs:552` | `lists`, `view` | `in_window`, `limits`, `lists`, `view` |
-| `verify_max_staleness` | `src/ports/sdam/server_selection.rs:199` | (none) | `no_longer` |
+| `filter_servers_by_selection_criteria` | `src/ports/sdam/server_selection.rs:246` | `filed`, `sound`, `view` | `avoided`, `limits`, `lists`, `once`, `suitable`, `view` |
+| `retain_servers_within_latency_window` | `src/ports/sdam/server_selection.rs:579` | `lists`, `view` | `in_window`, `limits`, `lists`, `once`, `view` |
+| `verify_max_staleness` | `src/ports/sdam/server_selection.rs:220` | (none) | `no_longer` |
 | `advance_cluster_time` | `src/ports/sdam/topology.rs:339` | (none) | `keeps`, `view`, `with_cluster_time` |
 | `heartbeat_frequency` | `src/ports/sdam/topology.rs:198` | (none) | `heartbeat` |
 | `initialize` | `src/ports/sdam/topology.rs:117` | (none) | `initial`, `names`, `ok`, `only_names`, `view` |
@@ -45,24 +45,24 @@ Method declarations whose contracts every implementation the host supplies is as
 | `Predicate::says` | `src/ports/sdam/server_selection.rs:82` | (none) | (none) |
 | `ServerHandle::increment_operation_count` | `src/ports/sdam/server_selection.rs:104` | (none) | (none) |
 | `ServerHandle::operation_count` | `src/ports/sdam/server_selection.rs:103` | (none) | (none) |
-| `Host::choose_n` | `src/ports/sdam/types.rs:33` | (none) | `names`, `positions`, `questions`, `told` |
-| `Host::names` | `src/ports/sdam/types.rs:14` | (none) | (none) |
-| `Host::now` | `src/ports/sdam/types.rs:30` | (none) | `names`, `questions`, `told` |
-| `Host::parse` | `src/ports/sdam/types.rs:23` | (none) | `lowered`, `names`, `questions`, `told`, `view` |
-| `Host::questions` | `src/ports/sdam/types.rs:16` | (none) | (none) |
-| `Host::to_lowercase` | `src/ports/sdam/types.rs:18` | (none) | `names`, `questions`, `told` |
-| `Host::told` | `src/ports/sdam/types.rs:28` | (none) | (none) |
+| `Host::choose_n` | `src/ports/sdam/types.rs:34` | (none) | `names`, `positions`, `questions`, `told` |
+| `Host::names` | `src/ports/sdam/types.rs:15` | (none) | (none) |
+| `Host::now` | `src/ports/sdam/types.rs:31` | (none) | `names`, `questions`, `told` |
+| `Host::parse` | `src/ports/sdam/types.rs:24` | (none) | `lowered`, `names`, `questions`, `told`, `view` |
+| `Host::questions` | `src/ports/sdam/types.rs:17` | (none) | (none) |
+| `Host::to_lowercase` | `src/ports/sdam/types.rs:19` | (none) | `names`, `questions`, `told` |
+| `Host::told` | `src/ports/sdam/types.rs:29` | (none) | (none) |
 
 | Category | Items | Lines | What it is |
 |---|---|---|---|
 | views | 32 | 163 | how the code's values read as the spec's (the meaning of every comparison the theorem makes) |
 | coupling | 31 | 198 | the invariant tying the code to the log and the log to the spec (`Couple`), with its certificates |
 | bindings | 28 | 100 | what the code emits or consumes against what the log records (the framework's obligations 2 and 3) |
-| other | 19 | 34 | definitions the name table did not place: read them |
+| other | 20 | 35 | definitions the name table did not place: read them |
 | library | 65 | 280 | the common library's visible definitions (shared by the four cases, read once) |
 | spec | 137 | 547 | the protocol specification (hand-written) |
 | spec-generated | 2 | 2 | generated accessors of the specification (from the schema) |
-| **the case's own (views + scope + obligations + promises + coupling + bindings + trusted + other)** | | **495** | |
+| **the case's own (views + scope + obligations + promises + coupling + bindings + trusted + other)** | | **496** | |
 
 ## views (32 items, 163 lines)
 
@@ -74,32 +74,32 @@ how the code's values read as the spec's (the meaning of every comparison the th
 | `view` | `src/ports/sdam/hello.rs:14` | 13 |  |
 | `view` | `src/ports/sdam/server_selection.rs:47` | 13 |  |
 | `view` | `src/ports/sdam/topology.rs:87` | 13 |  |
-| `view` | `src/ports/sdam/types.rs:301` | 13 |  |
+| `view` | `src/ports/sdam/types.rs:307` | 13 |  |
 | `view` | `src/ports/sdam/topology.rs:20` | 10 |  |
 | `state` | `src/ports/sdam/worker.rs:201` | 9 | The state of the model's client, read off the code. |
-| `view` | `src/ports/sdam/server.rs:85` | 8 |  |
+| `view` | `src/ports/sdam/server.rs:86` | 8 |  |
 | `view` | `src/ports/sdam/topology.rs:57` | 8 |  |
 | `view` | `src/ports/sdam/topology.rs:36` | 7 |  |
 | `view` | `src/ports/sdam/server.rs:37` | 6 |  |
 | `view` | `src/ports/sdam/server_selection.rs:93` | 6 |  |
-| `view` | `src/ports/sdam/types.rs:218` | 6 |  |
-| `number` | `src/ports/sdam/types.rs:110` | 5 | The number that the octets write. |
-| `topology_version` | `src/ports/sdam/types.rs:175` | 3 |  |
-| `addrs` | `src/ports/sdam/types.rs:250` | 1 |  |
-| `cluster_time` | `src/ports/sdam/types.rs:207` | 1 |  |
-| `id` | `src/ports/sdam/types.rs:167` | 1 |  |
-| `keys` | `src/ports/sdam/types.rs:325` | 1 |  |
+| `view` | `src/ports/sdam/types.rs:219` | 6 |  |
+| `number` | `src/ports/sdam/types.rs:111` | 5 | The number that the octets write. |
+| `topology_version` | `src/ports/sdam/types.rs:176` | 3 |  |
+| `addrs` | `src/ports/sdam/types.rs:256` | 1 |  |
+| `cluster_time` | `src/ports/sdam/types.rs:208` | 1 |  |
+| `id` | `src/ports/sdam/types.rs:168` | 1 |  |
+| `keys` | `src/ports/sdam/types.rs:331` | 1 |  |
 | `list` | `src/ports/sdam/hello.rs:61` | 1 |  |
-| `nanos` | `src/ports/sdam/types.rs:103` | 1 |  |
+| `nanos` | `src/ports/sdam/types.rs:104` | 1 |  |
 | `pairs` | `src/ports/sdam/hello.rs:62` | 1 |  |
-| `position` | `src/ports/sdam/types.rs:326` | 1 |  |
+| `position` | `src/ports/sdam/types.rs:332` | 1 |  |
 | `sets` | `src/ports/sdam/server_selection.rs:36` | 1 |  |
 | `state` | `src/ports/sdam/journal.rs:37` | 1 |  |
-| `text` | `src/ports/sdam/types.rs:56` | 1 |  |
+| `text` | `src/ports/sdam/types.rs:57` | 1 |  |
 | `texts` | `src/ports/sdam/hello.rs:60` | 1 |  |
-| `view` | `src/ports/sdam/types.rs:135` | 1 |  |
-| `view` | `src/ports/sdam/types.rs:187` | 1 |  |
-| `view` | `src/ports/sdam/types.rs:337` | 1 |  |
+| `view` | `src/ports/sdam/types.rs:136` | 1 |  |
+| `view` | `src/ports/sdam/types.rs:188` | 1 |  |
+| `view` | `src/ports/sdam/types.rs:343` | 1 |  |
 | `views` | `src/ports/sdam/topology.rs:84` | 1 |  |
 | `whole_number` | `src/ports/sdam/hello.rs:63` | 1 |  |
 
@@ -127,15 +127,15 @@ the invariant tying the code to the log and the log to the spec (`Couple`), with
 | `all_said` | `src/ports/sdam/worker.rs:114` | 5 | What the host said during all of them. |
 | `opened` | `src/ports/sdam/worker.rs:523` | 5 | The operations of the start: the settings, and in a load-balanced topology its one server. |
 | `all_done` | `src/ports/sdam/worker.rs:105` | 4 |  |
-| `ok` | `src/ports/sdam/server.rs:95` | 4 | A type other than Unknown and LoadBalancer comes from a reply, and the address is in lower case. |
+| `ok` | `src/ports/sdam/server.rs:96` | 4 | A type other than Unknown and LoadBalancer comes from a reply, and the address is in lower case. |
 | `ok` | `src/ports/sdam/topology.rs:102` | 4 | Every server is filed under its own address, in lower case. |
-| `inv` | `src/ports/sdam/types.rs:340` | 3 | No address twice. |
+| `inv` | `src/ports/sdam/types.rs:346` | 3 | No address twice. |
 | `ok` | `src/ports/sdam/exec_bridge.rs:114` | 3 |  |
 | `ok` | `src/ports/sdam/worker.rs:164` | 3 | The host names of a resolved seed list are in lower case. |
 | `same_settings` | `src/ports/sdam/topology.rs:108` | 3 | What an update never changes. |
 | `before` | `src/ports/sdam/worker.rs:111` | 1 | The description that operation `k` found. |
 | `consts` | `src/ports/sdam/journal.rs:38` | 1 |  |
-| `filed` | `src/ports/sdam/server_selection.rs:248` | 1 | Every server is filed under its own address. |
+| `filed` | `src/ports/sdam/server_selection.rs:269` | 1 | Every server is filed under its own address. |
 | `gained` | `src/ports/sdam/journal.rs:34` | 1 | What an action adds to the receive record. |
 | `handed` | `src/ports/sdam/journal.rs:18` | 1 |  |
 | `state_match` | `src/ports/sdam/worker.rs:215` | 1 | StateMatch: the state read off the code is the state that the log replays to. Two parts of it are the log's alone, because the driver keeps neither: - `trust... |
@@ -176,7 +176,7 @@ what the code emits or consumes against what the log records (the framework's ob
 | `stepped` | `src/ports/sdam/exec_bridge.rs:354` | 1 | World `k` takes one step of the model to the next. |
 | `tx` | `src/ports/sdam/journal.rs:23` | 1 | The operations the log says were sent. |
 
-## other (19 items, 34 lines)
+## other (20 items, 35 lines)
 
 definitions the name table did not place: read them.
 
@@ -184,23 +184,24 @@ definitions the name table did not place: read them.
 |---|---|---|---|
 | `options_spec` | `src/ports/sdam/server_selection.rs:39` | 7 |  |
 | `lists` | `src/ports/sdam/server_selection.rs:131` | 4 | `v` lists the servers of `s`, by their descriptions in `m`. |
-| `limits` | `src/ports/sdam/server_selection.rs:219` | 3 |  |
-| `only_names` | `src/ports/sdam/types.rs:49` | 3 | The host was asked about names, at most `n` times, and for nothing else. |
-| `staleness_ok` | `src/ports/sdam/server_selection.rs:214` | 3 | The read preference asks for no staleness below the least that is allowed. `staleness_allowed` of the standard, but for sums that no `Duration` holds. |
-| `asked_more` | `src/ports/sdam/types.rs:46` | 1 | The host is the one it was, and may have said more. |
-| `avoided` | `src/ports/sdam/server_selection.rs:195` | 1 |  |
+| `limits` | `src/ports/sdam/server_selection.rs:240` | 3 |  |
+| `only_names` | `src/ports/sdam/types.rs:50` | 3 | The host was asked about names, at most `n` times, and for nothing else. |
+| `staleness_ok` | `src/ports/sdam/server_selection.rs:235` | 3 | The read preference asks for no staleness below the least that is allowed. `staleness_allowed` of the standard, but for sums that no `Duration` holds. |
+| `asked_more` | `src/ports/sdam/types.rs:47` | 1 | The host is the one it was, and may have said more. |
+| `avoided` | `src/ports/sdam/server_selection.rs:216` | 1 |  |
 | `because` | `src/ports/sdam/topology.rs:979` | 1 | The error that has this cause. No topologyVersion comes with it: no command failed. |
 | `blame` | `src/ports/sdam/server.rs:55` | 1 |  |
 | `heartbeat` | `src/ports/sdam/topology.rs:1056` | 1 |  |
 | `keeps` | `src/ports/sdam/topology.rs:113` | 1 | Neither the settings nor the compatibility error are touched. |
-| `names` | `src/ports/sdam/types.rs:14` | 1 | The host names' grammar: `str::to_lowercase` and `ServerAddress::parse`. |
-| `no_longer` | `src/ports/sdam/server_selection.rs:210` | 1 | A sum that no `Duration` holds counts as the longest one. |
-| `positions` | `src/ports/sdam/types.rs:43` | 1 |  |
-| `questions` | `src/ports/sdam/types.rs:16` | 1 | How many questions there have been. |
-| `said` | `src/ports/sdam/types.rs:54` | 1 | What the host said in between. |
+| `names` | `src/ports/sdam/types.rs:15` | 1 | The host names' grammar: `str::to_lowercase` and `ServerAddress::parse`. |
+| `no_longer` | `src/ports/sdam/server_selection.rs:231` | 1 | A sum that no `Duration` holds counts as the longest one. |
+| `once` | `src/ports/sdam/server_selection.rs:137` | 1 | No server is in the list twice. |
+| `positions` | `src/ports/sdam/types.rs:44` | 1 |  |
+| `questions` | `src/ports/sdam/types.rs:17` | 1 | How many questions there have been. |
+| `said` | `src/ports/sdam/types.rs:55` | 1 | What the host said in between. |
 | `says` | `src/ports/sdam/server_selection.rs:82` | 1 |  |
 | `stopped` | `src/ports/sdam/topology.rs:976` | 1 | What an update that stopped says. |
-| `told` | `src/ports/sdam/types.rs:28` | 1 | Everything that `now` and `choose_n` have said, in order. |
+| `told` | `src/ports/sdam/types.rs:29` | 1 | Everything that `now` and `choose_n` have said, in order. |
 
 ## library (65 items, 280 lines)
 

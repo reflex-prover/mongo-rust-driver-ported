@@ -68,6 +68,7 @@ proof fn all_are_listed(n: Names, h: crate::protocol::Sdam::hello::Hello, known:
     requires parsed(n, listed_names(h), known),
     ensures
         names_parse(n, h), addrs(known) == listed_servers(n, h), known.len() == listed_names(h).len(),
+        forall|i: int| 0 <= i < known.len() ==> (n.parse)(listed_names(h)[i]) == Some((#[trigger] known[i])@),
         forall|i: int| 0 <= i < known.len() ==> lowered(n, (#[trigger] known[i])@) == known[i]@,
 {
     let ts = listed_names(h);
@@ -87,7 +88,7 @@ impl ServerDescription {
             server_type: self.server_type@,
             answer: match self.reply { Ok(None) => Answer::Nothing, Ok(Some(r)) => Answer::Hello(r@), Err(e) => Answer::Failed(e@) },
             rtt: nanos(self.average_round_trip_time),
-            updated: match (self.reply, self.last_update_time) { (Ok(Some(_)), Some(t)) => Some(t as int), _ => None },
+            updated: match (self.reply, self.last_update_time) { (Ok(_), Some(t)) => Some(t as int), _ => None },
         }
     }
 
@@ -199,7 +200,8 @@ impl ServerDescription {
         requires hello_of(self@) is Some,
         ensures only_names(old(host), host, listed_names(hello_of(self@)->0).len()), match r {
             Ok(v) => names_parse(host.names(), hello_of(self@)->0) && addrs(v@) == listed_servers(host.names(), hello_of(self@)->0)
-                && v@.len() == listed_names(hello_of(self@)->0).len() && forall|i: int| 0 <= i < v@.len() ==> lowered(host.names(), (#[trigger] v@[i])@) == v@[i]@,
+                && v@.len() == listed_names(hello_of(self@)->0).len()
+                && (forall|i: int| 0 <= i < v@.len() ==> (host.names().parse)(listed_names(hello_of(self@)->0)[i]) == Some((#[trigger] v@[i])@)) && forall|i: int| 0 <= i < v@.len() ==> lowered(host.names(), (#[trigger] v@[i])@) == v@[i]@,
             Err(e) => !names_parse(host.names(), hello_of(self@)->0) && e@ == (Failure { cause: Cause::BadName, topology_version: None }),
         },
     {
@@ -333,7 +335,7 @@ impl ServerDescription {
 
     // [port, T6]
     pub fn clone(&self) -> (r: Self)
-        ensures r@ == self@, r.address@ == self.address@, r.server_type == self.server_type,
+        ensures r@ == self@, r.address@ == self.address@, r.server_type == self.server_type, r.last_update_time == self.last_update_time,
     {
         ServerDescription {
             address: self.address.clone(),

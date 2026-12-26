@@ -133,6 +133,21 @@ pub open spec fn lists(v: Seq<&ServerDescription>, m: Map<Addr, ServerDescriptio
     &&& forall|a: Addr| #[trigger] s.contains(a) ==> exists|i: int| 0 <= i < v.len() && (#[trigger] v[i]).address@ == a
 }
 
+/// No server is in the list twice.
+pub open spec fn once(v: Seq<&ServerDescription>) -> bool { forall|i: int, j: int| 0 <= i < j < v.len() ==> (#[trigger] v[i]).address@ != (#[trigger] v[j]).address@ }
+
+/// A list that is picked from another, in its order, at the positions `at`.
+spec fn picked_at(at: Seq<int>, len: int, end: int) -> bool {
+    at.len() == len && (forall|k: int| 0 <= k < len ==> 0 <= #[trigger] at[k] < end) && forall|a: int, b: int| 0 <= a < b < len ==> #[trigger] at[a] < #[trigger] at[b]
+}
+
+proof fn still_once(from: Seq<Addr>, r: Seq<&ServerDescription>, at: Seq<int>)
+    requires picked_at(at, r.len() as int, from.len() as int), forall|k: int| 0 <= k < r.len() ==> r[k].address@ == from[#[trigger] at[k]], from.no_duplicates(),
+    ensures once(r),
+{
+    assert forall|a: int, b: int| 0 <= a < b < r.len() implies (#[trigger] r[a]).address@ != (#[trigger] r[b]).address@ by { assert(at[a] < at[b]); }
+}
+
 proof fn lists_empty(v: Seq<&ServerDescription>, m: Map<Addr, ServerDescription>, s: Set<Addr>)
     requires lists(v, m, s),
     ensures v.len() == 0 <==> s.len() == 0, v.len() == 0 <==> s == Set::<Addr>::empty(),
@@ -156,9 +171,10 @@ fn filter<'a, F: Fn(&'a ServerDescription) -> bool>(
         lists(servers@, m, s),
         forall|d: &'a ServerDescription| m.contains_key(d.address@) && *d == m[d.address@] ==> #[trigger] keep.requires((d,)),
         forall|d: &'a ServerDescription, b: bool| m.contains_key(d.address@) && *d == m[d.address@] && s.contains(d.address@) && #[trigger] keep.ensures((d,), b) ==> b == p(d.address@),
-    ensures lists(r@, m, s.filter(p)),
+    ensures lists(r@, m, s.filter(p)), once(servers@) ==> once(r@),
 {
     let mut r: Vec<&'a ServerDescription> = Vec::new();
+    let ghost mut at: Seq<int> = seq![];
     let mut i: usize = 0;
     while i < servers.len()
         invariant
@@ -167,6 +183,7 @@ fn filter<'a, F: Fn(&'a ServerDescription) -> bool>(
             forall|d: &'a ServerDescription, b: bool| m.contains_key(d.address@) && *d == m[d.address@] && s.contains(d.address@) && #[trigger] keep.ensures((d,), b) ==> b == p(d.address@),
             forall|j: int| 0 <= j < r@.len() ==> s.contains((#[trigger] r@[j]).address@) && p(r@[j].address@) && m.contains_key(r@[j].address@) && *r@[j] == m[r@[j].address@],
             forall|j: int| 0 <= j < i && p((#[trigger] servers@[j]).address@) ==> exists|k: int| 0 <= k < r@.len() && (#[trigger] r@[k]).address@ == servers@[j].address@,
+            picked_at(at, r@.len() as int, i as int), forall|k: int| 0 <= k < r@.len() ==> r@[k] == servers@[#[trigger] at[k]],
         decreases servers@.len() - i,
     {
         let d: &'a ServerDescription = servers[i];
@@ -174,7 +191,10 @@ fn filter<'a, F: Fn(&'a ServerDescription) -> bool>(
         let ghost r0 = r@;
         if keep(d) {
             r.push(d);
-            proof { assert(r@[r0.len() as int] == d); }
+            proof {
+                assert(r@[r0.len() as int] == d);
+                at = at.push(i as int);
+            }
         }
         proof {
             assert forall|j: int| 0 <= j < i + 1 && p((#[trigger] servers@[j]).address@) implies exists|k: int| 0 <= k < r@.len() && (#[trigger] r@[k]).address@ == servers@[j].address@ by {
@@ -188,6 +208,7 @@ fn filter<'a, F: Fn(&'a ServerDescription) -> bool>(
             let j = choose|j: int| 0 <= j < servers@.len() && (#[trigger] servers@[j]).address@ == a;
             assert(p(servers@[j].address@));
         }
+        if once(servers@) { still_once(servers@.map_values(|d: &'a ServerDescription| d.address@), r@, at); }
     }
     r
 }
@@ -224,7 +245,7 @@ impl TopologyDescription {
     // [port, T1] [port, T2]
     pub fn filter_servers_by_selection_criteria<'a, P: Predicate>(&'a self, selection_criteria: &SelectionCriteria<P>, deprioritized: Option<&Vec<ServerAddress>>) -> (r: Vec<&'a ServerDescription>)
         requires self.filed(), sound(self@),
-        ensures lists(r@, self.servers@, sp::suitable(self@, avoided(deprioritized), selection_criteria@, self.limits())),
+        ensures lists(r@, self.servers@, sp::suitable(self@, avoided(deprioritized), selection_criteria@, self.limits())), once(r@),
     {
         let servers_matching_criteria = self.filter_servers_by_selection_criteria_inner(selection_criteria, deprioritized);
         let ghost all = self@.servers.dom();
@@ -251,9 +272,10 @@ impl TopologyDescription {
     // [port, T1] [port, T2] [port, T6]
     fn prioritized<'a>(&'a self, deprioritized: Option<&Vec<ServerAddress>>) -> (r: Vec<&'a ServerDescription>)
         requires self.filed(),
-        ensures lists(r@, self.servers@, self@.servers.dom().difference(avoided(deprioritized))),
+        ensures lists(r@, self.servers@, self@.servers.dom().difference(avoided(deprioritized))), once(r@),
     {
         let mut r: Vec<&'a ServerDescription> = Vec::new();
+        let ghost mut at: Seq<int> = seq![];
         let mut i: usize = 0;
         let ghost es = self.servers.entries@;
         let ghost avoid = avoided(deprioritized);
@@ -264,6 +286,7 @@ impl TopologyDescription {
                 forall|j: int| 0 <= j < es.len() ==> self.servers@.contains_key((#[trigger] es[j]).0@) && self.servers@[es[j].0@] == es[j].1,
                 forall|j: int| 0 <= j < r@.len() ==> self.servers@.contains_key((#[trigger] r@[j]).address@) && !avoid.contains(r@[j].address@) && *r@[j] == self.servers@[r@[j].address@],
                 forall|j: int| 0 <= j < i && !avoid.contains((#[trigger] es[j]).0@) ==> exists|k: int| 0 <= k < r@.len() && (#[trigger] r@[k]).address@ == es[j].0@,
+                picked_at(at, r@.len() as int, i as int), forall|k: int| 0 <= k < r@.len() ==> r@[k].address@ == es[#[trigger] at[k]].0@,
             decreases es.len() - i,
         {
             let ghost r0 = r@;
@@ -272,7 +295,10 @@ impl TopologyDescription {
             let skip = match deprioritized { Some(d) => contains(d, &entry.0), None => false };
             if !skip {
                 r.push(&entry.1);
-                proof { assert(r@[r0.len() as int].address@ == es[i as int].0@); }
+                proof {
+                    assert(r@[r0.len() as int].address@ == es[i as int].0@);
+                    at = at.push(i as int);
+                }
             }
             proof {
                 assert forall|j: int| 0 <= j < i + 1 && !avoid.contains((#[trigger] es[j]).0@) implies exists|k: int| 0 <= k < r@.len() && (#[trigger] r@[k]).address@ == es[j].0@ by {
@@ -283,6 +309,7 @@ impl TopologyDescription {
         }
         proof {
             self.servers.lemma_entries();
+            still_once(es.map_values(|e: (ServerAddress, ServerDescription)| e.0@), r@, at);
             let s = self@.servers.dom().difference(avoid);
             assert forall|a: Addr| #[trigger] s.contains(a) implies exists|k: int| 0 <= k < r@.len() && (#[trigger] r@[k]).address@ == a by {
                 assert(self.servers@.contains_key(a));
@@ -296,7 +323,7 @@ impl TopologyDescription {
     // [port, T1] [port, T2]
     fn filter_servers_by_selection_criteria_inner<'a, P: Predicate>(&'a self, selection_criteria: &SelectionCriteria<P>, deprioritized: Option<&Vec<ServerAddress>>) -> (r: Vec<&'a ServerDescription>)
         requires self.filed(), sound(self@),
-        ensures lists(r@, self.servers@, sp::suitable_among(self@, self@.servers.dom().difference(avoided(deprioritized)), selection_criteria@, self.limits())),
+        ensures lists(r@, self.servers@, sp::suitable_among(self@, self@.servers.dom().difference(avoided(deprioritized)), selection_criteria@, self.limits())), once(r@),
     {
         let prioritized = self.prioritized(deprioritized);
         let ghost m = self.servers@;
@@ -327,7 +354,7 @@ impl TopologyDescription {
     // [port, T1] [port, T6]
     fn of_type<'a>(&'a self, servers: &Vec<&'a ServerDescription>, server_type: ServerType, Ghost(among): Ghost<Set<Addr>>) -> (r: Vec<&'a ServerDescription>)
         requires lists(servers@, self.servers@, among),
-        ensures lists(r@, self.servers@, sp::of_type(self@, among, server_type@)),
+        ensures lists(r@, self.servers@, sp::of_type(self@, among, server_type@)), once(servers@) ==> once(r@),
     {
         let ghost t = self@;
         filter(servers, |s: &'a ServerDescription| -> (b: bool)
@@ -338,7 +365,7 @@ impl TopologyDescription {
     // [port, T1]
     fn filter_servers_in_replica_set<'a>(&'a self, servers: &Vec<&'a ServerDescription>, read_preference: &ReadPreference, Ghost(among): Ghost<Set<Addr>>) -> (r: Vec<&'a ServerDescription>)
         requires self.filed(), sound(self@), is_set(self@), lists(servers@, self.servers@, among),
-        ensures lists(r@, self.servers@, sp::members(self@, among, read_preference@, self.limits())),
+        ensures lists(r@, self.servers@, sp::members(self@, among, read_preference@, self.limits())), once(servers@) ==> once(r@),
     {
         let ghost t = self@;
         let ghost m = self.servers@;
@@ -384,7 +411,7 @@ impl TopologyDescription {
     // [port, T1] [port, T6]
     fn filter_servers_with_read_preference<'a>(&'a self, servers: Vec<&'a ServerDescription>, read_preference: &ReadPreference, Ghost(among): Ghost<Set<Addr>>) -> (r: Vec<&'a ServerDescription>)
         requires self.filed(), sound(self@), is_set(self@), lists(servers@, self.servers@, among),
-        ensures lists(r@, self.servers@, sp::eligible(self@, among, read_preference@, self.limits())),
+        ensures lists(r@, self.servers@, sp::eligible(self@, among, read_preference@, self.limits())), once(servers@) ==> once(r@),
     {
         let mut servers = servers;
         if let Some(max_staleness) = read_preference.max_staleness() {
@@ -405,7 +432,7 @@ impl TopologyDescription {
     // [port, T1] [port, T6]
     fn filter_servers_by_tag_sets<'a>(&'a self, servers: Vec<&'a ServerDescription>, tag_sets: &Vec<TagSet>, Ghost(among): Ghost<Set<Addr>>) -> (r: Vec<&'a ServerDescription>)
         requires lists(servers@, self.servers@, among),
-        ensures lists(r@, self.servers@, if tag_sets@.len() > 0 { sp::first_tagged(self@, among, sets(tag_sets@)) } else { among }),
+        ensures lists(r@, self.servers@, if tag_sets@.len() > 0 { sp::first_tagged(self@, among, sets(tag_sets@)) } else { among }), once(servers@) ==> once(r@),
     {
         if tag_sets.len() == 0 {
             return servers;
@@ -443,7 +470,7 @@ impl TopologyDescription {
     // [port, T1] [port, T6]
     fn filter_servers_by_max_staleness<'a>(&'a self, servers: &Vec<&'a ServerDescription>, max_staleness: Duration, Ghost(among): Ghost<Set<Addr>>) -> (r: Vec<&'a ServerDescription>)
         requires self.filed(), sound(self@), is_set(self@), lists(servers@, self.servers@, among), max_staleness.nanos > 0,
-        ensures lists(r@, self.servers@, among.filter(|a: Addr| sp::fresh(self@, self@.servers[a], self.limits(), max_staleness.nanos as nat))),
+        ensures lists(r@, self.servers@, among.filter(|a: Addr| sp::fresh(self@, self@.servers[a], self.limits(), max_staleness.nanos as nat))), once(servers@) ==> once(r@),
     {
         let ghost t = self@;
         let ghost m = self.servers@;
@@ -551,7 +578,7 @@ impl TopologyDescription {
     #[verifier::spinoff_prover]
     pub fn retain_servers_within_latency_window<'a>(&'a self, suitable_servers: Vec<&'a ServerDescription>, Ghost(among): Ghost<Set<Addr>>) -> (r: Vec<&'a ServerDescription>)
         requires lists(suitable_servers@, self.servers@, among),
-        ensures lists(r@, self.servers@, sp::in_window(self@, among, self.limits())),
+        ensures lists(r@, self.servers@, sp::in_window(self@, among, self.limits())), once(suitable_servers@) ==> once(r@),
     {
         let ghost t = self@;
         let ghost m = self.servers@;

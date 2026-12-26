@@ -2,14 +2,20 @@
 //! runs the functions through `run_client`; this file holds for any caller, and fails if a contract is weakened or a precondition is
 //! strengthened there.
 use vstd::prelude::*;
-use super::exec_bridge::*;
-use super::hello::*;
-use super::journal::*;
-use super::server::*;
-use super::server_selection::*;
-use super::topology::*;
-use super::types::*;
-use super::worker::*;
+// The port's names one by one, never `*`: a name that the port adds then cannot stand here for one of the language's or of std's.
+use super::exec_bridge::{client_ok, run_client, Input};
+use super::hello::{pairs, whole_number, HelloCommandResponse, HelloReply, ServerType};
+use super::journal::Journal;
+use super::server::{CompatibilityError, ServerDescription, DRIVER_MAX_WIRE_VERSION, DRIVER_MIN_WIRE_VERSION};
+use super::server_selection::{
+    avoided, lists, no_longer, once, staleness_ok, Predicate, ReadPreference, ReadPreferenceOptions, SelectedServer, SelectionCriteria, SelectionError, ServerHandle, DEFAULT_LOCAL_THRESHOLD_MILLIS,
+    IDLE_WRITE_PERIOD_SECS,
+};
+use super::topology::{heartbeat, ClientOptions, TopologyDescription, DEFAULT_HEARTBEAT_FREQUENCY_SECS};
+use super::types::{
+    addrs, asked_more, cluster_time, id, nanos, said, text, topology_version, AddressMap, ClusterTime, Duration, Error, ErrorKind, Host, ObjectId, ServerAddress, TopologyVersion, DEFAULT_PORT,
+};
+use super::worker::{all_questions, all_said, choice_of, fixed_of, hello_op, opened, replies, Op, UpdateMessage, Worker};
 use crate::protocol::ghost_log_core::log_grows;
 use crate::protocol::ghost_log_io::{recvd_gains, sent_same};
 use crate::protocol::Sdam::elections::{client_can, client_start, Event, Msg};
@@ -264,6 +270,15 @@ pub fn server_description_of(address: ServerAddress, server_type: ServerType, la
     ServerDescription { address, server_type, last_update_time: match last_update_time { Some(t) => Some(t as _), None => None }, average_round_trip_time, reply }
 }
 
+// ---- the constants ----
+
+pub proof fn constants()
+    ensures
+        DEFAULT_PORT == 27017, DRIVER_MIN_WIRE_VERSION == 9, DRIVER_MAX_WIRE_VERSION == 29, DEFAULT_HEARTBEAT_FREQUENCY_SECS == 10, DEFAULT_LOCAL_THRESHOLD_MILLIS == 15,
+        IDLE_WRITE_PERIOD_SECS == 10, Duration::MAX.nanos == u128::MAX,
+{
+}
+
 // ---- types.rs ----
 
 pub fn clone_text(s: &Option<String>) -> (r: Option<String>)
@@ -320,10 +335,11 @@ pub fn server_address_clone(x: &ServerAddress) -> (r: ServerAddress)
     x.clone()
 }
 
-pub fn server_address_eq(x: &ServerAddress, other: &ServerAddress) -> (r: bool)
-    ensures r == (x@ == other@),
+/// `==` on addresses, however a caller writes it.
+pub fn server_address_eq(x: &ServerAddress, other: &ServerAddress) -> (r: (bool, bool))
+    ensures r.0 == (x@ == other@), r.1 == (x@ != other@),
 {
-    x.eq(other)
+    (*x == *other, *x != *other)
 }
 
 pub fn contains(addresses: &Vec<ServerAddress>, address: &ServerAddress) -> (r: bool)
@@ -463,7 +479,8 @@ pub fn server_description_known_hosts<H: Host>(x: &ServerDescription, host: &mut
     ensures
         host.names() == old(host).names(), host.told() == old(host).told(), host.questions() <= old(host).questions() + listed_names(hello_of(x@)->0).len(),
         match r {
-        Ok(v) => names_parse(host.names(), hello_of(x@)->0) && addrs(v@) == listed_servers(host.names(), hello_of(x@)->0)
+        Ok(v) => names_parse(host.names(), hello_of(x@)->0) && addrs(v@) == listed_servers(host.names(), hello_of(x@)->0) && v@.len() == listed_names(hello_of(x@)->0).len()
+            && (forall|i: int| 0 <= i < v@.len() ==> (host.names().parse)(listed_names(hello_of(x@)->0)[i]) == Some((#[trigger] v@[i])@))
             && forall|i: int| 0 <= i < v@.len() ==> lowered(host.names(), (#[trigger] v@[i])@) == v@[i]@,
         Err(e) => !names_parse(host.names(), hello_of(x@)->0) && e@ == (Failure { cause: Cause::BadName, topology_version: None }),
     },
@@ -529,7 +546,7 @@ pub fn server_description_matches_tag_set(x: &ServerDescription, tag_set: &Vec<(
 }
 
 pub fn server_description_clone(x: &ServerDescription) -> (r: ServerDescription)
-    ensures r@ == x@, r.address@ == x.address@, r.server_type == x.server_type,
+    ensures r@ == x@, r.address@ == x.address@, r.server_type == x.server_type, r.last_update_time == x.last_update_time,
 {
     x.clone()
 }
@@ -614,14 +631,14 @@ pub fn verify_max_staleness(max_staleness: Duration, heartbeat_frequency: Durati
 
 pub fn topology_description_filter_servers_by_selection_criteria<'a, P: Predicate>(x: &'a TopologyDescription, selection_criteria: &SelectionCriteria<P>, deprioritized: Option<&Vec<ServerAddress>>) -> (r: Vec<&'a ServerDescription>)
     requires x.filed(), sound(x@),
-    ensures lists(r@, x.servers@, sp::suitable(x@, avoided(deprioritized), selection_criteria@, x.limits())),
+    ensures lists(r@, x.servers@, sp::suitable(x@, avoided(deprioritized), selection_criteria@, x.limits())), once(r@),
 {
     x.filter_servers_by_selection_criteria(selection_criteria, deprioritized)
 }
 
 pub fn topology_description_retain_servers_within_latency_window<'a>(x: &'a TopologyDescription, suitable_servers: Vec<&'a ServerDescription>, Ghost(among): Ghost<Set<Addr>>) -> (r: Vec<&'a ServerDescription>)
     requires lists(suitable_servers@, x.servers@, among),
-    ensures lists(r@, x.servers@, sp::in_window(x@, among, x.limits())),
+    ensures lists(r@, x.servers@, sp::in_window(x@, among, x.limits())), once(suitable_servers@) ==> once(r@),
 {
     x.retain_servers_within_latency_window(suitable_servers, Ghost(among))
 }
@@ -715,6 +732,7 @@ pub fn worker_start<H: Host>(x: &mut Worker<H>, messages: Vec<UpdateMessage>)
         log_grows(old(x).journal.log@@, x.journal.log@@), sent_same(old(x).journal.sent@@, x.journal.sent@@),
         recvd_gains(old(x).journal.received@@, x.journal.received@@, replies(x.host.names(), messages@)),
 {
+    hide(Worker::inv); hide(UpdateMessage::ok); hide(UpdateMessage::is); hide(replies); hide(all_said); hide(all_questions); hide(log_grows);
     x.start(messages)
 }
 

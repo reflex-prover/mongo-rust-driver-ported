@@ -11,11 +11,14 @@ Run from a reflex checkout with this repository mounted at `cases/mongo-rust-dri
 | `scripts/sdam/recovery.sh` | Upstream, at the pin and at head, behaves on each recovery path and finding as the documents say | `recovery.log` |
 | `scripts/ci_local.sh lint` (reflex) | Reflex's own lints, with this case mounted | `ci_lint.log` |
 
-`gates.py` checks two things that Verus does not see, and a wrong port is accepted only if it passes them too:
+`gates.py` checks what Verus does not see, and a wrong port is accepted only if it passes this too:
 
-- The program that is verified is the one that runs: no conditional compilation, no text that depends on where or how it is compiled, and no code outside `verus!`.
-- Every executable function of the port that others can call has its contract in [contracts.rs](../../../src/ports/sdam/contracts.rs). It reads this off Verus's log of the case (VIR). The port
-  asks nothing of its surroundings that is not declared there, and implements no trait but by `#[derive]`.
+- The program that is verified is the one that runs: no conditional compilation, no text that depends on where or how it is compiled, no code outside `verus!`, and a harness that only lists files.
+- The attributes, the macros and the traits that the port implements are those of three short lists. What is not on a list is stopped, harmless or not.
+- Nothing is taken on faith, in the port or in the specification: Verus's log of the case (VIR) has no assumption, no function without a body, and none that Verus was told to check less of
+  (`external_body`, a loop that need not end, a raised limit). Every function of `contracts.rs` and `published.rs` is in the log.
+- Every executable function of the port that others can call has its contract in [contracts.rs](../../../src/ports/sdam/contracts.rs), and every constant its value. This too is read off the log. The port
+  asks nothing of its surroundings that is not declared there. The one trait that it implements with code of its own is `PartialEq` for addresses, which has its contract there.
 
 Where a fix makes the port differ, `diff.sh` ends that history and counts it.
 

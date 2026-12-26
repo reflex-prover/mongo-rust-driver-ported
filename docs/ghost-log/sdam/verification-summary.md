@@ -22,8 +22,9 @@ history has all that the host said.
 - [contracts.rs](../../../src/ports/sdam/contracts.rs) states each public function's contract a second time and calls it, so a contract cannot be weakened, nor its precondition
   strengthened, in the port alone. It also states what is asked of the host a second time, and `Plain` is a host that meets it. And it makes each input from the types of
   BSON and of std, so no type of the port is too narrow for what can come, or has a condition of its own.
-- [gates.py](../../../scripts/sdam/gates.py) finds a public function without such a contract, and code that is compiled in one build and not in another ([gate.md](gate.md)). The case
-  is verified with debug assertions and without.
+- `published.rs` also says that the port's values have no other fields than those it speaks of, so nothing new can stand beside them unseen.
+- [gates.py](../../../scripts/sdam/gates.py) finds what Verus does not see: a public function or constant without such a statement, code that is compiled in one build and not in another, an
+  attribute, a macro or a trait that is not on its lists, and anything taken on faith ([gate.md](gate.md)). The case is verified with debug assertions and without.
 - Every call of the host is counted, and each operation has a bound on them (`most_questions`).
 
 ## What it does not say

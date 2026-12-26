@@ -59,3 +59,37 @@ Changed beyond the gaps:
 
 - `Host::to_lowercase` and `Host::parse` take `&mut self`, so that the host can count them. They leave its names and its record as they were.
 - The runner of the controls counts apart what Verus rejects and what a gate stops. What a gate stops must verify, or the control fails.
+
+## Review round 3
+
+A third reviewer wrote 18 wrong ports and one probe. Verus accepted seven, and the probe. The reviewer did not run the gates of `check.sh`: those of the reviewed commit already
+stop two of the seven and the probe, and five got through everything. None of the seven changes what a result that the specification speaks of means. All 19 are kept as controls in
+[wrong_ports.py](../../../scripts/sdam/wrong_ports.py). Verus now rejects 16 of them. The other three it still accepts, and a gate stops them, so for those this is a check of the case and
+not a theorem.
+
+| Accepted | Why | What closed it |
+|---|---|---|
+| The description has a new public field, the address of the last server that claimed to be the primary, a deposed one too | `published.rs` said what each known field means, and nothing noticed a new one | "The values have no other parts" in [published.rs](../../../src/ports/sdam/published.rs): two values of a type that agree on the fields named there are the same value. It is said of every type of the port that has fields. With a new field the proof fails |
+| The worker has a new public field, a copy of the description for those who watch it, which a bad host name keeps from being renewed | The same | The same |
+| A selection gives, in a new field, the address of another server than the one it gives | The same | The same |
+| A server that was never checked says that it was last checked in 1970 | The view of a description had the date only if there was a reply | The date is in the view also before the first check, and it is none. The standard: "`lastUpdateTime`: when this server was last checked. Default "infinity ago"" |
+| `==` on addresses is derived, and says that `db1` and `db1:27017` are two servers | The port's comparison was a function of its own, `eq`, so the operator was free for a trait that nothing speaks of | The port implements `PartialEq`, as upstream does, and `contracts.rs` says what `==` and `!=` give. The attributes are a list (below), and only copies of plain values may be derived |
+| A variable of the build switches the check for a stale primary off (`option_env!`) | Verus sees the program as it is where Verus runs | A gate had it. Now the macros that the port may use are a list of three |
+| A selection waits until the server that it drew is idle, with the attribute that lets a loop go on for ever | The attribute switches off one of Verus's checks | `check.sh` had it in its list of forbidden attributes. Now the attributes that the port may have are a list, and the gate reads in Verus's log that no function has less checked than the others |
+| Probe: a new function, public in the crate, gives the first server there is | As in round 2 | The gate of round 2 has it, since it reads the visibility off Verus's log |
+
+Looking for more of these kinds, we found and closed what follows. Each has a control.
+
+- **A name of the language with another meaning.** `contracts.rs` and `published.rs` took all names of the port's files (`use super::types::*`). A port that calls `u16` by the name `u32` changed what
+  the contracts say, and `srvMaxHosts` could be kept in 16 bits. The two files now name what they take, one by one.
+- **A server listed twice.** The lists that the filters of the selection give were compared as sets. The standard draws "from the set of suitable servers in the latency window", so a server that is
+  there twice would be drawn more often. `once` says that none is. The hosts that a reply lists are now said to be parsed name by name, in order.
+- **The date of a failed check in a copy.** A copy of a description keeps it.
+- **Constants.** `contracts.rs` says the value of each public constant, and a gate finds one that it does not have.
+- **What the gate could not read.** It took a quotation mark in a comment for the start of a string, so a condition between two such comments could be hidden from it. It now reads comments and strings
+  as the compiler does.
+- **What is taken on faith.** The trusted manifest looks for words at the start of a line, and `admit` under another name is none of them. The gate now reads in Verus's log that no function of the port or the
+  specification has an assumption, no body, or less checked than the others.
+- **Statements left out.** The gate fails if Verus did not see each function of `contracts.rs` and `published.rs`.
+
+`worker_start` in `contracts.rs` hides definitions that it only passes on. Without that, the wrong port that drops failures ended in a resource limit and not in a verdict.
