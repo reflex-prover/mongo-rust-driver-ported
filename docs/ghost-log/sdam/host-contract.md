@@ -18,11 +18,30 @@ a row says otherwise.
 | The user's test of a server (`Predicate`) | A function of the address and the description | the caller's |
 | The operation count (`ServerHandle`) | Nothing: any number | |
 | The monitor | A reply reaches the worker only if it is `ok: 1` (upstream: `cmap/conn/command.rs`, `into_hello_reply`), with the round trip time it measured | |
-| The caller: messages | One operation at a time, each to its end (upstream has one task with a channel) | the type of the port's functions: `&mut self` |
+| The caller: messages | One at a time, each to its end (upstream has one task with a channel) | the type of the port's functions: `&mut self` |
+| The caller: operations that need a server | Each takes a copy with `observe_latest`, and chooses by a copy that it took. Between the two, and in any order, there may be messages and the looks and choices of others. No two of the calls themselves overlap: "Tasks that overlap" below | precondition of `select_server` (`gave`) and of `run_client` (`has_copy`); that the calls do not overlap is a premise (`timing_ok`) |
 | The caller: a new list of hosts | The names are in lower case (upstream: `srv.rs`) | precondition `UpdateMessage::ok` |
 | The caller: the criteria of an operation | Those that the driver ends up with: `override_criteria` may have put the primary in the place of what the user asked for ([port-audit.md](port-audit.md), `Worker::select_server`) | |
 | The caller: the pools | At most one for each address | precondition of `select_server` |
 | Allocation | Succeeds | |
+
+## Tasks that overlap
+
+In upstream the operations run in tasks of their own, beside the worker. The theorem takes the calls of the client to come one after another (`timing_ok`). We read upstream's code for why its tasks do what
+some order of whole calls does. This is an argument on paper, and not proved:
+
+- **A look** is `observe_latest`, a clone under the lock of a `tokio` watch channel. It sees one published state, whole.
+- **An update** changes only the worker's own description. Others see it when `publish_state` puts a clone in the channel, at the end of each update. The worker may wait before that (`mark_as_ready().await`),
+  and a look during that time sees the state before the update. So the update counts from its publication, and "trusted" in the clauses means trusted and published.
+- **A choice** reads its own copy, the operation counts of the servers and the random numbers. The claim allows any counts and any choice. Which servers have a pool is read off the copy's weak references at that time,
+  and is an input of the port.
+
+So each look and each update has one moment at which it counts, and a choice may be put anywhere after its look.
+
+The port starts with the worker's first description. An operation that looks before the driver has published that sees an empty one, gets no server and waits. With a load balancer the driver publishes twice at the
+start, and an operation that looks in between may be given the balancer before it is described as one. That is not in the port. Such a deployment is no replica set, so clause 3 does not speak of it.
+
+What comes after the choice is outside: the wait for a connection, and the time until the write is on the wire. The client may hear of a newer primary then, too.
 
 `Plain` in [contracts.rs](../../../src/ports/sdam/contracts.rs) is a host that meets `Host`, so the contract can be met.
 

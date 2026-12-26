@@ -431,7 +431,8 @@ pub open spec fn is_world(g: Replicas, worlds: Seq<World>, last: Client) -> bool
     &&& client_in(worlds.last()) == last
 }
 
-/// The run of the client and the members. Premises: P1 (`timing_ok`: a node's calls do not overlap), P2 and P3 (`net_ok`: what is handed in
+/// The run of the client and the members. Premises: P1 (`timing_ok`: a node's calls do not overlap; an operation's look and its choice are
+/// two calls, and others may come in between), P2 and P3 (`net_ok`: what is handed in
 /// was handed out before, by some node, and is addressed to the one that gets it), the members' contracts (`members_ok`), and electionIds
 /// that grow with the term (`set_ok`).
 #[verifier::spinoff_prover]

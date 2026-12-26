@@ -15,7 +15,7 @@ at 49d9ac24: Server Discovery and Monitoring (SDAM), Server Selection, and Polli
 | `table.rs` | `updated`: the description after one check; `initial`; `synced`: after the seed list changed | SDAM, "Updating the TopologyDescription"; Polling SRV Records |
 | `select.rs` | `choices`: the servers an operation may be given | Server Selection, "Rules for server selection" |
 | `elections.rs` | The client and a member, action by action; `newest_grows` and `client_safe`: clause 1, and clauses 2 and 3 by tuples, for any replies | SDAM, "Using electionId and setVersion to detect stale primaries" |
-| `system.rs` | The client and the members over a network; `writes_follow_elections`: clause 3 in terms of elections, from 6.0 on | SDAM, the same; the electionId's order |
+| `system.rs` | The client and the members over a network; `writes_follow_elections`: clause 3 in terms of elections, from 6.0 on, up to the look of each write | SDAM, the same; the electionId's order |
 | `link.rs` | The table implements the client | |
 
 ## The model
@@ -61,7 +61,7 @@ exceptions for primaries from before 6.0: [property-map.md](property-map.md), an
 
 - **ElectionIds grow with the term** (`set_ok`). The standard says so of MongoDB 3.2.1 and later. It is a premise of `writes_follow_elections`, as is that every member
   keeps the model's contract.
-- **Primaries from before 6.0** (`all_modern`, `all_before`). Clause 3 compares the primary that gets a write with those that the client had trusted before, from its start on.
+- **Primaries from before 6.0** (`all_modern`, `all_before`). Clause 3 compares the primary that gets a write with those that the client had trusted when the operation looked, from its start on.
   `writes_follow_elections` does so only if all of them are from 6.0 on. `no_older_write` does so if all are from 6.0 on, with electionId first, or if all are from before and each reported
   both halves, with setVersion first. Of any other client nothing is said: one that has trusted primaries from before 6.0 and from 6.0 on, or one from before 6.0 with half a tuple. That stays
   so when all servers have been upgraded. The standard compares by the version of the primary that reports. So while both kinds are primaries in turn there is no one order, and the client can go
@@ -70,7 +70,12 @@ exceptions for primaries from before 6.0: [property-map.md](property-map.md), an
   later is a member that has done nothing until then. An address that comes to lead to another member, because a DNS entry changed or a host was replaced, is outside. A write is sent to an
   address, and the claim takes the member that gets it to be the one that answered there.
 - **How members vote and what they do with a write** is not modeled. The claim is about which server a write is sent to, not whether it is accepted or lasts.
-- **A stale primary can still get a write** if the client has not heard of the later election. That is so in the standard too.
+- **A stale primary can still get a write** in two ways. The client may not have heard of the later election; that is so in the standard too. Or it has heard of it, but only after the operation took its copy of the
+  description. Clause 3 speaks of what was trusted when the operation looked, and `late_write` in `elections.rs` is a proved example of what that leaves open. The standard wants descriptions to be immutable and read
+  without a lock ("Immutable data"), so it has this too ([property-map.md](property-map.md)).
+- **After the choice** nothing is said: not how long an operation waits for a connection, nor when its write is on the wire.
+- **The calls of the client do not overlap** (`timing_ok`). A call is one update, one look or one choice, and others may come between the look and the choice of an operation. That upstream's tasks do what some such order does
+  is an argument on paper ([host-contract.md](host-contract.md), "Tasks that overlap").
 - **Nothing says that a server is found**, or that a selection ends. `does` says of each selection what it may give; the loop that waits
   for the next description and gives up after `serverSelectionTimeoutMS` is not ported.
 - **Which of the allowed servers is chosen** is not claimed. The driver takes the less busy one of two at random; the claim is that the choice is allowed.

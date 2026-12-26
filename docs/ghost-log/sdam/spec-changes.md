@@ -138,3 +138,23 @@ A check of the finished case found that the documents claimed more than the theo
 
 A stronger statement would be possible: that a write goes to no older primary than any trusted since the last one from before 6.0. We tried only the part of it that speaks of the model's client and of tuples,
 on a copy, and Verus accepts it. It is not part of this case, and nothing here claims it.
+
+## After a second check: an operation looks, and chooses later
+
+The second independent check found that the theorem took every selection to run on the worker's description, between two messages, and that no document said so. The driver does otherwise: an operation takes a copy of the
+published description and chooses by it in its own task. So "a write never goes to an older election's primary after the client has trusted a newer one" was claimed, and is false of the driver when the newer
+primary is trusted between the two steps. This time the specification, the port and the theorem changed:
+
+| | Before | Now |
+|---|---|---|
+| Model | `Write { to }`, allowed if `to` is held to be the primary | `Look` records what the client believes. `Write { to, by }` is allowed if the look number `by` held `to` to be the primary |
+| Clause 3b | Compared with all that was trusted before the write, and with all earlier writes | Compared with all that was trusted before the look, and with all writes whose operation had heard no more when it looked |
+| Port | `select_server` read the worker's description | `observe_latest` gives a copy. `select_server` reads the copy that it is given |
+| `run_client` | Messages and selections | Messages, looks and selections. A selection names the copy it goes by, which may be any that was taken |
+| New clause | | `writes_by_looks`, a part of `client_safe`: each write went by a look, to the server that the look held to be the primary |
+| New example | | `late_write`: what clause 3b leaves open |
+
+Clause 3b is weaker in words than before. For a client whose operations each choose at once after they look, it says the same as before.
+
+`diff.sh` now lets operations keep their copies over several steps, on both sides. The controls have ports that choose by the worker's description, that ask for the newest copy, that forbid messages in between, that give a stale
+or reduced copy, or that do not record a look; and weaker definitions of each new part. No reviewer has seen this change.

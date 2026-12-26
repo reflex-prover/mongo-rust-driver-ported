@@ -16,12 +16,13 @@ Every path at fcbb705d by which the client gets over an error, a stale or odd re
 | R9 a server without the dates that staleness needs | selection.rs 306, 340, 349-359, 373-378 | It is not chosen. Without a primary, and if no secondary has a date, nothing is left out (selection.rs 331) | `at_most`, `fresh` | `diff.sh` |
 | R10 the only servers left are deprioritized | selection.rs, `filter_servers_by_selection_criteria` | They are used | `suitable` | spec tests, `diff.sh` |
 | R11 no server is suitable | client.rs 545-580 | Waits for the next description, up to the timeout | One attempt says `NoServer`. The loop is out of scope | `diff.sh` |
+| R17 an operation chooses by a copy that is no longer the newest | client.rs 523-540 | It gets the server that its copy shows, even if a newer primary is known by then. The next attempt takes a new copy | `Look`, `Write`, `went_by` | `recovery.sh`, `diff.sh` |
 | R12 the SRV lookup fails or is empty | srv_polling.rs 86-107 | Nothing changes, and it is tried again after the heartbeat interval, but not within a minute | Out of scope: no message comes | |
 | R13 numbers that overflow | server.rs 416-418; selection.rs 299-378 | F3, F4 | the fixes | `recovery.sh` |
 | R14 a load balancer where there should be none | topology.rs 519, 554, 579 | An error, and nothing changes. The worker makes such a description only at the start | the table | `diff.sh` |
 | R15 a monitor's timeout, or its cancellation | sdam/monitor.rs | It becomes R1 | Out of scope up to the message | |
 | R16 the end of the worker | worker 340-420 | Monitors are closed | Out of scope | |
 
-`recovery.sh` runs 13 witnesses on unmodified upstream: R1 to R5, R7, and F1 to F7.
+`recovery.sh` runs 14 witnesses on unmodified upstream: R1 to R5, R7, R17, and F1 to F7. The one of R17 runs the driver's own worker, channel and pools.
 
 There is no restart, partial write or resume: nothing is stored.

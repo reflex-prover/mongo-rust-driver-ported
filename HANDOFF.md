@@ -10,17 +10,21 @@ Verus accepts the port and rejects these 216 named controls, under the [host con
 `check.sh` stop those. So what these 17 are about is checked, and not proved.
 
 The port is how the MongoDB Rust driver at `fcbb705d` keeps its view of a deployment and picks a server for an operation: the description of the topology and its updates, and one attempt of
-a selection. For any replies, in any order, late or repeated, the clauses of the [property map](docs/ghost-log/sdam/property-map.md) hold:
+a selection. An attempt has two steps, as in the driver: the operation looks (it takes a copy of the description), and later it chooses a server by its copy. Replies may be handled and other operations may look and choose in
+between. For any replies, in any order, late or repeated, the clauses of the [property map](docs/ghost-log/sdam/property-map.md) hold:
 
 1. the greatest (electionId, setVersion) never goes down, in the order that fits the primary's version;
 2. a server below it is not held to be the primary;
-3. in a replica set, an operation that asks for the primary, as the driver's writes do, is given only the server that is held to be the primary. What is claimed of the primaries before that one
-   depends on which primaries the client has trusted, from its start until that operation:
+3. in a replica set, an operation that asks for the primary, as the driver's writes do, is given only the server that was held to be the primary when the operation looked. What is claimed of the primaries before that one
+   depends on which primaries the client had trusted, from its start until that look:
    - all from MongoDB 6.0 on: the pair of the primary is not below that of any of them. On the premises below, it is also not the primary of an earlier election than any of them, or than the
-     primary of an earlier write;
+     primary of a write whose operation looked before;
    - all from before 6.0, and each reported both halves of the pair: the pair is not below that of any of them, in the order of those versions, with setVersion first. This is not the order of the elections;
    - any other client: nothing.
 
+- **Not proved,** since it is false of the driver and of the standard: that a write does not go to an older election's primary when the client has trusted a newer one after the operation looked. Then the write can go to the old
+  primary, even after another operation has written to the new one. `late_write` in [elections.rs](src/protocol/Sdam/elections.rs) proves that the model has this run, and `recovery.sh` shows it on the unmodified driver. The
+  row's Property ("no oscillation to an older election's primary") does not mention this case. A person should decide whether the clause, read this way, is what was meant.
 - **Not proved,** since it is false of the standard itself:
   - clause 2 for a primary before 6.0 that reports half of the pair, or that comes after a setVersion without an electionId. The standard trusts such a primary;
   - the part of clause 3 that says that writes do not go back to the primary of an older election, for a client that has trusted a primary from before 6.0. Since everything counts that the client
@@ -29,7 +33,8 @@ a selection. For any replies, in any order, late or repeated, the clauses of the
 - **Premises.** Clauses 1 and 2, and clause 3 by pairs, have none on the servers or the network: the conditions in clause 3 are about what the client has trusted. Clause 3 by elections needs more: every reply
   comes from a member of the set that tells the truth about itself and answers only under its own address; an address leads to the same member for the whole run; and electionIds grow with the term,
   which is the protocol's own rule.
-- **Shape:** several nodes yes, interleaving no, restart no.
+  And no two calls of the client overlap, where an update, a look and a choice are a call each. Why the driver's tasks fit that is an argument on paper ([host contract](docs/ghost-log/sdam/host-contract.md), "Tasks that overlap").
+- **Shape:** several nodes yes, interleaving yes, restart no. The ticket library is not used ([why](docs/ghost-log/sdam/property-map.md)).
 - **`source: code` clauses**, where the standard is silent or the driver differs from it: what is left of an update that a bad host name ends; a server that does not report `me`; the logical
   session timeout, which is only ever lowered (F5), and the support for transactions that follows from it; load balancing; a user's own test of a server; the primary's staleness in mode
   `nearest`; staleness without any date; sums of durations that do not fit; and how often an operation asks the host.
@@ -48,7 +53,8 @@ Those of [spec.md](docs/ghost-log/sdam/spec.md#assumptions-and-omissions). The o
 - An aggregation with `$out` or `$merge`, and a command of the user's own, count as reads if the selection is given another read preference. For the first two the driver puts the primary in its place
   while a server from before 5.0 is there. That step is before the port, and not in the claim.
 - A write goes to an address. If the address has come to lead to another member (a changed DNS entry, a replaced host), clause 3 by elections says nothing of who gets the write.
-- A stale primary can still get a write if the client has not heard of the later election. That is so in the standard too.
+- A stale primary can still get a write if the client has not heard of the later election, or has heard of it only after the operation looked. That is so in the standard too.
+- What comes after the choice, such as the wait for a connection, is outside, so nothing says how old the choice is when the write is sent.
 - How long a call takes is not claimed, beyond that it ends and how often it asks the host.
 
 ## Controls
@@ -73,6 +79,9 @@ Nothing was reported upstream. MongoDB's `CONTRIBUTING.md` asks contributors to 
 Four reviews, each by a fresh agent, looked for wrong ports that Verus accepts. They found 9 of 25, 5 of 15, 7 of 18 and 10 of 20, and five probes. All were then closed, or are stopped by a
 gate ([spec changes](docs/ghost-log/sdam/spec-changes.md)), and all 78 and the probes are controls.
 
+After the reviews an independent check found that the case had no interleaving at all, and that no document said so. The driver's operations choose by a copy, beside the worker. The model, the port and the theorem now have
+the two steps, the look and the choice. **No reviewer has seen that change.** Our own controls for it are `COPIES` in [wrong_ports.py](scripts/sdam/wrong_ports.py) and those on looks in [controls.py](scripts/sdam/controls.py).
+
 **No review came back empty.** The rule for this work is to stop after four, so expect that more gaps can be found. What closed those of the last round has been reviewed by nobody. In the last three
 rounds no accepted port did something else with the values that it had. They got round the statements: a type too narrow, a part that no statement named, a type in between, a build that differs, a lock.
 
@@ -94,7 +103,8 @@ Beyond the proof, `diff.sh` compares the port with unmodified upstream on 20,000
 
 ## Not applicable from the control list
 
-Nothing is stored and no effect is owed, so there is no control for a send before a durable write, a resume past a durable prefix, or an effect redeemed twice.
+Nothing is stored and no effect is owed, so there is no control for a send before a durable write, a resume past a durable prefix, or an effect redeemed twice. There are no tickets, so there is none for a ticket that is dropped or closed twice.
+A copy of the description may be used twice, and that is allowed.
 
 ## License files
 

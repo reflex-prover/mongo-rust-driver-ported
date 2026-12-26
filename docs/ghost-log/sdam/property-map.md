@@ -1,8 +1,13 @@
 # mongo-rust-driver SDAM: property map
 
 **Shape.** Several nodes: yes (the client learns about elections that happen at the members of the replica set, through replies that may be old).
-Interleaving: no (`TopologyDescription::update` and `attempt_to_select_server` run to their end on one description; the worker applies one update
-at a time and publishes the result whole). Restart: no (nothing is stored; a new client starts empty).
+Interleaving: yes. An operation takes a copy of the published description and chooses its server by that copy, in its own task (`Client::select_server` in client.rs).
+Meanwhile the worker handles messages, and other operations do the same. So an attempt is two operations of the port, `observe_latest` and `select_server`, and two
+actions of the model, `Look` and `Write`, and anything may happen between the two. Restart: no (nothing is stored; a new client starts empty).
+
+**No tickets.** The framework has a ticket library for calls that interleave, and this case does not use it. A look sends nothing and owes nothing: a copy may be used once, more often or never. So
+each of the two is a whole action, and nothing is pending between them. With a ticket a write would stand in the model where its operation looked, and the model would not show
+that the client may have trusted a newer primary since.
 
 The clauses of the row's Property, one by one. "Tuple" is (electionId, setVersion).
 
@@ -10,14 +15,15 @@ The clauses of the row's Property, one by one. "Tuple" is (electionId, setVersio
 |---:|---|---|---|---|---|
 | 1 | The topology's (maxElectionId, maxSetVersion) never decreases in the version-appropriate order | SDAM, "updateRSFromPrimary" and "Using electionId and setVersion to detect stale primaries" | `newest_grows` | `grew` at every call | proved |
 | 2 | A server whose tuple is below it is never RSPrimary in the description | the same | `no_stale_primary` | `client_safe` and `shows` at every call, `no_stale_server` for the description itself | proved, but for the exception below |
-| 3a | Writes are only selected onto the description's RSPrimary | Server Selection, "Write operations" | guard of `Write` | `did` of a `Select` that asks for the primary (`for_write`): the event is `Write`, and its guard holds; `chooses`: the server is one of `choices` | proved |
-| 3b | No oscillation to an older election's primary | SDAM, "Detecting a stale primary" | `no_older_write`, `writes_follow_elections` | `client_safe` at every call; `writes_follow_elections` in every world | proved for a client that has trusted only primaries from 6.0 on, by tuples and by elections. By tuples alone for one that has trusted only primaries from before 6.0, each with both halves. Not proved for any other client: the exception below |
+| 3a | Writes are only selected onto the description's RSPrimary | Server Selection, "Write operations" | guard of `Write` | `did` of a `Select` that asks for the primary (`for_write`): the event is `Write`, and its guard holds; `chooses`: the server is one of `choices`, by the copy that the operation took (`went_by`) | proved, for the RSPrimary of that copy |
+| 3b | No oscillation to an older election's primary | SDAM, "Detecting a stale primary" | `no_older_write`, `writes_follow_elections` | `client_safe` at every call; `writes_follow_elections` in every world | proved up to the moment when the operation looked at the description, not up to the write ("What clause 3b leaves open" below). So far for a client that has trusted only primaries from 6.0 on, by tuples and by elections. By tuples alone for one that has trusted only primaries from before 6.0, each with both halves. Not proved for any other client: the exception below |
 
 `theorem_client` in [exec_bridge.rs](../../../src/ports/sdam/exec_bridge.rs) has the first three and 3b by tuples (`no_older_write`), with no premise on the servers or the network (`client_stated` in
 [published.rs](../../../src/ports/sdam/published.rs) says it a second time, so a premise added there fails).
-`theorem_exec_sdam` adds the members and the network and has 3b by elections. Its premises are that the client's calls do not overlap, that what
+`theorem_exec_sdam` adds the members and the network and has 3b by elections. Its premises are that no two of the client's calls overlap (a call is one update, one look or one choice, and an operation's look and its choice are two calls; why upstream's
+tasks fit this is in the [host contract](host-contract.md)), that what
 arrives was sent, that the members keep the model's contract, each under its own address, and that electionIds grow with the term. `run_client` shows by code that the calls of
-the worker are what the theorem takes them to be: it starts the worker and gives it any sequence of messages and selections.
+the worker are what the theorem takes them to be: it starts the worker and gives it any sequence of messages, looks and selections, where a selection may go by any copy that was taken before.
 
 **What clause 1 means.** The order is the one of the primary that changes the tuple. In a set that has primaries before and after 6.0 there is no order that all of them share,
 so the clause is about each change.
@@ -44,12 +50,23 @@ primary. In upstream these are the inserts, updates, deletes, bulk writes, `find
 selection that asks for the primary, and some reads are among them. Two sorts of operation can write with another read preference, and are `Read` to the claim: an
 aggregation that ends in `$out` or `$merge`, and a command that the user writes. In a sharded cluster an operation of a transaction can be bound to a mongos.
 
-**What 3b by tuples says** (`no_older_write`). Take the primaries that the client had trusted before a write. If all are from 6.0 on, the tuple of the primary that got the write is below none of theirs, with
+**What clause 3b leaves open: the time between the look and the write.** Both forms of 3b speak of what the client had trusted when the operation looked. What it trusts after that does not count for this write.
+So a write can go to the primary of an older election after the client has trusted a newer one, and after another operation has written to the newer one:
+
+1. A says that it is the primary, with electionId 1. The client trusts it. Operation 1 takes its copy.
+2. B says that it is the primary, with electionId 2. The client trusts it. Operation 2 takes its copy and writes to B.
+3. Operation 1 chooses by its copy, and writes to A.
+
+`late_write` in [elections.rs](../../../src/protocol/Sdam/elections.rs) proves that the model has this run, with true replies and all servers from 6.0 on. `recovery.sh` shows it on the unmodified driver, with its own
+worker and channel. It is `not proved` because it is false of the driver, and it is no finding: the standard wants descriptions to be immutable, so that readers "can simply acquire a reference to the current
+one and read it" (SDAM, "Immutable data"). In the driver the time is short, since nothing waits between the two steps. Each further attempt of an operation takes a new copy, and so does a retry.
+
+**What 3b by tuples says** (`no_older_write`). Take the primaries that the client had trusted when the operation of a write looked. If all are from 6.0 on, the tuple of the primary that got the write is below none of theirs, with
 electionId first. If all are from before 6.0, and each reported both halves, it is below none of theirs, with setVersion first.
 
-**What 3b by elections says** (`writes_follow_elections`). If all the primaries that the client had trusted before a write are from 6.0 on, the write went to the address of a member that won some
-election. No claim trusted before the write is of a later election, and no earlier write went to the winner of a later one. So the primary of an older election never gets a write after such a
-client has trusted a newer one. The write goes to an address: that the same member is still behind it is an assumption ([spec.md](spec.md), "Members and addresses").
+**What 3b by elections says** (`writes_follow_elections`). If all the primaries that the client had trusted when the operation of a write looked are from 6.0 on, the write went to the address of a member that won some
+election. No claim that was trusted by then is of a later election. And no other write went to the winner of a later one, if its operation had heard no more when it looked; that is so for every
+operation that looked before. So once such a client has trusted a newer primary, no operation that looks after that writes to the primary of an older election. The write goes to an address: that the same member is still behind it is an assumption ([spec.md](spec.md), "Members and addresses").
 
 Beyond the row's Property:
 

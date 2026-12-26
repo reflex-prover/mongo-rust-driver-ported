@@ -4,13 +4,13 @@
 network that loses, delays, repeats and reorders messages. It ensures:
 
 - the run is a behavior of the [model](spec.md), and the client in it ends as the worker did (`is_world`);
-- in every state of it, writes follow elections, as long as the client has trusted only primaries from 6.0 on (`writes_follow_elections`), and the client is safe (`client_safe`);
+- in every state of it, writes follow elections up to the look of each operation, as long as the client had trusted only primaries from 6.0 on by then (`writes_follow_elections`), and the client is safe (`client_safe`);
 - the description shows what the model's client believes, at every call (`shows`), and has no stale primary (`no_stale_server`);
 - every operation was done as the standard says, in order, and nothing else was (`all_done`). The clock's readings and the random choices that an operation used are
   those that the host gave during it.
 
 `theorem_client` has all but the first two for the client alone, with no premise on the servers. `run_client` is executable. It starts the worker and
-gives it any sequence of messages and selections, and it ensures that the run is one that the theorems are about, with one operation for each input, and that the
+gives it any sequence of messages, looks and selections, where a selection goes by any copy that was taken before, and it ensures that the run is one that the theorems are about, with one operation for each input, and that the
 history has all that the host said.
 
 ## What makes the statement mean what it says
@@ -30,6 +30,9 @@ history has all that the host said.
 
 ## What it does not say
 
+- That a write never goes to an older election's primary once the client has trusted a newer one. It says so of operations that look at the description after that. One that looked before may still write to the old primary
+  ([property-map.md](property-map.md), "What clause 3b leaves open").
+- That upstream's overlapping tasks do what some order of whole calls does. That is an argument on paper ([host-contract.md](host-contract.md), "Tasks that overlap").
 - That a client that has trusted a primary from before 6.0 never goes back to the primary of an older election. Not even after an upgrade, though the standard keeps the primaries from 6.0 on in
   order among themselves ([property-map.md](property-map.md), the exception in clause 3b).
 - Who gets a write if its address has come to lead to another member.
@@ -59,7 +62,8 @@ the logs and this section.
   a little from run to run. The texts of the compatibility errors are compared too.
 - The standard's test files, in `diff.sh`: the port passes 106 files for discovery and 119 for selection and staleness. Upstream fails five of the 106: the ones
   that it skips itself under RUST-1081 (F1). Not run: 72 files about errors of operations, one file whose options the driver rejects, and the tests of
-  monitoring (`monitoring/`, `unified/`), which is not ported.
+  monitoring (`monitoring/`, `unified/`), which is not ported. Of Server Selection, also not run: `in_window` (8 files, how often each of several allowed servers is chosen, which is not claimed), `rtt` (7, how the round trip time is averaged,
+  which the monitor does) and `logging` (5).
 - `port_diff.sh`: 3 functions as upstream, 44 changed, 53 only in the port and 94 not ported; each change is tagged and audited.
-- `recovery.sh`: 13 witnesses behave as described on unmodified upstream, at the pin and at head, and at the pin in a release build.
+- `recovery.sh`: 14 witnesses behave as described on unmodified upstream, at the pin and at head, and at the pin in a release build.
 - Reflex's `ci_local.sh lint`: passed, with this case mounted.

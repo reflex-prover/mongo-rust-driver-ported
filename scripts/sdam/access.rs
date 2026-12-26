@@ -237,7 +237,7 @@ fn client_options(o: &Options) -> ClientOptions {
 /// it waits for the heartbeat interval, which has to be long.)
 pub fn two_operations(o: &Options, old: (&Address, &Hello), new: (&Address, &Hello)) -> [String; 2] {
     let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
-    runtime.block_on(tokio::time::timeout(Duration::from_secs(60), async {
+    let done = async {
         let topology = Topology::new(client_options(o)).unwrap();
         let look = || topology.watcher().clone().observe_latest();
         while look().description.servers.len() < o.hosts.len() || look().description.servers.values().any(|s| s.reply.is_ok()) {
@@ -255,7 +255,8 @@ pub fn two_operations(o: &Options, old: (&Address, &Hello), new: (&Address, &Hel
         });
         topology.shutdown().await;
         given
-    })).expect("in time")
+    };
+    runtime.block_on(async { tokio::time::timeout(Duration::from_secs(60), done).await }).expect("in time")
 }
 
 impl Upstream {
