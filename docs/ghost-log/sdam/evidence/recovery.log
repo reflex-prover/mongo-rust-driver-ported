@@ -1,11 +1,11 @@
-tree 56391e10587772608035e1fe7d7d670cb8d9812d
+tree 75ecb367092b52e564b18195b17448d9064361dc
 mongo @ fcbb705d31df5394f0dd4136de44c9292ded8117
 mongo-head @ 93f49d0384a2cbbf5897b44c71b82cd852640c81
 specifications @ 49d9ac24315a5d4b3d0ab367bdc42b4374dd5e6d
 mongo-access: mongo @ fcbb705d31df5394f0dd4136de44c9292ded8117 and access.rs
    Compiling mongodb v3.11.0 (WORK/mongo-rust-driver/reflex/cases/mongo-rust-driver-ported/third_party/mongo-access/driver)
    Compiling sdam-reflex-diff v0.1.0 (WORK/mongo-rust-driver/reflex/cases/mongo-rust-driver-ported/scripts/sdam)
-    Finished `dev` profile [unoptimized] target(s) in 6.42s
+    Finished `dev` profile [unoptimized] target(s) in 37.71s
      Running `WORK/mongo-rust-driver/target-rec/debug/recovery`
 the driver, debug: a check fails, and the server comes back: as described
 the driver, debug: a replaced primary comes back: as described
@@ -24,7 +24,7 @@ ok
 mongo-access: mongo-head @ 93f49d0384a2cbbf5897b44c71b82cd852640c81 and access.rs
    Compiling mongodb v3.11.0 (WORK/mongo-rust-driver/reflex/cases/mongo-rust-driver-ported/third_party/mongo-access/driver)
    Compiling sdam-reflex-diff v0.1.0 (WORK/mongo-rust-driver/reflex/cases/mongo-rust-driver-ported/scripts/sdam)
-    Finished `dev` profile [unoptimized] target(s) in 8.80s
+    Finished `dev` profile [unoptimized] target(s) in 6.37s
      Running `WORK/mongo-rust-driver/target-rec/debug/recovery`
 the driver, debug: a check fails, and the server comes back: as described
 the driver, debug: a replaced primary comes back: as described
@@ -43,7 +43,7 @@ ok
 mongo-access: mongo @ fcbb705d31df5394f0dd4136de44c9292ded8117 and access.rs
    Compiling mongodb v3.11.0 (WORK/mongo-rust-driver/reflex/cases/mongo-rust-driver-ported/third_party/mongo-access/driver)
    Compiling sdam-reflex-diff v0.1.0 (WORK/mongo-rust-driver/reflex/cases/mongo-rust-driver-ported/scripts/sdam)
-    Finished `release` profile [optimized] target(s) in 34.22s
+    Finished `release` profile [optimized] target(s) in 40.68s
      Running `WORK/mongo-rust-driver/target-rec/release/recovery`
 the driver, release: a check fails, and the server comes back: as described
 the driver, release: a replaced primary comes back: as described
@@ -59,4 +59,4 @@ the driver, release: F5: as described
 the driver, release: F6: as described
 the driver, release: F7: as described
 ok
-exit=0 wall=213s
+exit=0 wall=272s
