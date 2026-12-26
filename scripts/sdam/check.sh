@@ -15,15 +15,20 @@ if grep -rnE '#\[verifier::external\]|verifier\(external\)|#\[verifier::rlimit|e
 fi
 (cd "$CASE" && { grep -roE 'GLog::(<[A-Za-z]+>::)?(new_from|new|from_log)|GHist::new|TlHandle::new|borrow_mut\(\)\.reset' src --include='*.rs' || true; }) \
     | sort | uniq -c | diff - "$CASE/src/ports/sdam/surface/ghost-sites.txt"
-#off "$verus" --cfg vstd_hash_wf --crate-name=lib --crate-type=lib "$CASE_REL/src/sdam_harness.rs" \
-#off     --log vir --log vir-option=no_type --log-dir "$out"
-#off python3 scripts/locality/parse_vir.py "$out/crate.vir" "$out/funcs.json"
-#off python3 scripts/locality/step_contracts.py "$out/funcs.json" sdam --check
-#off python3 scripts/locality/audit_surface.py "$out/funcs.json" sdam --check "$CASE_REL/docs/ghost-log/sdam/audit-surface.md"
-#off python3 scripts/statematch_lint.py sdam --table
-#off python3 scripts/trusted_manifest_lint.py --port "$CASE_REL/src/ports/sdam" --manifest "$CASE_REL/src/ports/sdam/surface/trusted.txt"
+top=$(grep -rlE 'fn theorem_exec_sdam\b' "$CASE/src/ports/sdam") || { echo "no top theorem"; exit 1; }
+while read -r t; do
+    grep -qE "\b$t(::<[^>]*>)?\(" $top || { echo "the top theorem's file does not call $t"; exit 1; }
+done < "$CASE/src/ports/sdam/surface/top.txt"
+[ -s "$CASE/src/ports/sdam/surface/top.txt" ] || { echo "top.txt is empty"; exit 1; }
+"$verus" --cfg vstd_hash_wf --crate-name=lib --crate-type=lib "$CASE_REL/src/sdam_harness.rs" \
+    --log vir --log vir-option=no_type --log-dir "$out"
+python3 scripts/locality/parse_vir.py "$out/crate.vir" "$out/funcs.json"
+python3 scripts/locality/step_contracts.py "$out/funcs.json" sdam --check
+python3 scripts/locality/audit_surface.py "$out/funcs.json" sdam --check "$CASE_REL/docs/ghost-log/sdam/audit-surface.md"
+python3 scripts/statematch_lint.py sdam --table
+python3 scripts/trusted_manifest_lint.py --port "$CASE_REL/src/ports/sdam" --manifest "$CASE_REL/src/ports/sdam/surface/trusted.txt"
 # The specification takes nothing on faith.
-#off python3 scripts/trusted_manifest_lint.py --port "$CASE_REL/src/protocol/Sdam" --manifest /dev/null
+python3 scripts/trusted_manifest_lint.py --port "$CASE_REL/src/protocol/Sdam" --manifest /dev/null
 # Reflex's lints skip a case in its own repository unless it is named.
-#off python3 scripts/ghost_fields_lint.py --case sdam
-#off python3 scripts/io_boundary_lint.py --case sdam
+python3 scripts/ghost_fields_lint.py --case sdam
+python3 scripts/io_boundary_lint.py --case sdam

@@ -235,7 +235,7 @@ impl<H: Host> Worker<H> {
         proof { starts(host.names(), options@); }
         journal.note(Ghost(forgot(u)));
         let ghost first = (Op::Start { settings: options@ }, u);
-        let tracked history = GHist::<(Op, Topology)>::new(seq![first]);
+        let tracked history: GHist<(Op, Topology)> = GHist::new(seq![first]);
         let mut r = Worker { host, topology_description, journal, history: Tracked(history) };
         proof {
             assert(r.journal.received@@ =~= Seq::<Msg>::empty() && r.journal.sent@@ =~= Seq::<Msg>::empty());
@@ -260,7 +260,9 @@ impl<H: Host> Worker<H> {
     // [port, T4] [port, T6] [port, T7]
     pub fn update_server(&mut self, address: &ServerAddress, reply: HelloReply, average_rtt: Duration)
         requires old(self).inv(),
-        ensures exists|updated: int| self.did(old(self), #[trigger] hello_op(old(self).host.names(), address@, reply@, average_rtt, updated)),
+        ensures
+            self.inv(), log_grows(old(self).journal.log@@, self.journal.log@@),
+            exists|updated: int| self.did(old(self), #[trigger] hello_op(old(self).host.names(), address@, reply@, average_rtt, updated)),
     {
         let ghost was = *self;
         let ghost hello = reply@;
@@ -277,7 +279,9 @@ impl<H: Host> Worker<H> {
     // [port, T4] [port, T7]
     pub fn mark_server_as_unknown(&mut self, address: &ServerAddress, error: Error)
         requires old(self).inv(),
-        ensures self.did(old(self), Op::Failed { at: lowered(old(self).host.names(), address@), failure: error@ }),
+        ensures
+            self.inv(), log_grows(old(self).journal.log@@, self.journal.log@@),
+            self.did(old(self), Op::Failed { at: lowered(old(self).host.names(), address@), failure: error@ }),
     {
         let ghost was = *self;
         let description = ServerDescription::new_from_error(&self.host, address, error);
@@ -292,7 +296,9 @@ impl<H: Host> Worker<H> {
     // [port, T7]
     pub fn sync_hosts(&mut self, hosts: Vec<ServerAddress>)
         requires old(self).inv(), UpdateMessage::SyncHosts(hosts).ok(old(self).host.names()),
-        ensures self.did(old(self), Op::Hosts { hosts: addrs(hosts@) }),
+        ensures
+            self.inv(), log_grows(old(self).journal.log@@, self.journal.log@@),
+            self.did(old(self), Op::Hosts { hosts: addrs(hosts@) }),
     {
         let ghost was = *self;
         let ghost wanted = addrs(hosts@);
@@ -306,7 +312,9 @@ impl<H: Host> Worker<H> {
     // [port, T7]
     pub fn advance_cluster_time(&mut self, to: &ClusterTime)
         requires old(self).inv(),
-        ensures self.did(old(self), Op::ClusterTime { time: to@ }),
+        ensures
+            self.inv(), log_grows(old(self).journal.log@@, self.journal.log@@),
+            self.did(old(self), Op::ClusterTime { time: to@ }),
     {
         let ghost was = *self;
         self.topology_description.advance_cluster_time(to);
@@ -319,7 +327,9 @@ impl<H: Host> Worker<H> {
     // [port, T6] [port, T7]
     pub fn handle(&mut self, message: UpdateMessage)
         requires old(self).inv(), message.ok(old(self).host.names()),
-        ensures exists|op: Op| #[trigger] message.is(old(self).host.names(), op) && self.did(old(self), op),
+        ensures
+            self.inv(), log_grows(old(self).journal.log@@, self.journal.log@@),
+            exists|op: Op| #[trigger] message.is(old(self).host.names(), op) && self.did(old(self), op),
             recvd_gains(old(self).journal.received@@, self.journal.received@@, message.brings(old(self).host.names())), sent_same(old(self).journal.sent@@, self.journal.sent@@),
     {
         let ghost n = self.host.names();
@@ -406,7 +416,7 @@ impl<H: Host> Worker<H> {
     pub fn select_server<'a, S: ServerHandle, P: Predicate>(&mut self, criteria: Option<&SelectionCriteria<P>>, servers: &'a AddressMap<S>, deprioritized: Option<&Vec<ServerAddress>>) -> (r: Result<Option<SelectedServer<'a, S>>, SelectionError>)
         requires old(self).inv(), servers.inv(),
         ensures
-            self.topology_description == old(self).topology_description,
+            self.inv(), log_grows(old(self).journal.log@@, self.journal.log@@), self.topology_description == old(self).topology_description,
             self.did(old(self), Op::Select {
                 write: criteria is None, criteria: match criteria { Some(c) => c@, None => sel::for_write() }, avoid: avoided(deprioritized), servers: servers@.dom(), choice: choice_of(r),
             }),
@@ -419,7 +429,10 @@ impl<H: Host> Worker<H> {
         proof { assert(default@ == sel::for_write()); }
         let r = attempt_to_select_server(&self.host, used, &self.topology_description, servers, deprioritized);
         let ghost op = Op::Select { write: criteria is None, criteria: used@, avoid: avoided(deprioritized), servers: servers@.dom(), choice: choice_of(r) };
-        proof { assert(does(was.fixed(), t, op, t)); }
+        proof {
+            assert(does(was.fixed(), t, op, t));
+            lemma_log_grows_refl(was.journal.log@@);
+        }
         if let Ok(Some(selected)) = &r {
             let ghost a = selected.address@;
             let ghost e = if criteria is None { Event::Write { to: a } } else { Event::Read { to: a } };

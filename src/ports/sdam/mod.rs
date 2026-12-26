@@ -8,3 +8,4 @@ pub mod journal;
 pub mod worker;
 pub mod exec_bridge;
 pub mod contracts;
+pub mod published;

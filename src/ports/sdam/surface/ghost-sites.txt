@@ -1,0 +1,3 @@
+      2 src/ports/sdam/journal.rs:GHist::new
+      1 src/ports/sdam/journal.rs:GLog::<P>::new
+      1 src/ports/sdam/worker.rs:GHist::new

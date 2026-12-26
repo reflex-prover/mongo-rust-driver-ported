@@ -479,27 +479,6 @@ pub fn journal_new(Ghost(c): Ghost<Consts>) -> (j: Journal)
     Journal::new(Ghost(c))
 }
 
-pub fn journal_hear(x: &mut Journal, Ghost(e): Ghost<Event>)
-    requires old(x).inv(), client_can(old(x).state(), e), e is Hear,
-    ensures x.did(*old(x), e),
-{
-    x.hear(Ghost(e))
-}
-
-pub fn journal_hand_out(x: &mut Journal, Ghost(e): Ghost<Event>)
-    requires old(x).inv(), client_can(old(x).state(), e), e is Write || e is Read,
-    ensures x.did(*old(x), e),
-{
-    x.hand_out(Ghost(e))
-}
-
-pub fn journal_note(x: &mut Journal, Ghost(e): Ghost<Event>)
-    requires old(x).inv(), client_can(old(x).state(), e), e is Forget,
-    ensures x.did(*old(x), e), x.received@@ == old(x).received@@, x.sent@@ == old(x).sent@@,
-{
-    x.note(Ghost(e))
-}
-
 // ---- worker.rs ----
 
 pub fn worker_initialize<H: Host>(host: H, options: &ClientOptions, Ghost(c): Ghost<Consts>) -> (r: Worker<H>)

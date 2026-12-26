@@ -77,36 +77,36 @@ impl Journal {
             holds_at_start();
             lemma_routed_empty::<P>();
         }
-        let tracked received = GHist::<Msg>::new(seq![]);
-        let tracked sent = GHist::<Msg>::new(seq![]);
+        let tracked received: GHist<Msg> = GHist::new(seq![]);
+        let tracked sent: GHist<Msg> = GHist::new(seq![]);
         let tracked input = IoRec::<Msg>::new();
         let tracked output = IoRec::<Msg>::new();
         Journal { log: Tracked(log), received: Tracked(received), sent: Tracked(sent), input: Tracked(input), output: Tracked(output) }
     }
 
     /// A reply was handed to the driver.
-    pub fn hear(&mut self, Ghost(e): Ghost<Event>)
+    pub(super) fn hear(&mut self, Ghost(e): Ghost<Event>)
         requires old(self).inv(), client_can(old(self).state(), e), e is Hear,
         ensures self.did(*old(self), e),
-    { self.act(Ghost(e)); }
+    { self.record_action(Ghost(e)); }
 
     /// The driver hands out the server that it chose for an operation.
-    pub fn hand_out(&mut self, Ghost(e): Ghost<Event>)
+    pub(super) fn hand_out(&mut self, Ghost(e): Ghost<Event>)
         requires old(self).inv(), client_can(old(self).state(), e), e is Write || e is Read,
         ensures self.did(*old(self), e),
-    { self.act(Ghost(e)); }
+    { self.record_action(Ghost(e)); }
 
     /// Something happened inside the driver. Nothing crosses.
-    pub fn note(&mut self, Ghost(e): Ghost<Event>)
+    pub(super) fn note(&mut self, Ghost(e): Ghost<Event>)
         requires old(self).inv(), client_can(old(self).state(), e), e is Forget,
         ensures self.did(*old(self), e), self.received@@ == old(self).received@@, self.sent@@ == old(self).sent@@,
     {
-        self.act(Ghost(e));
+        self.record_action(Ghost(e));
         proof { assert(self.received@@ =~= old(self).received@@ && self.sent@@ =~= old(self).sent@@); }
     }
 
     /// Records the action `e`.
-    fn act(&mut self, Ghost(e): Ghost<Event>)
+    fn record_action(&mut self, Ghost(e): Ghost<Event>)
         requires old(self).inv(), client_can(old(self).state(), e),
         ensures self.did(*old(self), e),
     {
