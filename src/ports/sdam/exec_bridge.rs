@@ -1,0 +1,244 @@
+//! The top theorem. A run of the ported worker, call by call, and of the members of the replica set, over a network that loses, delays,
+//! repeats and reorders messages, is a behavior of the model (src/protocol/Sdam/system.rs).
+use vstd::prelude::*;
+use crate::protocol::ghost_log_compose::{behavior_of, causal, certs_ok, count, ds_at, lemma_boundaries_adjacent, lemma_ds_at_props, node_cert_from, nsegs, sched_ok, seg_hi, seg_lo, ComposeProtocol};
+use crate::protocol::ghost_log_core::{boundaries, fully_closed, is_mark, lemma_boundaries_basic, lemma_log_grows_refl, replay, Entry};
+use crate::protocol::ghost_log_exec as gx;
+use crate::protocol::ghost_log_exec::{ExecBridge, NodeRun};
+use crate::protocol::ghost_log_run::RunProtocol;
+use crate::protocol::Sdam::elections::*;
+use crate::protocol::Sdam::hello::{Addr, Hello};
+use crate::protocol::Sdam::link::{is_set, no_stale_primary_in, shows};
+use crate::protocol::Sdam::system::*;
+use crate::protocol::Sdam::table::hello_of;
+use super::journal::*;
+use super::types::Host;
+use super::worker::*;
+
+verus! {
+
+broadcast use gx::group_grows;
+
+pub open spec fn carries(e: Entry<S>, w: Msg) -> bool { e matches Entry::Send(_, m) && m == w }
+
+/// The messages that cross the driver's boundary are the model's.
+pub struct Wire;
+
+impl ExecBridge<S> for Wire {
+    type Wire = Msg;
+
+    open spec fn reads(&self, cfg: Replicas, i: int, e: Entry<S>, w: Msg) -> bool { e matches Entry::Recv(_, m) && m == w }
+    open spec fn recorded(&self, cfg: Replicas, j: int, l: Log, w: Msg) -> bool { exists|t: int| 0 <= t < l.len() && carries(#[trigger] l[t], w) }
+    /// A reply goes to the client, an operation to the member at its address.
+    open spec fn dst(&self, cfg: Replicas, w: Msg) -> int {
+        match w {
+            Msg::Hello { .. } => 0,
+            Msg::Write { to } | Msg::Read { to } => if exists|i: int| 0 < i < cfg.addrs.len() && #[trigger] cfg.addrs[i] == to { choose|i: int| 0 < i < cfg.addrs.len() && #[trigger] cfg.addrs[i] == to } else { -1 },
+        }
+    }
+    open spec fn is_rcv(&self, e: Entry<S>) -> bool { e is Recv }
+    open spec fn rcv_pos(&self, cfg: Replicas, log: Log, k: int) -> int { gx::trig_pos::<S>(log, k) }
+    open spec fn at_close(&self) -> bool { false }
+
+    proof fn lemma_consumed_pos(&self, cfg: Replicas, i: int, log: Log, k: int) {
+        lemma_boundaries_adjacent::<S>(log, k);
+        gx::lemma_opener_pos::<S>(log, seg_hi::<S>(log, k) - 1);
+    }
+
+    proof fn lemma_bridge(&self, cfg: Replicas, i: int, li: Log, k: int, j: int, lj: Log, h: int, w: Msg) {
+        lemma_boundaries_adjacent::<S>(li, k);
+        gx::lemma_opener_pos::<S>(li, seg_hi::<S>(li, k) - 1);
+        assert(S::consumed(cfg, i, li, k) == Some(w));
+        let lh = lj.take(h);
+        let t = choose|t: int| 0 <= t < lh.len() && carries(#[trigger] lh[t], w);
+        assert(lj[t] == lh[t]);
+        let k1 = gx::lemma_seg_containing::<S>(lj, t);
+        lemma_boundaries_adjacent::<S>(lj, k1);
+        gx::lemma_send_between::<S>(lj, seg_lo::<S>(lj, k1), seg_hi::<S>(lj, k1), t);
+        assert(S::emits(cfg, j, lj, k1, S::consumed(cfg, i, li, k)->Some_0));
+        assert(0 <= k1 < nsegs::<S>(lj) && seg_lo::<S>(lj, k1) <= t < seg_hi::<S>(lj, k1) && t < h && !is_mark::<S>(lj[t])
+            && S::emits(cfg, j, lj, k1, S::consumed(cfg, i, li, k)->Some_0));
+    }
+}
+
+/// The client's run: `st[c]` is the worker before its call `c`, and the last one is the worker at the end.
+pub open spec fn client_run<H: Host>(st: Seq<Worker<H>>, ts: Seq<int>, te: Seq<int>) -> NodeRun<S, Msg> {
+    NodeRun {
+        logs: Seq::new(st.len(), |c: int| st[c].journal.log@@),
+        sent: Seq::new(st.len(), |c: int| st[c].journal.sent@@),
+        recvd: Seq::new(st.len(), |c: int| st[c].journal.received@@),
+        ts,
+        te,
+    }
+}
+
+/// One call of the worker did one operation.
+pub open spec fn call<H: Host>(a: Worker<H>, b: Worker<H>) -> bool { exists|op: Op| #[trigger] b.did(&a, op) }
+
+/// What the worker's own code guarantees over a run: it started, and then each call did one operation.
+pub open spec fn client_ok<H: Host>(g: Replicas, st: Seq<Worker<H>>) -> bool {
+    &&& st.len() > 0
+    &&& st[0].inv() && st[0].journal.received@@.len() == 0 && st[0].journal.consts() == (Consts { set: g, me: 0 })
+    &&& forall|c: int| 0 <= c < st.len() - 1 ==> call(#[trigger] st[c], st[c + 1])
+}
+
+proof fn kept<H: Host>(g: Replicas, st: Seq<Worker<H>>, c: int)
+    requires client_ok(g, st), 0 <= c < st.len(),
+    ensures st[c].inv(), st[c].journal.consts() == (Consts { set: g, me: 0 }), st[c].fixed() == st[0].fixed(), st[0].history@@.is_prefix_of(st[c].history@@),
+        st[c].history@@.len() == st[0].history@@.len() + c,
+    decreases c,
+{
+    if c > 0 {
+        kept(g, st, c - 1);
+        assert(call(st[c - 1], st[c - 1 + 1]));
+    }
+}
+
+/// The client alone, whatever the replies say: no premise on the servers or the network.
+pub proof fn theorem_client<H: Host>(g: Replicas, st: Seq<Worker<H>>)
+    requires client_ok(g, st),
+    ensures
+        // every operation was done as the standard's table and rules say, in order
+        all_done(st[0].fixed(), st.last().history@@),
+        st.last().history@@.len() == st[0].history@@.len() + st.len() - 1,
+        // clause 1, at every call
+        forall|c: int| 0 <= c < st.len() - 1 ==> newest_grows(#[trigger] st[c].journal.state(), st[c + 1].journal.state()),
+        // clauses 2 and 3, at every call
+        forall|c: int| 0 <= c < st.len() ==> client_safe(#[trigger] st[c].journal.state()) && shows(st[c].topology_description@, st[c].journal.state()),
+        forall|c: int, a: Addr| 0 <= c < st.len() ==> #[trigger] no_stale_server(st[c], a),
+{
+    kept(g, st, st.len() - 1);
+    assert forall|c: int| 0 <= c < st.len() - 1 implies newest_grows(#[trigger] st[c].journal.state(), st[c + 1].journal.state()) by {
+        kept(g, st, c);
+        assert(call(st[c], st[c + 1]));
+    }
+    assert forall|c: int| 0 <= c < st.len() implies client_safe(#[trigger] st[c].journal.state()) && shows(st[c].topology_description@, st[c].journal.state()) by {
+        kept(g, st, c);
+        holds_is_safe(st[c].journal.state());
+    }
+    assert forall|c: int, a: Addr| 0 <= c < st.len() implies #[trigger] no_stale_server(st[c], a) by {
+        kept(g, st, c);
+        let t = st[c].topology_description@;
+        if is_set(t) && t.servers.contains_key(a) && t.servers[a].server_type is RsPrimary { no_stale_primary_in(t, st[c].journal.state(), a); }
+    }
+}
+
+/// Clause 2 on the description: a server of a replica set that it calls RSPrimary is not below (maxElectionId, maxSetVersion), but for the
+/// corner before 6.0 that `no_stale_primary` names.
+pub open spec fn no_stale_server<H: Host>(w: Worker<H>, a: Addr) -> bool {
+    let t = w.topology_description@;
+    is_set(t) && t.servers.contains_key(a) && t.servers[a].server_type is RsPrimary ==> {
+        let k = claim_of(hello_of(t.servers[a])->0)->0;
+        &&& k.modern ==> t.newest == k.tuple
+        &&& !below(k.modern, k.tuple, t.newest) || !k.modern && (!whole(k.tuple) || half_told(w.journal.state().trusted))
+    }
+}
+
+proof fn client_node_ok<H: Host>(g: Replicas, st: Seq<Worker<H>>, ts: Seq<int>, te: Seq<int>)
+    requires client_ok(g, st), ts.len() == st.len() - 1, te.len() == ts.len(),
+    ensures gx::node_ok::<S, Wire>(Wire, g, 0, client_run(st, ts, te)),
+{
+    let r = client_run(st, ts, te);
+    assert(gx::shape_ok(r));
+    assert(r.recvd[0].len() == 0);
+    assert forall|c: int| 0 <= c < gx::ncalls(r) implies #[trigger] gx::call_ok(r, c) by {
+        assert(call(st[c], st[c + 1]));
+        let op = choose|op: Op| #[trigger] st[c + 1].did(&st[c], op);
+        lemma_log_grows_refl::<S>(st[c].journal.log@@);
+    }
+    assert forall|c: int| 0 <= c <= gx::ncalls(r) implies #[trigger] gx::bound_ok::<S, Wire>(Wire, g, 0, r, c) by {
+        kept(g, st, c);
+        let j = st[c].journal;
+        let l = j.log@@;
+        assert(r.logs[c] == l && r.sent[c] == j.sent@@ && r.recvd[c] == j.received@@);
+        assert forall|u: int| 0 <= u < j.sent@@.len() implies Wire.recorded(g, 0, l, #[trigger] j.sent@@[u]) by {
+            gx::lemma_picks_from(l, handed(), u);
+            let q = choose|q: int| 0 <= q < l.len() && handed()(#[trigger] l[q]) == Some(tx(l)[u]);
+            assert(carries(l[q], tx(l)[u]));
+        }
+        assert forall|q: int| 0 <= q < l.len() && Wire.is_rcv(#[trigger] l[q]) implies exists|t: int| 0 <= t < j.received@@.len() && Wire.reads(g, 0, l[q], #[trigger] j.received@@[t]) by {
+            gx::lemma_picks_has(l, taken(), q);
+            let t = choose|t: int| 0 <= t < rx(l).len() && #[trigger] rx(l)[t] == taken()(l[q])->Some_0;
+            assert(Wire.reads(g, 0, l[q], j.received@@[t]));
+        }
+    }
+}
+
+/// The members' part: each is a contract node (docs/ghost-log/sdam/host-contract.md). Its log is certified against the model's member:
+/// it wins elections in later and later terms, and answers with the electionId of the election it won last.
+pub open spec fn members_ok(g: Replicas, runs: Seq<NodeRun<S, Msg>>) -> bool {
+    &&& runs.len() == g.addrs.len()
+    &&& forall|i: int| 0 < i < runs.len() ==> gx::node_ok::<S, Wire>(Wire, g, i, #[trigger] runs[i])
+            && node_cert_from::<S>(Node::Member(member_start()), gx::final_log(runs[i]), Consts { set: g, me: i })
+}
+
+/// What the run is an instance of: a behavior of the model, which starts at the start, takes one step after another, and in which the client
+/// ends as the worker did.
+pub open spec fn is_world(g: Replicas, worlds: Seq<World>, last: Client) -> bool {
+    &&& worlds.len() > 0
+    &&& worlds[0] == S::dinit(g)
+    &&& forall|k: int| 0 <= k < worlds.len() - 1 ==> S::dnext(g, #[trigger] worlds[k], worlds[k + 1])
+    &&& client_in(worlds.last()) == last
+}
+
+/// The run of the client and the members. Premises: P1 (`timing_ok`: a node's calls do not overlap), P2 and P3 (`net_ok`: what is handed in
+/// was handed out before, by some node, and is addressed to the one that gets it), the members' contracts (`members_ok`), and electionIds
+/// that grow with the term (`set_ok`).
+pub proof fn theorem_exec_sdam<H: Host>(g: Replicas, st: Seq<Worker<H>>, runs: Seq<NodeRun<S, Msg>>) -> (worlds: Seq<World>)
+    requires
+        set_ok(g),
+        client_ok(g, st),
+        members_ok(g, runs),
+        runs[0].ts.len() == st.len() - 1, runs[0].te.len() == st.len() - 1, runs[0] == client_run(st, runs[0].ts, runs[0].te),
+        forall|i: int| 0 <= i < runs.len() ==> gx::timing_ok(#[trigger] runs[i]),
+        gx::net_ok::<S, Wire>(Wire, g, runs),
+    ensures
+        is_world(g, worlds, st.last().journal.state()),
+        // at every step of it: clause 3 in terms of elections, and clauses 2 and 3 in terms of tuples
+        forall|k: int| 0 <= k < worlds.len() ==> writes_follow_elections(g, #[trigger] worlds[k]) && client_safe(client_in(worlds[k])),
+        // what holds of the worker alone (`theorem_client`)
+        all_done(st[0].fixed(), st.last().history@@),
+        st.last().history@@.len() == st[0].history@@.len() + st.len() - 1,
+        forall|c: int| 0 <= c < st.len() - 1 ==> newest_grows(#[trigger] st[c].journal.state(), st[c + 1].journal.state()),
+        forall|c: int| 0 <= c < st.len() ==> client_safe(#[trigger] st[c].journal.state()) && shows(st[c].topology_description@, st[c].journal.state()),
+        forall|c: int, a: Addr| 0 <= c < st.len() ==> #[trigger] no_stale_server(st[c], a),
+{
+    theorem_client(g, st);
+    let logs = gx::finals(runs);
+    kept(g, st, st.len() - 1);
+    client_node_ok(g, st, runs[0].ts, runs[0].te);
+    assert(gx::final_log(runs[0]) == st.last().journal.log@@);
+    assert forall|i: int| 0 <= i < S::n(g) implies node_cert_from::<S>(S::init_of(g, i), #[trigger] logs[i], S::consts(g, i)) by {
+        assert(logs[i] == gx::final_log(runs[i]));
+    }
+    assert forall|i: int| 0 <= i < runs.len() implies gx::node_ok::<S, Wire>(Wire, g, i, #[trigger] runs[i]) by {}
+    assert(gx::exec_ok::<S, Wire>(Wire, g, runs));
+    let sched = gx::theorem_exec_run::<S, Wire>(Wire, g, runs);
+    let worlds = behavior_of::<S>(g, logs, sched);
+    assert forall|k: int| 0 <= k < worlds.len() implies writes_follow_elections(g, #[trigger] worlds[k]) && client_safe(client_in(worlds[k])) by {
+        lemma_ds_at_props::<S>(g, logs, sched, k);
+        world_is_safe(g, worlds[k]);
+    }
+    // the last world has the client's whole log behind it
+    let n = sched.len() as int;
+    lemma_ds_at_props::<S>(g, logs, sched, n);
+    let l = logs[0];
+    assert(l == st.last().journal.log@@);
+    assert(count(sched, 0, n) == nsegs::<S>(l));
+    lemma_boundaries_basic::<S>(l);
+    whole_log(l);
+    assert(S::node_of(worlds[n], 0) == replay::<S>(l));
+    worlds
+}
+
+/// The last segment of a closed log ends where the log does.
+proof fn whole_log(l: Log)
+    requires fully_closed::<S>(l),
+    ensures replay::<S>(l.take(seg_lo::<S>(l, nsegs::<S>(l)))) == replay::<S>(l),
+{
+    lemma_boundaries_basic::<S>(l);
+    crate::protocol::ghost_log_core::lemma_replay_over_marks::<S>(l, boundaries::<S>(l).last(), l.len() as int);
+    assert(l.take(l.len() as int) =~= l);
+}
+
+} // verus!

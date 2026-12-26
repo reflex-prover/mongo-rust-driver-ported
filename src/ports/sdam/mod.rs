@@ -6,3 +6,4 @@ pub mod topology;
 pub mod server_selection;
 pub mod journal;
 pub mod worker;
+pub mod exec_bridge;

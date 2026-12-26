@@ -88,7 +88,7 @@ pub open spec fn event(f: Fixed, t: Topology, op: Op, u: Topology) -> Option<Eve
     }
 }
 
-pub open spec fn in_order(f: Fixed, h: Seq<(Op, Topology)>) -> bool {
+pub open spec fn all_done(f: Fixed, h: Seq<(Op, Topology)>) -> bool {
     &&& h.len() > 0 && h[0].0 is Start
     &&& forall|k: int| 0 <= k < h.len() ==> does(f, #[trigger] before(h, k), h[k].0, h[k].1)
 }
@@ -152,7 +152,7 @@ impl<H: Host> Worker<H> {
         &&& sound(self.topology_description@)
         &&& self.journal.inv()
         &&& shows(self.topology_description@, self.journal.state())
-        &&& in_order(self.fixed(), self.history@@)
+        &&& all_done(self.fixed(), self.history@@)
         &&& self.history@@.last().1 == self.topology_description@
     }
 
@@ -399,8 +399,8 @@ pub open spec fn fixed_of(n: Names, o: &ClientOptions) -> Fixed {
 }
 
 proof fn lemma_longer(f: Fixed, h: Seq<(Op, Topology)>, op: Op, u: Topology)
-    requires in_order(f, h), does(f, h.last().1, op, u),
-    ensures in_order(f, h.push((op, u))),
+    requires all_done(f, h), does(f, h.last().1, op, u),
+    ensures all_done(f, h.push((op, u))),
 {
     let g = h.push((op, u));
     assert forall|k: int| 0 <= k < g.len() implies does(f, #[trigger] before(g, k), g[k].0, g[k].1) by {
