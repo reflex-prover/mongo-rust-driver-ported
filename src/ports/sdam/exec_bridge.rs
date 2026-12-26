@@ -78,23 +78,29 @@ pub open spec fn client_run<H: Host>(st: Seq<Worker<H>>, ts: Seq<int>, te: Seq<i
 /// One call of the worker did one operation.
 pub open spec fn call<H: Host>(a: Worker<H>, b: Worker<H>) -> bool { exists|op: Op| #[trigger] b.did(&a, op) }
 
+/// Call `c` of a run did one operation.
+pub open spec fn called<H: Host>(st: Seq<Worker<H>>, c: int) -> bool { call(st[c], st[c + 1]) }
+
+/// Clause 1 at call `c`.
+pub open spec fn grew<H: Host>(st: Seq<Worker<H>>, c: int) -> bool { newest_grows(st[c].journal.state(), st[c + 1].journal.state()) }
+
 /// What the worker's own code guarantees over a run: it started, and then each call did one operation.
 pub open spec fn client_ok<H: Host>(g: Replicas, st: Seq<Worker<H>>) -> bool {
     &&& st.len() > 0
     &&& st[0].inv() && st[0].journal.received@@.len() == 0 && st[0].journal.consts() == (Consts { set: g, me: 0 })
-    &&& forall|c: int| 0 <= c < st.len() - 1 ==> call(#[trigger] st[c], st[c + 1])
+    &&& forall|c: int| 0 <= c < st.len() - 1 ==> #[trigger] called(st, c)
 }
 
 proof fn kept<H: Host>(g: Replicas, st: Seq<Worker<H>>, c: int)
     requires client_ok(g, st), 0 <= c < st.len(),
     ensures st[c].inv(), st[c].journal.consts() == (Consts { set: g, me: 0 }), st[c].fixed() == st[0].fixed(), st[0].history@@.is_prefix_of(st[c].history@@),
         st[c].history@@.len() == st[0].history@@.len() + c,
-        c < st.len() - 1 ==> call(st[c], st[c + 1]),
+        c < st.len() - 1 ==> called(st, c),
     decreases c,
 {
     if c > 0 {
         kept(g, st, c - 1);
-        assert(call(st[c - 1], st[c - 1 + 1]));
+        assert(called(st, c - 1));
     }
 }
 
@@ -163,7 +169,7 @@ proof fn one_more<H: Host>(g: Replicas, st: Seq<Worker<H>>, w: Worker<H>)
     ensures client_ok(g, st.push(w)),
 {
     let t = st.push(w);
-    assert forall|c: int| 0 <= c < t.len() - 1 implies call(#[trigger] t[c], t[c + 1]) by { if c < st.len() - 1 { assert(call(st[c], st[c + 1])); } }
+    assert forall|c: int| 0 <= c < t.len() - 1 implies #[trigger] called(t, c) by { if c < st.len() - 1 { assert(called(st, c)); } }
 }
 
 /// The client, run: it starts, and does whatever comes, in order. `st` is the worker before each call and after the last. So `client_ok`
@@ -224,7 +230,7 @@ pub proof fn theorem_client<H: Host>(g: Replicas, st: Seq<Worker<H>>)
         all_done(st[0].fixed(), st.last().history@@),
         st.last().history@@.len() == st[0].history@@.len() + st.len() - 1,
         // clause 1, at every call
-        forall|c: int| 0 <= c < st.len() - 1 ==> newest_grows(#[trigger] st[c].journal.state(), st[c + 1].journal.state()),
+        forall|c: int| 0 <= c < st.len() - 1 ==> #[trigger] grew(st, c),
         // clauses 2 and 3, at every call
         forall|c: int| 0 <= c < st.len() ==> client_safe(#[trigger] st[c].journal.state()) && shows(st[c].topology_description@, st[c].journal.state()),
         forall|c: int, a: Addr| 0 <= c < st.len() ==> #[trigger] no_stale_server(st[c], a),
@@ -232,7 +238,7 @@ pub proof fn theorem_client<H: Host>(g: Replicas, st: Seq<Worker<H>>)
     hide(Worker::inv); hide(call); hide(all_done); hide(newest_grows); hide(client_safe); hide(shows); hide(no_stale_server); hide(holds);
     kept(g, st, st.len() - 1);
     worker_is_safe(st.last());
-    assert forall|c: int| 0 <= c < st.len() - 1 implies newest_grows(#[trigger] st[c].journal.state(), st[c + 1].journal.state()) by {
+    assert forall|c: int| 0 <= c < st.len() - 1 implies #[trigger] grew(st, c) by {
         kept(g, st, c);
         call_grows(st[c], st[c + 1]);
     }
@@ -289,7 +295,7 @@ proof fn client_node_ok<H: Host>(g: Replicas, st: Seq<Worker<H>>, ts: Seq<int>, 
     assert(gx::shape_ok(r));
     assert(r.recvd[0].len() == 0);
     assert forall|c: int| 0 <= c < gx::ncalls(r) implies #[trigger] gx::call_ok(r, c) by {
-        assert(call(st[c], st[c + 1]));
+        assert(called(st, c));
         let op = choose|op: Op| #[trigger] st[c + 1].did(&st[c], op);
         lemma_log_grows_refl::<S>(st[c].journal.log@@);
     }
@@ -319,12 +325,15 @@ pub open spec fn members_ok(g: Replicas, runs: Seq<NodeRun<S, Msg>>) -> bool {
             && node_cert_from::<S>(Node::Member(member_start()), gx::final_log(runs[i]), Consts { set: g, me: i })
 }
 
+/// World `k` takes one step of the model to the next.
+pub open spec fn stepped(g: Replicas, worlds: Seq<World>, k: int) -> bool { S::dnext(g, worlds[k], worlds[k + 1]) }
+
 /// What the run is an instance of: a behavior of the model, which starts at the start, takes one step after another, and in which the client
 /// ends as the worker did.
 pub open spec fn is_world(g: Replicas, worlds: Seq<World>, last: Client) -> bool {
     &&& worlds.len() > 0
     &&& worlds[0] == S::dinit(g)
-    &&& forall|k: int| 0 <= k < worlds.len() - 1 ==> S::dnext(g, #[trigger] worlds[k], worlds[k + 1])
+    &&& forall|k: int| 0 <= k < worlds.len() - 1 ==> #[trigger] stepped(g, worlds, k)
     &&& client_in(worlds.last()) == last
 }
 
@@ -347,21 +356,40 @@ pub proof fn theorem_exec_sdam<H: Host>(g: Replicas, st: Seq<Worker<H>>, runs: S
         // what holds of the worker alone (`theorem_client`)
         all_done(st[0].fixed(), st.last().history@@),
         st.last().history@@.len() == st[0].history@@.len() + st.len() - 1,
-        forall|c: int| 0 <= c < st.len() - 1 ==> newest_grows(#[trigger] st[c].journal.state(), st[c + 1].journal.state()),
+        forall|c: int| 0 <= c < st.len() - 1 ==> #[trigger] grew(st, c),
         forall|c: int| 0 <= c < st.len() ==> client_safe(#[trigger] st[c].journal.state()) && shows(st[c].topology_description@, st[c].journal.state()),
         forall|c: int, a: Addr| 0 <= c < st.len() ==> #[trigger] no_stale_server(st[c], a),
 {
+    hide(Worker::inv); hide(client_ok); hide(members_ok); hide(client_run); hide(set_ok); hide(is_world); hide(gx::net_ok); hide(gx::timing_ok);
+    hide(writes_follow_elections); hide(client_safe); hide(shows); hide(no_stale_server); hide(grew); hide(all_done);
     theorem_client(g, st);
+    run_is_a_world(g, st, runs)
+}
+
+/// The run is a behavior of the model, and every world of it is safe.
+#[verifier::spinoff_prover]
+proof fn run_is_a_world<H: Host>(g: Replicas, st: Seq<Worker<H>>, runs: Seq<NodeRun<S, Msg>>) -> (worlds: Seq<World>)
+    requires
+        set_ok(g), client_ok(g, st), members_ok(g, runs),
+        runs[0].ts.len() == st.len() - 1, runs[0].te.len() == st.len() - 1, runs[0] == client_run(st, runs[0].ts, runs[0].te),
+        forall|i: int| 0 <= i < runs.len() ==> gx::timing_ok(#[trigger] runs[i]),
+        gx::net_ok::<S, Wire>(Wire, g, runs),
+    ensures
+        is_world(g, worlds, st.last().journal.state()),
+        forall|k: int| 0 <= k < worlds.len() ==> writes_follow_elections(g, #[trigger] worlds[k]) && client_safe(client_in(worlds[k])),
+{
+    hide(Worker::inv); hide(client_ok); hide(members_ok); hide(client_run); hide(gx::net_ok); hide(gx::timing_ok); hide(gx::exec_ok); hide(gx::finals); hide(certs_ok); hide(causal); hide(sched_ok);
+    hide(writes_follow_elections); hide(client_safe); hide(world_step); hide(count); hide(nsegs); hide(replay); hide(ds_at); hide(fully_closed);
     let logs = gx::finals(runs);
-    let last = st.last().journal;
     certified(g, st, runs);
     let sched = gx::theorem_exec_run::<S, Wire>(Wire, g, runs);
     let worlds = behavior_of::<S>(g, logs, sched);
     assert forall|k: int| 0 <= k < worlds.len() implies writes_follow_elections(g, #[trigger] worlds[k]) && client_safe(client_in(worlds[k])) by {
         world_at(g, logs, sched, k);
     }
+    assert forall|k: int| 0 <= k < worlds.len() - 1 implies #[trigger] stepped(g, worlds, k) by { assert(worlds[k] == behavior_of::<S>(g, logs, sched)[k]); }
+    assert(count(sched, 0, sched.len() as int) == nsegs::<S>(logs[0]));
     world_at_end(g, logs, sched);
-    assert(logs[0] == last.log@@);
     assert(worlds.last() == worlds[sched.len() as int]);
     worlds
 }

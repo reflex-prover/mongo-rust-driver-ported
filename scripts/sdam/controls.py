@@ -152,8 +152,11 @@ CASES = [
     # ---- the views and the claim ----
     ("the claim forgets that the operations were done in order", [
         (X, "        // what holds of the worker alone (`theorem_client`)\n        all_done(st[0].fixed(), st.last().history@@),\n", "        // what holds of the worker alone (`theorem_client`)\n")], "whole"),
-    ("the claim forgets the elections", [
-        (X, "0 <= k < worlds.len() ==> writes_follow_elections(g, #[trigger] worlds[k]) && client_safe(client_in(worlds[k])),", "0 <= k < worlds.len() ==> client_safe(client_in(#[trigger] worlds[k])),")], "whole"),
+    ("the claim forgets that maxElectionId and maxSetVersion never go down", [
+        (X, "        st.last().history@@.len() == st[0].history@@.len() + st.len() - 1,\n        forall|c: int| 0 <= c < st.len() - 1 ==> #[trigger] grew(st, c),\n", "        st.last().history@@.len() == st[0].history@@.len() + st.len() - 1,\n")], "whole"),
+    ("the claim speaks of elections only at the start", [
+        (X, "clauses 2 and 3 in terms of tuples\n        forall|k: int| 0 <= k < worlds.len() ==> writes_follow_elections(g, #[trigger] worlds[k]) && client_safe(client_in(worlds[k])),",
+         "clauses 2 and 3 in terms of tuples\n        forall|k: int| 0 <= k < worlds.len() ==> (writes_follow_elections(g, #[trigger] worlds[k]) || k > 0) && client_safe(client_in(worlds[k])),")], "whole"),
     ("the run may be a behavior that ends in another state than the worker's", [(X, "    &&& client_in(worlds.last()) == last\n", "")], "whole"),
     ("the claim forgets what an operation does", [
         (W, "    &&& forall|k: int| 0 <= k < h.len() ==> does(f, #[trigger] before(h, k), h[k].0, h[k].1)\n", "")], "whole"),
@@ -194,7 +197,7 @@ CASES = [
     ("the model lets a reply come from nowhere", [(M + "system.rs", "    &&& e matches Event::Hear { at, hello, .. } ==> w.net.contains(Msg::Hello { at, hello })\n", "")], "whole"),
     ("the model lets electionIds repeat", [(M + "system.rs", "s < t ==> #[trigger] (g.ids)(s) < #[trigger] (g.ids)(t)", "s < t ==> #[trigger] (g.ids)(s) <= #[trigger] (g.ids)(t)")], "whole"),
     # ---- the theorems the claim rests on (top.txt) ----
-    ("the runs are not shown to be one behavior", [(X, "    let sched = gx::theorem_exec_run::<S, Wire>(Wire, g, runs);\n", "    let sched = choose|x: Seq<int>| sched_ok::<S>(g, logs, x) && causal::<S>(g, logs, x);\n")], None),
+    ("the runs are not shown to be one behavior", [(X, "    let sched = gx::theorem_exec_run::<S, Wire>(Wire, g, runs);\n", "    let sched = arbitrary::<Seq<int>>();\n")], None),
     ("the worlds are not shown to have the invariant", [(X, "    lemma_ds_at_props::<S>(g, logs, sched, k);\n", "")], None),
     ("the last world is not tied to the logs", [(X, "    lemma_ds_at_props::<S>(g, logs, sched, sched.len() as int);\n", "")], None),
     ("the safety of the model is not used", [(X, "    world_is_safe(g, ds_at::<S>(g, logs, sched, k));\n", "")], None),
@@ -203,8 +206,10 @@ CASES = [
 ] + [
     (f"assert(false) at the end of {name}", [(P + "exec_bridge.rs" if "stated" not in name else P + "published.rs", old, old + "    assert(false);\n")], None)
     for name, old in [
-        ("theorem_exec_sdam", "    assert(worlds.last() == worlds[sched.len() as int]);\n"),
+        ("theorem_exec_sdam", "    theorem_client(g, st);\n"),
+        ("run_is_a_world", "    assert(worlds.last() == worlds[sched.len() as int]);\n"),
         ("theorem_stated", "    let worlds = theorem_exec_sdam(g, st, runs);\n"),
+        ("operations_stated", "    reveal(grew);\n"),
         ("theorem_client", "        server_is_not_stale(st[c], a);\n    }\n"),
     ]
 ] + [
