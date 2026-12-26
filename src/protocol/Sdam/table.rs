@@ -64,7 +64,7 @@ pub struct Topology {
     pub servers: Map<Addr, Server>,
     /// "compatible" is false.
     pub incompatible: bool,
-    /// logicalSessionTimeoutMinutes, in seconds.
+    /// logicalSessionTimeoutMinutes, in nanoseconds.
     pub session_timeout: Option<nat>,
     pub transactions: Transactions,
     pub cluster_time: Option<ClusterTime>,
@@ -197,10 +197,10 @@ pub open spec fn data_bearing(k: ServerType) -> bool {
     k is Standalone || k is RsPrimary || k is RsSecondary || k is Mongos || k is LoadBalancer
 }
 
-/// Minutes in seconds, no more than 64 bits hold.
+/// Minutes in nanoseconds; no more seconds than 64 bits hold.
 pub open spec fn session_timeout_of(s: Server) -> Option<nat> {
     match hello_of(s) {
-        Some(h) => match h.session_timeout_minutes { Some(m) => Some(if m * 60 <= u64::MAX { m * 60 } else { u64::MAX as nat }), None => None },
+        Some(h) => match h.session_timeout_minutes { Some(m) => Some((if m * 60 <= u64::MAX { m * 60 } else { u64::MAX as nat }) * 1_000_000_000), None => None },
         None => None,
     }
 }

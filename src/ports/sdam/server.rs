@@ -1,0 +1,382 @@
+//! The description of one server: driver/src/sdam/description/server.rs.
+use vstd::prelude::*;
+use crate::protocol::Sdam::hello::{Addr, Text};
+use crate::protocol::Sdam::select as sp;
+use crate::protocol::Sdam::table::*;
+use super::hello::*;
+use super::types::*;
+
+verus! {
+
+pub const DRIVER_MIN_WIRE_VERSION: i32 = 9;
+pub const DRIVER_MAX_WIRE_VERSION: i32 = 29;
+
+impl ServerType {
+    pub fn is_data_bearing(self) -> (r: bool)
+        ensures r == data_bearing(self@),
+    {
+        matches!(self, ServerType::Standalone | ServerType::RsPrimary | ServerType::RsSecondary | ServerType::Mongos | ServerType::LoadBalancer)
+    }
+
+    pub fn is_available(self) -> (r: bool)
+        ensures r == !(self@ is Unknown),
+    {
+        !matches!(self, ServerType::Unknown)
+    }
+}
+
+/// Why a server and the driver cannot talk. Upstream's is a message with the same facts.
+#[derive(Clone, Copy)]
+pub enum CompatibilityError {
+    /// "Server at {} requires wire version {}, but this version of the MongoDB Rust driver only supports up to {}"
+    ServerTooNew { min_wire_version: i32 },
+    /// "Server at {} reports wire version {}, but this version of the MongoDB Rust driver requires at least {}"
+    ServerTooOld { max_wire_version: i32 },
+}
+
+/// `ServerDescription`.
+pub struct ServerDescription {
+    pub address: ServerAddress,
+    pub server_type: ServerType,
+    pub last_update_time: Option<i64>,
+    pub average_round_trip_time: Option<Duration>,
+    pub reply: Result<Option<HelloReply>, Error>,
+}
+
+impl ServerDescription {
+    pub open spec fn view(&self) -> Server {
+        Server {
+            server_type: self.server_type@,
+            answer: match self.reply { Ok(None) => Answer::Nothing, Ok(Some(r)) => Answer::Hello(r@), Err(e) => Answer::Failed(e@) },
+            rtt: nanos(self.average_round_trip_time),
+            updated: match (self.reply, self.last_update_time) { (Ok(Some(_)), Some(t)) => Some(t as int), _ => None },
+        }
+    }
+
+    /// A type other than Unknown comes from a reply, and the address is in lower case.
+    pub open spec fn ok(&self, n: Names) -> bool {
+        &&& !(self@.server_type is Unknown) ==> hello_of(self@) is Some
+        &&& lowered(n, self.address@) == self.address@
+    }
+
+    pub fn new<H: Host>(host: &H, address: &ServerAddress) -> (r: Self)
+        ensures r@ == new_server(), r.address@ == lowered(host.names(), address@), r.ok(host.names()), r.reply == Ok::<Option<HelloReply>, Error>(None),
+    {
+        ServerDescription {
+            address: match address {
+                ServerAddress::Tcp { host: name, port } => ServerAddress::Tcp { host: host.to_lowercase(name.as_str()), port: *port },
+                ServerAddress::Unix { path } => ServerAddress::Unix { path: path.clone() },
+            },
+            server_type: ServerType::Unknown,
+            last_update_time: None,
+            reply: Ok(None),
+            average_round_trip_time: None,
+        }
+    }
+
+    pub fn new_from_hello_reply<H: Host>(host: &H, address: &ServerAddress, reply: HelloReply, average_rtt: Duration) -> (r: Self)
+        ensures
+            r@.updated is Some, r@ == replied(host.names(), reply@, average_rtt.nanos as nat, r@.updated->0),
+            r.address@ == lowered(host.names(), address@), r.ok(host.names()),
+    {
+        let mut description = Self::new(host, address);
+        description.average_round_trip_time = Some(average_rtt);
+        description.last_update_time = Some(host.now());
+
+        // Infer the server type from the hello response.
+        description.server_type = reply.command_response.server_type(Ghost(reply.cluster_time));
+
+        // Normalize all instances of hostnames to lowercase.
+        let ghost before = reply@;
+        let HelloReply { command_response, cluster_time } = reply;
+        let mut command_response = command_response;
+        command_response.hosts = lowercase_all(host, command_response.hosts);
+        command_response.passives = lowercase_all(host, command_response.passives);
+        command_response.arbiters = lowercase_all(host, command_response.arbiters);
+        command_response.me = match command_response.me { Some(me) => Some(host.to_lowercase(me.as_str())), None => None };
+        let reply = HelloReply { command_response, cluster_time };
+        proof { assert(reply@ == normalized(host.names(), before)); }
+
+        description.reply = Ok(Some(reply));
+
+        description
+    }
+
+    pub fn new_from_error<H: Host>(host: &H, address: &ServerAddress, error: Error) -> (r: Self)
+        ensures r@ == failed_server(error@), r.address@ == lowered(host.names(), address@), r.ok(host.names()),
+    {
+        let mut description = Self::new(host, address);
+        description.last_update_time = Some(host.now());
+        description.average_round_trip_time = None;
+        description.reply = Err(error);
+        description
+    }
+
+    pub fn is_available(&self) -> (r: bool)
+        ensures r == !(self@.server_type is Unknown),
+    {
+        self.server_type.is_available()
+    }
+
+    pub fn compatibility_error_message(&self) -> (r: Option<CompatibilityError>)
+        ensures r is Some == server_incompatible(self@),
+    {
+        if let Ok(Some(reply)) = &self.reply {
+            let hello_min_wire_version = match reply.command_response.min_wire_version { Some(v) => v, None => 0 };
+
+            if hello_min_wire_version > DRIVER_MAX_WIRE_VERSION {
+                return Some(CompatibilityError::ServerTooNew { min_wire_version: hello_min_wire_version });
+            }
+
+            let hello_max_wire_version = match reply.command_response.max_wire_version { Some(v) => v, None => 0 };
+
+            if hello_max_wire_version < DRIVER_MIN_WIRE_VERSION {
+                return Some(CompatibilityError::ServerTooOld { max_wire_version: hello_max_wire_version });
+            }
+        }
+
+        None
+    }
+
+    pub fn set_name(&self) -> (r: Result<Option<String>, Error>)
+        ensures match r { Ok(name) => text(name) == (match hello_of(self@) { Some(h) => h.set_name, None => None::<Text> }), Err(_) => self@.answer is Failed },
+            self@.answer is Failed ==> r is Err,
+    {
+        match &self.reply { Ok(Some(reply)) => Ok(clone_text(&reply.command_response.set_name)), Ok(None) => Ok(None), Err(e) => Err(*e) }
+    }
+
+    pub fn known_hosts<H: Host>(&self, host: &H) -> (r: Result<Vec<ServerAddress>, Error>)
+        requires hello_of(self@) is Some,
+        ensures match r {
+            Ok(v) => names_parse(host.names(), hello_of(self@)->0) && addrs(v@) == listed_servers(host.names(), hello_of(self@)->0)
+                && forall|i: int| 0 <= i < v@.len() ==> lowered(host.names(), (#[trigger] v@[i])@) == v@[i]@,
+            Err(_) => !names_parse(host.names(), hello_of(self@)->0),
+        },
+    {
+        let ghost n = host.names();
+        let ghost h = hello_of(self@)->0;
+        let mut known: Vec<ServerAddress> = Vec::new();
+        if let Ok(Some(reply)) = &self.reply {
+            let ghost a = listed(h.hosts);
+            let ghost b = listed(h.passives);
+            let ghost c = listed(h.arbiters);
+            proof {
+                assert(known@ =~= Seq::empty());
+                assert(listed_names(h) =~= a + b + c);
+                lemma_parts(n, a, b, c);
+            }
+            if !parse_all(host, &reply.command_response.hosts, &mut known, Ghost(Seq::empty())) { return Err(Error::new(ErrorKind::InvalidAddress)); }
+            if !parse_all(host, &reply.command_response.passives, &mut known, Ghost(a)) { return Err(Error::new(ErrorKind::InvalidAddress)); }
+            if !parse_all(host, &reply.command_response.arbiters, &mut known, Ghost(a + b)) { return Err(Error::new(ErrorKind::InvalidAddress)); }
+            proof {
+                let ts = listed_names(h);
+                assert(ts =~= a + b + c);
+                assert(parsed(n, ts, known@));
+                assert(names_parse(n, h));
+                assert forall|i: int| 0 <= i < known@.len() implies lowered(n, (#[trigger] known@[i])@) == known@[i]@ by { let t = ts[i]; assert((n.parse)(t) == Some(known@[i]@)); }
+                assert forall|x: Addr| addrs(known@).contains(x) <==> #[trigger] named(n, ts).contains(x) by {
+                    addrs_has(known@, x);
+                    named_is(n, ts, x);
+                    if addrs(known@).contains(x) { let i = choose|i: int| 0 <= i < known@.len() && (#[trigger] known@[i])@ == x; assert((n.parse)(ts[i]) == Some(x)); }
+                    if named(n, ts).contains(x) { let i = choose|i: int| 0 <= i < ts.len() && (n.parse)(#[trigger] ts[i]) == Some(x); assert(known@[i]@ == x); }
+                }
+                assert(addrs(known@) =~= named(n, ts));
+            }
+        }
+        Ok(known)
+    }
+
+    pub fn invalid_me<H: Host>(&self, host: &H) -> (r: Result<bool, Error>)
+        requires hello_of(self@) is Some,
+        ensures match r { Ok(b) => invalid_me(host.names(), self.address@, hello_of(self@)->0) == Some(b), Err(_) => invalid_me(host.names(), self.address@, hello_of(self@)->0) is None },
+    {
+        if let Ok(Some(reply)) = &self.reply {
+            if let Some(me) = &reply.command_response.me {
+                return match host.parse(me.as_str()) { Some(address) => Ok(!self.address.eq(&address)), None => Err(Error::new(ErrorKind::InvalidAddress)) };
+            }
+        }
+        Ok(false)
+    }
+
+    pub fn set_version(&self) -> (r: Result<Option<i32>, Error>)
+        ensures hello_of(self@) matches Some(h) ==> r matches Ok(v) && whole_number(v) == h.set_version,
+    {
+        match &self.reply { Ok(Some(reply)) => Ok(reply.command_response.set_version), Ok(None) => Ok(None), Err(e) => Err(*e) }
+    }
+
+    pub fn election_id(&self) -> (r: Result<Option<ObjectId>, Error>)
+        ensures hello_of(self@) matches Some(h) ==> r matches Ok(v) && id(v) == h.election_id,
+    {
+        match &self.reply { Ok(Some(reply)) => Ok(reply.command_response.election_id), Ok(None) => Ok(None), Err(e) => Err(*e) }
+    }
+
+    /// Only tests use it upstream; [fix F1] needs it.
+    pub fn max_wire_version(&self) -> (r: Result<Option<i32>, Error>)
+        ensures hello_of(self@) matches Some(h) ==> r matches Ok(v) && whole_number(v) == h.max_wire_version,
+    {
+        match &self.reply { Ok(Some(reply)) => Ok(reply.command_response.max_wire_version), Ok(None) => Ok(None), Err(e) => Err(*e) }
+    }
+
+    pub fn last_write_date(&self) -> (r: Result<Option<i64>, Error>)
+        ensures match r { Ok(Some(t)) => sp::last_write(self@) == Some(t as int), _ => sp::last_write(self@) is None },
+    {
+        match &self.reply { Ok(Some(reply)) => Ok(reply.command_response.last_write), Ok(None) => Ok(None), Err(e) => Err(*e) }
+    }
+
+    pub fn logical_session_timeout(&self) -> (r: Result<Option<Duration>, Error>)
+        ensures match r { Ok(t) => nanos(t) == session_timeout_of(self@), Err(_) => session_timeout_of(self@) is None },
+    {
+        match &self.reply {
+            Ok(Some(reply)) => Ok(match reply.command_response.logical_session_timeout_minutes {
+                // [fix F3] `timeout * 60` overflows
+                Some(timeout) => Some(Duration::from_secs(if timeout <= u64::MAX / 60 { timeout * 60 } else { u64::MAX })),
+                None => None,
+            }),
+            Ok(None) => Ok(None),
+            Err(e) => Err(*e),
+        }
+    }
+
+    pub fn cluster_time(&self) -> (r: Result<Option<ClusterTime>, Error>)
+        ensures match r { Ok(c) => cluster_time(c) == (match hello_of(self@) { Some(h) => h.cluster_time, None => None }), Err(_) => hello_of(self@) is None },
+    {
+        match &self.reply {
+            Ok(Some(reply)) => Ok(match &reply.cluster_time { Some(c) => Some(c.clone()), None => None }),
+            Ok(None) => Ok(None),
+            Err(e) => Err(*e),
+        }
+    }
+
+    pub fn topology_version(&self) -> (r: Option<TopologyVersion>)
+        ensures topology_version(r) == version_of(self@),
+    {
+        match &self.reply { Ok(None) => None, Ok(Some(reply)) => reply.command_response.topology_version, Err(e) => e.topology_version }
+    }
+
+    pub fn matches_tag_set(&self, tag_set: &Vec<(String, String)>) -> (r: bool)
+        ensures r == sp::tagged(self@, pairs(tag_set@)),
+    {
+        // An empty tag set matches any server.
+        if tag_set.len() == 0 {
+            return true;
+        }
+
+        let server_tags = match &self.reply {
+            Ok(Some(reply)) => match &reply.command_response.tags { Some(tags) => tags, None => { proof { assert(!sp::has_tag(self@, pairs(tag_set@)[0].0, pairs(tag_set@)[0].1)); } return false; } },
+            _ => { proof { assert(!sp::has_tag(self@, pairs(tag_set@)[0].0, pairs(tag_set@)[0].1)); } return false; }
+        };
+
+        let mut i: usize = 0;
+        while i < tag_set.len()
+            invariant
+                i <= tag_set@.len(), hello_of(self@) matches Some(h) && h.tags == Some(pairs(server_tags@)),
+                forall|j: int| 0 <= j < i ==> sp::has_tag(self@, (#[trigger] pairs(tag_set@)[j]).0, pairs(tag_set@)[j].1),
+            decreases tag_set@.len() - i,
+        {
+            let ok = has_pair(server_tags, &tag_set[i].0, &tag_set[i].1);
+            proof { assert(pairs(tag_set@)[i as int] == (tag_set@[i as int].0@, tag_set@[i as int].1@)); }
+            if !ok { return false; }
+            i += 1;
+        }
+        true
+    }
+
+    pub fn clone(&self) -> (r: Self)
+        ensures r@ == self@, r.address@ == self.address@, r.server_type == self.server_type,
+    {
+        ServerDescription {
+            address: self.address.clone(),
+            server_type: self.server_type,
+            last_update_time: self.last_update_time,
+            average_round_trip_time: self.average_round_trip_time,
+            reply: match &self.reply { Ok(Some(reply)) => Ok(Some(reply.clone())), Ok(None) => Ok(None), Err(e) => Err(*e) },
+        }
+    }
+}
+
+fn has_pair(tags: &Vec<(String, String)>, key: &String, val: &String) -> (r: bool)
+    ensures r == sp::has(pairs(tags@), key@, val@),
+{
+    let mut i: usize = 0;
+    while i < tags.len()
+        invariant i <= tags@.len(), forall|j: int| 0 <= j < i ==> #[trigger] pairs(tags@)[j] != (key@, val@),
+        decreases tags@.len() - i,
+    {
+        proof { assert(pairs(tags@)[i as int] == (tags@[i as int].0@, tags@[i as int].1@)); }
+        if tags[i].0 == *key && tags[i].1 == *val { return true; }
+        i += 1;
+    }
+    false
+}
+
+fn lowercase_all<H: Host>(host: &H, names: Option<Vec<String>>) -> (r: Option<Vec<String>>)
+    ensures list(r) == lower_all(host.names(), list(names)),
+{
+    match names {
+        None => None,
+        Some(names) => {
+            let mut lower: Vec<String> = Vec::new();
+            let mut i: usize = 0;
+            while i < names.len()
+                invariant i <= names@.len(), lower@.len() == i, forall|j: int| 0 <= j < i ==> (#[trigger] lower@[j])@ == (host.names().lower)(names@[j]@),
+                decreases names@.len() - i,
+            {
+                lower.push(host.to_lowercase(names[i].as_str()));
+                i += 1;
+            }
+            proof { assert(texts(lower@) =~= texts(names@).map_values(host.names().lower)); }
+            Some(lower)
+        }
+    }
+}
+
+/// The names that come after `before` are parsed onto the end of `known`.
+fn parse_all<H: Host>(host: &H, given: &Option<Vec<String>>, known: &mut Vec<ServerAddress>, Ghost(before): Ghost<Seq<Text>>) -> (r: bool)
+    requires parsed(host.names(), before, old(known)@),
+    ensures
+        r ==> parsed(host.names(), before + listed(list(*given)), known@),
+        !r ==> exists|i: int| 0 <= i < listed(list(*given)).len() && (host.names().parse)(#[trigger] listed(list(*given))[i]) is None,
+{
+    let ghost all = listed(list(*given));
+    match given {
+        None => { proof { assert(before + all =~= before); } true }
+        Some(names) => {
+            let mut i: usize = 0;
+            proof { assert(before + all.take(0) =~= before); }
+            while i < names.len()
+                invariant i <= names@.len(), all == texts(names@), all == listed(list(*given)), parsed(host.names(), before + all.take(i as int), known@),
+                decreases names@.len() - i,
+            {
+                proof { assert(all[i as int] == names@[i as int]@); }
+                match host.parse(names[i].as_str()) {
+                    Some(address) => {
+                        known.push(address);
+                        proof { assert(before + all.take(i + 1) =~= (before + all.take(i as int)).push(all[i as int])); }
+                    }
+                    None => { return false; }
+                }
+                i += 1;
+            }
+            proof { assert(all.take(i as int) =~= all); }
+            true
+        }
+    }
+}
+
+/// `v` is what the names in `ts` parse to, one by one.
+pub open spec fn parsed(n: Names, ts: Seq<Text>, v: Seq<ServerAddress>) -> bool {
+    &&& v.len() == ts.len()
+    &&& forall|i: int| 0 <= i < ts.len() ==> (n.parse)(#[trigger] ts[i]) == Some(v[i]@) && lowered(n, v[i]@) == v[i]@
+}
+
+proof fn lemma_parts(n: Names, a: Seq<Text>, b: Seq<Text>, c: Seq<Text>)
+    ensures
+        Seq::<Text>::empty() + a == a,
+        forall|i: int| 0 <= i < a.len() && (n.parse)(#[trigger] a[i]) is None ==> (n.parse)((a + b + c)[i]) is None,
+        forall|i: int| 0 <= i < b.len() && (n.parse)(#[trigger] b[i]) is None ==> (n.parse)((a + b + c)[a.len() + i]) is None,
+        forall|i: int| 0 <= i < c.len() && (n.parse)(#[trigger] c[i]) is None ==> (n.parse)((a + b + c)[a.len() + b.len() + i]) is None,
+{
+    assert(Seq::<Text>::empty() + a =~= a);
+}
+
+} // verus!
