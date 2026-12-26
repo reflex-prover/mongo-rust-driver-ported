@@ -1,0 +1,411 @@
+//! The operations on the topology, one at a time: `TopologyWorker` of driver/src/sdam/topology.rs, as far as it changes the topology
+//! description, and `select_server` of driver/src/client.rs, one attempt. Each operation is recorded with the description it left.
+use vstd::prelude::*;
+use crate::protocol::ghost_log_core::log_grows;
+use crate::protocol::ghost_log_handle::GHist;
+use crate::protocol::Sdam::elections::{client_after, client_can, client_sends, client_start, newest_grows, Event, Msg};
+use crate::protocol::Sdam::hello::{Addr, ClusterTime as SpecClusterTime, Hello};
+use crate::protocol::Sdam::link::*;
+use crate::protocol::Sdam::select as sel;
+use crate::protocol::Sdam::select::{Criteria, Limits};
+use crate::protocol::Sdam::system::Consts;
+use crate::protocol::Sdam::table as sp;
+use crate::protocol::Sdam::table::{lowered, Failure, Names, Settings, Topology};
+use super::hello::*;
+use super::journal::*;
+use super::server::*;
+use super::server_selection::*;
+use super::topology::*;
+use super::types::*;
+
+verus! {
+
+/// What a selection came to.
+pub enum Choice {
+    Server(Addr),
+    /// None is suitable now. Upstream waits for the next description and tries again.
+    NoServer,
+    Incompatible,
+    MaxStalenessTooSmall,
+}
+
+/// One operation, as it reached the worker.
+pub enum Op {
+    /// The client starts with these settings.
+    Start { settings: Settings },
+    /// The one server of a load-balanced topology is there.
+    Balancer { at: Addr },
+    /// A check of `at` succeeded with this reply.
+    Hello { at: Addr, hello: Hello, rtt: nat, updated: int },
+    /// A check of `at` failed, or an operation did with an error that says that the server is not what it was.
+    Failed { at: Addr, failure: Failure },
+    /// The seed list was resolved again.
+    Hosts { hosts: Set<Addr> },
+    ClusterTime { time: SpecClusterTime },
+    /// A server was asked for: for a write, or by `criteria`. `servers`: those that the driver has a connection pool for.
+    Select { write: bool, criteria: Criteria, avoid: Set<Addr>, servers: Set<Addr>, choice: Choice },
+}
+
+/// What no operation changes.
+pub struct Fixed {
+    pub names: Names,
+    pub limits: Limits,
+    pub max_hosts: nat,
+}
+
+/// The operation `op` is allowed to turn the description `t` into `u`, with the result it names.
+pub open spec fn does(f: Fixed, t: Topology, op: Op, u: Topology) -> bool {
+    match op {
+        Op::Start { settings } => u == sp::initial(f.names, settings),
+        Op::Balancer { at } => u == sp::updated(f.names, t, at, sp::balancer()).0,
+        Op::Hello { at, hello, rtt, updated } => u == sp::updated(f.names, t, at, sp::replied(f.names, hello, rtt, updated)).0,
+        Op::Failed { at, failure } => u == sp::updated(f.names, t, at, sp::failed_server(failure)).0,
+        Op::Hosts { hosts } => sp::synced(t, hosts, f.max_hosts, u),
+        Op::ClusterTime { time } => u == sp::with_cluster_time(t, Some(time)),
+        Op::Select { write, criteria, avoid, servers, choice } => u == t && (write ==> criteria == sel::for_write()) && chooses(f, t, criteria, avoid, servers, choice),
+    }
+}
+
+pub open spec fn chooses(f: Fixed, t: Topology, criteria: Criteria, avoid: Set<Addr>, servers: Set<Addr>, choice: Choice) -> bool {
+    let choices = sel::choices(t, avoid, criteria, f.limits);
+    match choice {
+        Choice::Incompatible => t.incompatible,
+        Choice::MaxStalenessTooSmall => !t.incompatible && is_set(t) && !staleness_ok(criteria, f.limits),
+        Choice::Server(a) => !t.incompatible && (is_set(t) ==> staleness_ok(criteria, f.limits)) && choices.contains(a) && servers.contains(a),
+        Choice::NoServer => !t.incompatible && (is_set(t) ==> staleness_ok(criteria, f.limits)) && choices.disjoint(servers),
+    }
+}
+
+/// The action of the model that an operation is, if it is one. A selection that chose no server is none.
+pub open spec fn event(f: Fixed, t: Topology, op: Op, u: Topology) -> Option<Event> {
+    match op {
+        Op::Hello { at, hello, rtt, updated } => Some(heard(f.names, t, at, hello, rtt, updated)),
+        Op::Select { write, choice, .. } => match choice {
+            Choice::Server(a) => Some(if write { Event::Write { to: a } } else { Event::Read { to: a } }),
+            _ => None,
+        },
+        _ => Some(forgot(u)),
+    }
+}
+
+pub open spec fn in_order(f: Fixed, h: Seq<(Op, Topology)>) -> bool {
+    &&& h.len() > 0 && h[0].0 is Start
+    &&& forall|k: int| 0 <= k < h.len() ==> does(f, #[trigger] before(h, k), h[k].0, h[k].1)
+}
+
+/// The description that operation `k` found.
+pub open spec fn before(h: Seq<(Op, Topology)>, k: int) -> Topology { if k <= 0 { nowhere() } else { h[k - 1].1 } }
+
+pub open spec fn nowhere() -> Topology {
+    Topology {
+        topology_type: sp::TopologyType::Unknown, single_seed: false, set_name: None, newest: crate::protocol::Sdam::elections::nothing(), servers: Map::empty(),
+        incompatible: false, session_timeout: None, transactions: sp::Transactions::Undetermined, cluster_time: None,
+    }
+}
+
+pub struct Worker<H: Host> {
+    pub host: H,
+    pub topology_description: TopologyDescription,
+    pub journal: Journal,
+    /// Every operation, with the description it left.
+    pub history: Tracked<GHist<(Op, Topology)>>,
+}
+
+/// An update message to the worker (`UpdateMessage`).
+pub enum UpdateMessage {
+    AdvanceClusterTime(ClusterTime),
+    /// The monitor's `ServerDescription::new_from_hello_reply`.
+    ServerUpdate { address: ServerAddress, reply: HelloReply, average_rtt: Duration },
+    SyncHosts(Vec<ServerAddress>),
+    /// `mark_server_as_unknown`: for a `MonitorError`, and for the `ApplicationError`s that upstream does not ignore.
+    ServerError { address: ServerAddress, error: Error },
+}
+
+impl UpdateMessage {
+    /// The host names of a resolved seed list are in lower case.
+    pub open spec fn ok(&self, n: Names) -> bool {
+        self matches UpdateMessage::SyncHosts(hosts) ==> forall|i: int| 0 <= i < hosts@.len() ==> lowered(n, (#[trigger] hosts@[i])@) == hosts@[i]@
+    }
+
+    /// `op` is this message, taken in at some time.
+    pub open spec fn is(&self, n: Names, op: Op) -> bool {
+        match self {
+            UpdateMessage::AdvanceClusterTime(to) => op == (Op::ClusterTime { time: to@ }),
+            UpdateMessage::ServerUpdate { address, reply, average_rtt } =>
+                op matches Op::Hello { at, hello, rtt, updated } && at == lowered(n, address@) && hello == reply@ && rtt == average_rtt.nanos,
+            UpdateMessage::SyncHosts(hosts) => op == (Op::Hosts { hosts: addrs(hosts@) }),
+            UpdateMessage::ServerError { address, error } => op == (Op::Failed { at: lowered(n, address@), failure: error@ }),
+        }
+    }
+}
+
+impl<H: Host> Worker<H> {
+    pub open spec fn fixed(&self) -> Fixed {
+        Fixed {
+            names: self.host.names(), limits: self.topology_description.limits(),
+            max_hosts: match self.topology_description.srv_max_hosts { Some(m) => m as nat, None => 0 },
+        }
+    }
+
+    pub open spec fn inv(&self) -> bool {
+        &&& self.topology_description.ok(self.host.names())
+        &&& sound(self.topology_description@)
+        &&& self.journal.inv()
+        &&& shows(self.topology_description@, self.journal.state())
+        &&& in_order(self.fixed(), self.history@@)
+        &&& self.history@@.last().1 == self.topology_description@
+    }
+
+    /// The operation `op` was done, whole, and nothing else.
+    pub open spec fn did(&self, old: &Self, op: Op) -> bool {
+        &&& self.inv() && self.host == old.host && self.fixed() == old.fixed() && self.journal.consts() == old.journal.consts()
+        &&& self.history@@ == old.history@@.push((op, self.topology_description@))
+        &&& does(old.fixed(), old.topology_description@, op, self.topology_description@)
+        &&& match event(old.fixed(), old.topology_description@, op, self.topology_description@) {
+            Some(e) => self.journal.did(old.journal, e),
+            None => self.journal == old.journal,
+        }
+    }
+
+    /// The end of every operation: the action it is, and the operation itself, are recorded.
+    fn close(&mut self, Ghost(was): Ghost<Self>, Ghost(op): Ghost<Op>)
+        requires
+            was.inv(), old(self).host == was.host, old(self).fixed() == was.fixed(), old(self).journal == was.journal, old(self).history == was.history,
+            old(self).topology_description.ok(was.host.names()),
+            does(was.fixed(), was.topology_description@, op, old(self).topology_description@),
+            !(op is Start) && !(op is Select),
+            ({
+                let e = event(was.fixed(), was.topology_description@, op, old(self).topology_description@)->0;
+                &&& client_can(was.journal.state(), e) && shows(old(self).topology_description@, client_after(was.journal.state(), e)) && sound(old(self).topology_description@)
+            }),
+        ensures self.did(&was, op), self.topology_description == old(self).topology_description,
+    {
+        let ghost t = was.topology_description@;
+        let ghost u = self.topology_description@;
+        self.journal.act(Ghost(event(was.fixed(), t, op, u)->0));
+        proof {
+            self.history.borrow_mut().push((op, u));
+            lemma_longer(self.fixed(), was.history@@, op, u);
+        }
+    }
+
+    /// `initialize`.
+    pub fn start(host: H, options: &ClientOptions, Ghost(c): Ghost<Consts>) -> (r: Self)
+        ensures
+            r.inv(), r.host == host, r.journal.consts() == c,
+            r.history@@.len() >= 1, r.history@@[0].0 == (Op::Start { settings: options@ }), r.history@@.len() <= 2,
+            r.history@@.len() == 2 ==> r.history@@[1].0 is Balancer,
+            r.history@@.len() == 2 <==> options.load_balanced == Some(true) && options.hosts@.len() > 0,
+            r.fixed() == fixed_of(host.names(), options),
+            r.journal.received@@ == Seq::<Msg>::empty(), r.journal.sent@@ == Seq::<Msg>::empty(),
+    {
+        let topology_description = TopologyDescription::initialize(&host, options);
+        let mut journal = Journal::new(Ghost(c));
+        let ghost u = topology_description@;
+        proof { starts(host.names(), options@); }
+        journal.act(Ghost(forgot(u)));
+        let ghost first = (Op::Start { settings: options@ }, u);
+        let tracked history = GHist::<(Op, Topology)>::new(seq![first]);
+        let mut r = Worker { host, topology_description, journal, history: Tracked(history) };
+        proof {
+            assert(r.journal.received@@ =~= Seq::<Msg>::empty() && r.journal.sent@@ =~= Seq::<Msg>::empty());
+            assert(before(r.history@@, 0) == nowhere());
+        }
+
+        if matches!(options.load_balanced, Some(true)) && options.hosts.len() > 0 {
+            let ghost was = r;
+            let mut base = ServerDescription::new(&r.host, &options.hosts[0]);
+            base.server_type = ServerType::LoadBalancer;
+            let ghost at = base.address@;
+            let _ = r.topology_description.update(&r.host, base);
+            proof { balancer_is_forgotten(r.host.names(), was.topology_description@, at, was.journal.state()); }
+            r.close(Ghost(was), Ghost(Op::Balancer { at }));
+            proof { assert(r.journal.received@@ =~= Seq::<Msg>::empty() && r.journal.sent@@ =~= Seq::<Msg>::empty()); }
+        }
+        r
+    }
+
+    /// `update_server` with the description that a monitor makes of a reply.
+    pub fn server_update(&mut self, address: &ServerAddress, reply: HelloReply, average_rtt: Duration)
+        requires old(self).inv(),
+        ensures exists|updated: int| self.did(old(self), #[trigger] hello_op(old(self).host.names(), address@, reply@, average_rtt, updated)),
+    {
+        let ghost was = *self;
+        let ghost hello = reply@;
+        let sd = ServerDescription::new_from_hello_reply(&self.host, address, reply, average_rtt);
+        let ghost updated = sd@.updated->0;
+        let ghost at = sd.address@;
+        let _ = self.topology_description.update(&self.host, sd);
+        proof { hello_is_heard(self.host.names(), was.topology_description@, at, hello, average_rtt.nanos as nat, updated, was.journal.state()); }
+        self.close(Ghost(was), Ghost(hello_op(was.host.names(), address@, hello, average_rtt, updated)));
+    }
+
+    /// `mark_server_as_unknown`.
+    pub fn mark_server_as_unknown(&mut self, address: &ServerAddress, error: Error)
+        requires old(self).inv(),
+        ensures self.did(old(self), Op::Failed { at: lowered(old(self).host.names(), address@), failure: error@ }),
+    {
+        let ghost was = *self;
+        let description = ServerDescription::new_from_error(&self.host, address, error);
+        let ghost at = description.address@;
+        let _ = self.topology_description.update(&self.host, description);
+        proof { failure_is_forgotten(self.host.names(), was.topology_description@, at, error@, was.journal.state()); }
+        self.close(Ghost(was), Ghost(Op::Failed { at, failure: error@ }));
+    }
+
+    /// `sync_hosts`.
+    pub fn sync_hosts(&mut self, hosts: Vec<ServerAddress>)
+        requires old(self).inv(), UpdateMessage::SyncHosts(hosts).ok(old(self).host.names()),
+        ensures self.did(old(self), Op::Hosts { hosts: addrs(hosts@) }),
+    {
+        let ghost was = *self;
+        let ghost wanted = addrs(hosts@);
+        self.topology_description.sync_hosts(&self.host, hosts);
+        proof { sync_is_forgotten(was.topology_description@, wanted, was.fixed().max_hosts, self.topology_description@, was.journal.state()); }
+        self.close(Ghost(was), Ghost(Op::Hosts { hosts: wanted }));
+    }
+
+    /// `advance_cluster_time`.
+    pub fn advance_cluster_time(&mut self, to: &ClusterTime)
+        requires old(self).inv(),
+        ensures self.did(old(self), Op::ClusterTime { time: to@ }),
+    {
+        let ghost was = *self;
+        self.topology_description.advance_cluster_time(to);
+        proof { time_is_forgotten(was.topology_description@, to@, was.journal.state()); }
+        self.close(Ghost(was), Ghost(Op::ClusterTime { time: to@ }));
+    }
+
+    /// The body of the loop in `start`: one message.
+    pub fn handle(&mut self, message: UpdateMessage)
+        requires old(self).inv(), message.ok(old(self).host.names()),
+        ensures exists|op: Op| #[trigger] message.is(old(self).host.names(), op) && self.did(old(self), op),
+    {
+        let ghost n = self.host.names();
+        let ghost m = message;
+        match message {
+            UpdateMessage::AdvanceClusterTime(to) => {
+                self.advance_cluster_time(&to);
+                proof { assert(m.is(n, Op::ClusterTime { time: to@ })); }
+            }
+            UpdateMessage::SyncHosts(hosts) => {
+                self.sync_hosts(hosts);
+                proof { assert(m.is(n, Op::Hosts { hosts: addrs(hosts@) })); }
+            }
+            UpdateMessage::ServerUpdate { address, reply, average_rtt } => {
+                self.server_update(&address, reply, average_rtt);
+                proof {
+                    let updated = choose|updated: int| self.did(old(self), #[trigger] hello_op(n, address@, reply@, average_rtt, updated));
+                    assert(m.is(n, hello_op(n, address@, reply@, average_rtt, updated)));
+                }
+            }
+            UpdateMessage::ServerError { address, error } => {
+                self.mark_server_as_unknown(&address, error);
+                proof { assert(m.is(n, Op::Failed { at: lowered(n, address@), failure: error@ })); }
+            }
+        }
+    }
+
+    /// The loop in `start`, over the messages that arrive: each is handled, in order, and none is dropped.
+    pub fn run(&mut self, messages: Vec<UpdateMessage>)
+        requires old(self).inv(), forall|i: int| 0 <= i < messages@.len() ==> (#[trigger] messages@[i]).ok(old(self).host.names()),
+        ensures
+            self.inv(), self.host == old(self).host, self.fixed() == old(self).fixed(),
+            self.history@@.len() == old(self).history@@.len() + messages@.len(),
+            old(self).history@@.is_prefix_of(self.history@@),
+            forall|i: int| 0 <= i < messages@.len() ==> (#[trigger] messages@[i]).is(self.host.names(), self.history@@[old(self).history@@.len() + i].0),
+    {
+        let mut messages = messages;
+        let ghost all = messages@;
+        let ghost n = self.host.names();
+        let ghost h0 = self.history@@;
+        let mut left = messages.len();
+        messages.reverse();
+        while left > 0
+            invariant
+                left == messages@.len(), left <= all.len(), self.inv(), self.host == old(self).host, self.fixed() == old(self).fixed(), n == self.host.names(),
+                forall|i: int| 0 <= i < all.len() ==> (#[trigger] all[i]).ok(n),
+                forall|i: int| 0 <= i < left ==> #[trigger] messages@[i] == all[all.len() - 1 - i],
+                self.history@@.len() == h0.len() + (all.len() - left), h0.is_prefix_of(self.history@@), h0 == old(self).history@@,
+                forall|i: int| 0 <= i < all.len() - left ==> (#[trigger] all[i]).is(n, self.history@@[h0.len() + i].0),
+            decreases left,
+        {
+            let ghost before = *self;
+            let ghost k = all.len() - left;
+            if let Some(message) = messages.pop() {
+                proof { assert(message == all[k]); }
+                self.handle(message);
+                proof {
+                    let op = choose|op: Op| #[trigger] message.is(n, op) && self.did(&before, op);
+                    assert(self.history@@[h0.len() + k].0 == op);
+                    assert forall|i: int| 0 <= i < k + 1 implies (#[trigger] all[i]).is(n, self.history@@[h0.len() + i].0) by {
+                        if i < k { assert(self.history@@[h0.len() + i] == before.history@@[h0.len() + i]); }
+                    }
+                }
+            }
+            left -= 1;
+        }
+    }
+
+    /// One attempt of `select_server`. No criteria: the operation is a write, or a read with the default read preference.
+    pub fn select_server<'a, S: ServerHandle, P: Predicate>(&mut self, criteria: Option<&SelectionCriteria<P>>, servers: &'a AddressMap<S>, deprioritized: Option<&Vec<ServerAddress>>) -> (r: Result<Option<SelectedServer<'a, S>>, SelectionError>)
+        requires old(self).inv(), servers.inv(),
+        ensures
+            self.topology_description == old(self).topology_description,
+            self.did(old(self), Op::Select {
+                write: criteria is None, criteria: match criteria { Some(c) => c@, None => sel::for_write() }, avoid: avoided(deprioritized), servers: servers@.dom(), choice: choice_of(r),
+            }),
+            r matches Ok(Some(s)) ==> servers@.contains_key(s.address@) && servers@[s.address@] == *s.server,
+    {
+        let ghost was = *self;
+        let ghost t = self.topology_description@;
+        let default = SelectionCriteria::ReadPreference(ReadPreference::Primary);
+        let used = match criteria { Some(c) => c, None => &default };
+        proof { assert(default@ == sel::for_write()); }
+        let r = attempt_to_select_server(&self.host, used, &self.topology_description, servers, deprioritized);
+        let ghost op = Op::Select { write: criteria is None, criteria: used@, avoid: avoided(deprioritized), servers: servers@.dom(), choice: choice_of(r) };
+        proof { assert(does(was.fixed(), t, op, t)); }
+        if let Ok(Some(selected)) = &r {
+            let ghost a = selected.address@;
+            let ghost e = if criteria is None { Event::Write { to: a } } else { Event::Read { to: a } };
+            proof { if criteria is None { write_is_allowed(t, avoided(deprioritized), was.fixed().limits, a, was.journal.state()); } }
+            self.journal.act(Ghost(e));
+        }
+        proof {
+            self.history.borrow_mut().push((op, t));
+            lemma_longer(self.fixed(), was.history@@, op, t);
+        }
+        r
+    }
+}
+
+pub open spec fn choice_of<'a, S: ServerHandle>(r: Result<Option<SelectedServer<'a, S>>, SelectionError>) -> Choice {
+    match r {
+        Ok(Some(s)) => Choice::Server(s.address@),
+        Ok(None) => Choice::NoServer,
+        Err(SelectionError::Incompatible) => Choice::Incompatible,
+        Err(SelectionError::MaxStalenessTooSmall) => Choice::MaxStalenessTooSmall,
+    }
+}
+
+pub open spec fn hello_op(n: Names, a: Addr, hello: Hello, rtt: Duration, updated: int) -> Op { Op::Hello { at: lowered(n, a), hello, rtt: rtt.nanos as nat, updated } }
+
+pub open spec fn fixed_of(n: Names, o: &ClientOptions) -> Fixed {
+    Fixed {
+        names: n,
+        limits: Limits { local_threshold: match o.local_threshold { Some(d) => d.nanos as nat, None => 15_000_000 }, heartbeat: heartbeat(o.heartbeat_freq) },
+        max_hosts: match o.srv_max_hosts { Some(m) => m as nat, None => 0 },
+    }
+}
+
+proof fn lemma_longer(f: Fixed, h: Seq<(Op, Topology)>, op: Op, u: Topology)
+    requires in_order(f, h), does(f, h.last().1, op, u),
+    ensures in_order(f, h.push((op, u))),
+{
+    let g = h.push((op, u));
+    assert forall|k: int| 0 <= k < g.len() implies does(f, #[trigger] before(g, k), g[k].0, g[k].1) by {
+        if k < h.len() { assert(before(g, k) == before(h, k)); assert(g[k] == h[k]); }
+    }
+}
+
+} // verus!

@@ -173,6 +173,28 @@ pub proof fn failure_is_forgotten(n: Names, t: Topology, a: Addr, f: Failure, c:
     forgets(t, u);
 }
 
+pub proof fn balancer_is_forgotten(n: Names, t: Topology, a: Addr, c: Client)
+    requires sound(t), shows(t, c),
+    ensures ({
+        let u = updated(n, t, a, balancer()).0;
+        client_can(c, forgot(u)) && shows(u, client_after(c, forgot(u))) && sound(u)
+    }),
+{
+    let u = updated(n, t, a, balancer()).0;
+    forgets(t, u);
+}
+
+pub proof fn time_is_forgotten(t: Topology, x: ClusterTime, c: Client)
+    requires sound(t), shows(t, c),
+    ensures ({
+        let u = with_cluster_time(t, Some(x));
+        client_can(c, forgot(u)) && shows(u, client_after(c, forgot(u))) && sound(u)
+    }),
+{
+    let u = with_cluster_time(t, Some(x));
+    forgets(t, u);
+}
+
 pub proof fn sync_is_forgotten(t: Topology, hosts: Set<Addr>, max: nat, u: Topology, c: Client)
     requires sound(t), shows(t, c), synced(t, hosts, max, u),
     ensures client_can(c, forgot(u)), shows(u, client_after(c, forgot(u))), sound(u),

@@ -53,9 +53,9 @@ impl ServerDescription {
         }
     }
 
-    /// A type other than Unknown comes from a reply, and the address is in lower case.
+    /// A type other than Unknown and LoadBalancer comes from a reply, and the address is in lower case.
     pub open spec fn ok(&self, n: Names) -> bool {
-        &&& !(self@.server_type is Unknown) ==> hello_of(self@) is Some
+        &&& !(self@.server_type is Unknown || self@.server_type is LoadBalancer) ==> hello_of(self@) is Some
         &&& lowered(n, self.address@) == self.address@
     }
 

@@ -85,6 +85,9 @@ pub open spec fn new_server() -> Server { Server { server_type: ServerType::Unkn
 /// "replace [it] with a default ServerDescription of type "Unknown"", with the reason.
 pub open spec fn failed_server(f: Failure) -> Server { Server { server_type: ServerType::Unknown, answer: Answer::Failed(f), rtt: None, updated: None } }
 
+/// The one server of a load-balanced topology, of which nothing is ever heard (`source: code`; Load Balancer Support, "Server Discovery").
+pub open spec fn balancer() -> Server { Server { server_type: ServerType::LoadBalancer, answer: Answer::Nothing, rtt: None, updated: None } }
+
 pub open spec fn marked(cause: Cause) -> Server { failed_server(Failure { cause, topology_version: None }) }
 
 pub open spec fn lower_all(n: Names, ts: Option<Seq<Text>>) -> Option<Seq<Text>> {
