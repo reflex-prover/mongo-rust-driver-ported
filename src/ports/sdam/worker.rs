@@ -12,7 +12,7 @@ use crate::protocol::Sdam::select as sel;
 use crate::protocol::Sdam::select::{Criteria, Limits};
 use crate::protocol::Sdam::system::Consts;
 use crate::protocol::Sdam::table as sp;
-use crate::protocol::Sdam::table::{lowered, Failure, Names, Settings, Topology};
+use crate::protocol::Sdam::table::{lowered, Blame, Failure, Names, Settings, Told, Topology};
 use super::hello::*;
 use super::journal::*;
 use super::server::*;
@@ -27,7 +27,8 @@ pub enum Choice {
     Server(Addr),
     /// None is suitable now. Upstream waits for the next description and tries again.
     NoServer,
-    Incompatible,
+    /// The driver cannot talk to this server.
+    Incompatible(Blame),
     MaxStalenessTooSmall,
 }
 
@@ -37,7 +38,7 @@ pub enum Op {
     Start { settings: Settings },
     /// The one server of a load-balanced topology is there.
     Balancer { at: Addr },
-    /// A check of `at` succeeded with this reply.
+    /// A check of `at` succeeded with this reply, and the clock was read at `updated`.
     Hello { at: Addr, hello: Hello, rtt: nat, updated: int },
     /// A check of `at` failed, or an operation did with an error that says that the server is not what it was.
     Failed { at: Addr, failure: Failure },
@@ -48,22 +49,30 @@ pub enum Op {
     Select { criteria: Criteria, avoid: Set<Addr>, servers: Set<Addr>, choice: Choice },
 }
 
+/// An operation that was done.
+pub struct Done {
+    pub op: Op,
+    /// What the host said while it was done: the readings of the clock, and the random choices.
+    pub said: Seq<Told>,
+    /// The description that it left.
+    pub left: Topology,
+}
+
 /// What no operation changes.
 pub struct Fixed {
     pub names: Names,
     pub limits: Limits,
     pub max_hosts: nat,
-    pub clock: spec_fn(int) -> bool,
 }
 
-/// The operation `op` is allowed to turn the description `t` into `u`, with the result it names.
-pub open spec fn does(f: Fixed, t: Topology, op: Op, u: Topology) -> bool {
+/// The operation `op`, during which the host said `said`, is allowed to turn the description `t` into `u`, with the result it names.
+pub open spec fn does(f: Fixed, t: Topology, op: Op, said: Seq<Told>, u: Topology) -> bool {
     match op {
         Op::Start { settings } => u == sp::initial(f.names, settings),
-        Op::Balancer { at } => u == sp::updated(f.names, t, at, sp::balancer()).0,
-        Op::Hello { at, hello, rtt, updated } => (f.clock)(updated) && u == sp::updated(f.names, t, at, sp::replied(f.names, hello, rtt, updated)).0,
-        Op::Failed { at, failure } => u == sp::updated(f.names, t, at, sp::failed_server(failure)).0,
-        Op::Hosts { hosts } => sp::synced(t, hosts, f.max_hosts, u),
+        Op::Balancer { at } => sp::updates(f.names, t, at, sp::balancer(), u),
+        Op::Hello { at, hello, rtt, updated } => said.contains(Told::Time(updated)) && sp::updates(f.names, t, at, sp::replied(f.names, hello, rtt, updated), u),
+        Op::Failed { at, failure } => sp::updates(f.names, t, at, sp::failed_server(failure), u),
+        Op::Hosts { hosts } => sp::synced(t, hosts, f.max_hosts, u) && sp::by_lot(t, hosts, f.max_hosts, said, u),
         Op::ClusterTime { time } => u == sp::with_cluster_time(t, Some(time)),
         Op::Select { criteria, avoid, servers, choice } => u == t && chooses(f, t, criteria, avoid, servers, choice),
     }
@@ -72,10 +81,10 @@ pub open spec fn does(f: Fixed, t: Topology, op: Op, u: Topology) -> bool {
 pub open spec fn chooses(f: Fixed, t: Topology, criteria: Criteria, avoid: Set<Addr>, servers: Set<Addr>, choice: Choice) -> bool {
     let choices = sel::choices(t, avoid, criteria, f.limits);
     match choice {
-        Choice::Incompatible => t.incompatible,
-        Choice::MaxStalenessTooSmall => !t.incompatible && is_set(t) && !staleness_ok(criteria, f.limits),
-        Choice::Server(a) => !t.incompatible && (is_set(t) ==> staleness_ok(criteria, f.limits)) && choices.contains(a) && servers.contains(a),
-        Choice::NoServer => !t.incompatible && (is_set(t) ==> staleness_ok(criteria, f.limits)) && choices.disjoint(servers),
+        Choice::Incompatible(b) => t.incompatible == Some(b),
+        Choice::MaxStalenessTooSmall => t.incompatible is None && is_set(t) && !staleness_ok(criteria, f.limits),
+        Choice::Server(a) => t.incompatible is None && (is_set(t) ==> staleness_ok(criteria, f.limits)) && choices.contains(a) && servers.contains(a),
+        Choice::NoServer => t.incompatible is None && (is_set(t) ==> staleness_ok(criteria, f.limits)) && choices.disjoint(servers),
     }
 }
 
@@ -84,7 +93,7 @@ pub open spec fn chooses(f: Fixed, t: Topology, criteria: Criteria, avoid: Set<A
 /// user's own, which go by the read preference they are given.
 pub open spec fn event(f: Fixed, t: Topology, op: Op, u: Topology) -> Option<Event> {
     match op {
-        Op::Hello { at, hello, rtt, updated } => Some(heard(f.names, t, at, hello, rtt, updated)),
+        Op::Hello { at, hello, rtt, updated } => Some(heard(f.names, t, at, hello, rtt, updated, u)),
         Op::Select { criteria, choice, .. } => match choice {
             Choice::Server(a) => Some(if criteria == sel::for_write() { Event::Write { to: a } } else { Event::Read { to: a } }),
             _ => None,
@@ -93,18 +102,25 @@ pub open spec fn event(f: Fixed, t: Topology, op: Op, u: Topology) -> Option<Eve
     }
 }
 
-pub open spec fn all_done(f: Fixed, h: Seq<(Op, Topology)>) -> bool {
-    &&& h.len() > 0 && h[0].0 is Start
-    &&& forall|k: int| 0 <= k < h.len() ==> does(f, #[trigger] before(h, k), h[k].0, h[k].1)
+pub open spec fn all_done(f: Fixed, h: Seq<Done>) -> bool {
+    &&& h.len() > 0 && h[0].op is Start
+    &&& forall|k: int| 0 <= k < h.len() ==> does(f, #[trigger] before(h, k), h[k].op, h[k].said, h[k].left)
 }
 
 /// The description that operation `k` found.
-pub open spec fn before(h: Seq<(Op, Topology)>, k: int) -> Topology { if k <= 0 { nowhere() } else { h[k - 1].1 } }
+pub open spec fn before(h: Seq<Done>, k: int) -> Topology { if k <= 0 { nowhere() } else { h[k - 1].left } }
+
+/// What the host said during all of them.
+pub open spec fn all_said(h: Seq<Done>) -> Seq<Told>
+    decreases h.len(),
+{
+    if h.len() == 0 { seq![] } else { all_said(h.drop_last()) + h.last().said }
+}
 
 pub open spec fn nowhere() -> Topology {
     Topology {
         topology_type: sp::TopologyType::Unknown, single_seed: false, set_name: None, newest: crate::protocol::Sdam::elections::nothing(), servers: Map::empty(),
-        incompatible: false, session_timeout: None, transactions: sp::Transactions::Undetermined, cluster_time: None,
+        incompatible: None, session_timeout: None, transactions: sp::Transactions::Undetermined, cluster_time: None,
     }
 }
 
@@ -112,8 +128,8 @@ pub struct Worker<H: Host> {
     pub host: H,
     pub topology_description: TopologyDescription,
     pub journal: Journal,
-    /// Every operation, with the description it left.
-    pub history: Tracked<GHist<(Op, Topology)>>,
+    /// Every operation, with what the host said during it and the description it left.
+    pub history: Tracked<GHist<Done>>,
 }
 
 /// An update message to the worker (`UpdateMessage`).
@@ -160,7 +176,7 @@ impl<H: Host> Worker<H> {
     pub open spec fn fixed(&self) -> Fixed {
         Fixed {
             names: self.host.names(), limits: self.topology_description.limits(),
-            max_hosts: match self.topology_description.srv_max_hosts { Some(m) => m as nat, None => 0 }, clock: self.host.clock(),
+            max_hosts: match self.topology_description.srv_max_hosts { Some(m) => m as nat, None => 0 },
         }
     }
 
@@ -187,14 +203,14 @@ impl<H: Host> Worker<H> {
         &&& self.journal.inv()
         &&& self.state_match()
         &&& all_done(self.fixed(), self.history@@)
-        &&& self.history@@.last().1 == self.topology_description@
+        &&& self.history@@.last().left == self.topology_description@
     }
 
     /// The operation `op` was done, whole, and nothing else.
     pub open spec fn did(&self, old: &Self, op: Op) -> bool {
-        &&& self.inv() && self.host == old.host && self.fixed() == old.fixed() && self.journal.consts() == old.journal.consts()
-        &&& self.history@@ == old.history@@.push((op, self.topology_description@))
-        &&& does(old.fixed(), old.topology_description@, op, self.topology_description@)
+        &&& self.inv() && asked_more(&old.host, &self.host) && self.fixed() == old.fixed() && self.journal.consts() == old.journal.consts()
+        &&& self.history@@ == old.history@@.push(Done { op, said: said(&old.host, &self.host), left: self.topology_description@ })
+        &&& does(old.fixed(), old.topology_description@, op, said(&old.host, &self.host), self.topology_description@)
         &&& match event(old.fixed(), old.topology_description@, op, self.topology_description@) {
             Some(e) => self.journal.did(old.journal, e),
             None => self.journal == old.journal,
@@ -205,20 +221,21 @@ impl<H: Host> Worker<H> {
     // [port, T8]
     fn close(&mut self, Ghost(was): Ghost<Self>, Ghost(op): Ghost<Op>)
         requires
-            was.inv(), old(self).host == was.host, old(self).fixed() == was.fixed(), old(self).history == was.history,
+            was.inv(), asked_more(&was.host, &old(self).host), old(self).fixed() == was.fixed(), old(self).history == was.history,
             old(self).topology_description.ok(was.host.names()), sound(old(self).topology_description@), old(self).journal.inv(), old(self).state_match(),
             old(self).journal.consts() == was.journal.consts(),
-            does(was.fixed(), was.topology_description@, op, old(self).topology_description@),
+            does(was.fixed(), was.topology_description@, op, said(&was.host, &old(self).host), old(self).topology_description@),
             !(op is Start),
             match event(was.fixed(), was.topology_description@, op, old(self).topology_description@) {
                 Some(e) => old(self).journal.did(was.journal, e),
                 None => old(self).journal == was.journal,
             },
-        ensures self.did(&was, op), self.topology_description == old(self).topology_description, self.journal == old(self).journal,
+        ensures self.did(&was, op), self.topology_description == old(self).topology_description, self.journal == old(self).journal, self.host == old(self).host,
     {
         proof {
-            self.history.borrow_mut().push((op, self.topology_description@));
-            lemma_longer(self.fixed(), was.history@@, op, self.topology_description@);
+            let done = Done { op, said: said(&was.host, &self.host), left: self.topology_description@ };
+            self.history.borrow_mut().push(done);
+            lemma_longer(self.fixed(), was.history@@, done);
         }
     }
 
@@ -226,7 +243,7 @@ impl<H: Host> Worker<H> {
     // [port, T4] [port, T7]
     pub fn initialize(host: H, options: &ClientOptions, Ghost(c): Ghost<Consts>) -> (r: Self)
         ensures
-            r.inv(), r.host == host, r.journal.consts() == c,
+            r.inv(), r.host.names() == host.names(), r.host.told() == host.told() + all_said(r.history@@), r.journal.consts() == c,
             opened(host.names(), options, r.history@@), r.fixed() == fixed_of(&host, options),
             r.journal.received@@ == Seq::<Msg>::empty(), r.journal.sent@@ == Seq::<Msg>::empty(),
     {
@@ -235,12 +252,14 @@ impl<H: Host> Worker<H> {
         let ghost u = topology_description@;
         proof { starts(host.names(), options@); }
         journal.note(Ghost(forgot(u)));
-        let ghost first = (Op::Start { settings: options@ }, u);
-        let tracked history: GHist<(Op, Topology)> = GHist::new(seq![first]);
+        let ghost first = Done { op: Op::Start { settings: options@ }, said: seq![], left: u };
+        let tracked history: GHist<Done> = GHist::new(seq![first]);
         let mut r = Worker { host, topology_description, journal, history: Tracked(history) };
         proof {
             assert(r.journal.received@@ =~= Seq::<Msg>::empty() && r.journal.sent@@ =~= Seq::<Msg>::empty());
             assert(before(r.history@@, 0) == nowhere());
+            one_said(first);
+            assert(r.host.told() =~= host.told() + all_said(r.history@@));
         }
 
         if matches!(options.load_balanced, Some(true)) && options.hosts.len() > 0 {
@@ -248,11 +267,15 @@ impl<H: Host> Worker<H> {
             let mut base = ServerDescription::new(&r.host, &options.hosts[0]);
             base.server_type = ServerType::LoadBalancer;
             let ghost at = base.address@;
-            let _ = r.topology_description.update(&r.host, base);
-            proof { balancer_is_forgotten(r.host.names(), was.topology_description@, at, was.journal.state()); }
+            let _ = r.topology_description.update(&mut r.host, base);
+            proof { balancer_is_forgotten(r.host.names(), was.topology_description@, at, r.topology_description@, was.journal.state()); }
             r.journal.note(Ghost(forgot(r.topology_description@)));
             r.close(Ghost(was), Ghost(Op::Balancer { at }));
-            proof { assert(r.journal.received@@ =~= Seq::<Msg>::empty() && r.journal.sent@@ =~= Seq::<Msg>::empty()); }
+            proof {
+                assert(r.journal.received@@ =~= Seq::<Msg>::empty() && r.journal.sent@@ =~= Seq::<Msg>::empty());
+                assert(r.history@@.drop_last() =~= was.history@@);
+                one_more_said(host.told(), was, r);
+            }
         }
         r
     }
@@ -267,12 +290,18 @@ impl<H: Host> Worker<H> {
     {
         let ghost was = *self;
         let ghost hello = reply@;
-        let sd = ServerDescription::new_from_hello_reply(&self.host, address, reply, average_rtt);
+        let sd = ServerDescription::new_from_hello_reply(&mut self.host, address, reply, average_rtt);
         let ghost updated = sd@.updated->0;
         let ghost at = sd.address@;
-        let _ = self.topology_description.update(&self.host, sd);
-        proof { hello_is_heard(self.host.names(), was.topology_description@, at, hello, average_rtt.nanos as nat, updated, was.journal.state()); }
-        self.journal.hear(Ghost(heard(self.host.names(), was.topology_description@, at, hello, average_rtt.nanos as nat, updated)));
+        let ghost first = self.host.told();
+        let _ = self.topology_description.update(&mut self.host, sd);
+        proof {
+            let n = was.host.told().len() as int;
+            assert(first[n] == Told::Time(updated) && self.host.told()[n] == first[n]);
+            assert(said(&was.host, &self.host)[0] == Told::Time(updated));
+            hello_is_heard(self.host.names(), was.topology_description@, at, hello, average_rtt.nanos as nat, updated, self.topology_description@, was.journal.state());
+        }
+        self.journal.hear(Ghost(heard(self.host.names(), was.topology_description@, at, hello, average_rtt.nanos as nat, updated, self.topology_description@)));
         self.close(Ghost(was), Ghost(hello_op(was.host.names(), address@, hello, average_rtt, updated)));
     }
 
@@ -285,10 +314,10 @@ impl<H: Host> Worker<H> {
             self.did(old(self), Op::Failed { at: lowered(old(self).host.names(), address@), failure: error@ }),
     {
         let ghost was = *self;
-        let description = ServerDescription::new_from_error(&self.host, address, error);
+        let description = ServerDescription::new_from_error(&mut self.host, address, error);
         let ghost at = description.address@;
-        let _ = self.topology_description.update(&self.host, description);
-        proof { failure_is_forgotten(self.host.names(), was.topology_description@, at, error@, was.journal.state()); }
+        let _ = self.topology_description.update(&mut self.host, description);
+        proof { failure_is_forgotten(self.host.names(), was.topology_description@, at, error@, self.topology_description@, was.journal.state()); }
         self.journal.note(Ghost(forgot(self.topology_description@)));
         self.close(Ghost(was), Ghost(Op::Failed { at, failure: error@ }));
     }
@@ -303,7 +332,7 @@ impl<H: Host> Worker<H> {
     {
         let ghost was = *self;
         let ghost wanted = addrs(hosts@);
-        self.topology_description.sync_hosts(&self.host, hosts);
+        self.topology_description.sync_hosts(&mut self.host, hosts);
         proof { sync_is_forgotten(was.topology_description@, wanted, was.fixed().max_hosts, self.topology_description@, was.journal.state()); }
         self.journal.note(Ghost(forgot(self.topology_description@)));
         self.close(Ghost(was), Ghost(Op::Hosts { hosts: wanted }));
@@ -364,10 +393,11 @@ impl<H: Host> Worker<H> {
     pub fn start(&mut self, messages: Vec<UpdateMessage>)
         requires old(self).inv(), forall|i: int| 0 <= i < messages@.len() ==> (#[trigger] messages@[i]).ok(old(self).host.names()),
         ensures
-            self.inv(), self.host == old(self).host, self.fixed() == old(self).fixed(),
+            self.inv(), asked_more(&old(self).host, &self.host), self.fixed() == old(self).fixed(),
             self.history@@.len() == old(self).history@@.len() + messages@.len(),
+            self.host.told() == old(self).host.told() + all_said(self.history@@.skip(old(self).history@@.len() as int)),
             old(self).history@@.is_prefix_of(self.history@@),
-            forall|i: int| 0 <= i < messages@.len() ==> (#[trigger] messages@[i]).is(self.host.names(), self.history@@[old(self).history@@.len() + i].0),
+            forall|i: int| 0 <= i < messages@.len() ==> (#[trigger] messages@[i]).is(self.host.names(), self.history@@[old(self).history@@.len() + i].op),
             log_grows(old(self).journal.log@@, self.journal.log@@), sent_same(old(self).journal.sent@@, self.journal.sent@@),
             recvd_gains(old(self).journal.received@@, self.journal.received@@, replies(self.host.names(), messages@)),
     {
@@ -381,14 +411,17 @@ impl<H: Host> Worker<H> {
         proof {
             lemma_log_grows_refl(self.journal.log@@);
             assert(self.journal.received@@ =~= old(self).journal.received@@ + replies(n, all.take(0)));
+            assert(h0.skip(h0.len() as int) =~= seq![]);
+            assert(self.host.told() =~= old(self).host.told() + all_said(h0.skip(h0.len() as int)));
         }
         while left > 0
             invariant
-                left == messages@.len(), left <= all.len(), self.inv(), self.host == old(self).host, self.fixed() == old(self).fixed(), n == self.host.names(),
+                left == messages@.len(), left <= all.len(), self.inv(), asked_more(&old(self).host, &self.host), self.fixed() == old(self).fixed(), n == self.host.names(),
                 forall|i: int| 0 <= i < all.len() ==> (#[trigger] all[i]).ok(n),
                 forall|i: int| 0 <= i < left ==> #[trigger] messages@[i] == all[all.len() - 1 - i],
                 self.history@@.len() == h0.len() + (all.len() - left), h0.is_prefix_of(self.history@@), h0 == old(self).history@@,
-                forall|i: int| 0 <= i < all.len() - left ==> (#[trigger] all[i]).is(n, self.history@@[h0.len() + i].0),
+                self.host.told() == old(self).host.told() + all_said(self.history@@.skip(h0.len() as int)),
+                forall|i: int| 0 <= i < all.len() - left ==> (#[trigger] all[i]).is(n, self.history@@[h0.len() + i].op),
                 log_grows(old(self).journal.log@@, self.journal.log@@), sent_same(old(self).journal.sent@@, self.journal.sent@@),
                 self.journal.received@@ == old(self).journal.received@@ + replies(n, all.take(all.len() - left)),
             decreases left,
@@ -403,8 +436,10 @@ impl<H: Host> Worker<H> {
                     lemma_log_grows_trans(old(self).journal.log@@, before.journal.log@@, self.journal.log@@);
                     assert(all.take(k + 1).drop_last() =~= all.take(k) && all.take(k + 1).last() == message);
                     assert(self.journal.received@@ =~= old(self).journal.received@@ + replies(n, all.take(k + 1)));
-                    assert(self.history@@[h0.len() + k].0 == op);
-                    assert forall|i: int| 0 <= i < k + 1 implies (#[trigger] all[i]).is(n, self.history@@[h0.len() + i].0) by {
+                    assert(self.history@@[h0.len() + k].op == op);
+                    assert(self.history@@.drop_last() =~= before.history@@);
+                    more_said(old(self).host.told(), h0.len() as int, before, *self);
+                    assert forall|i: int| 0 <= i < k + 1 implies (#[trigger] all[i]).is(n, self.history@@[h0.len() + i].op) by {
                         if i < k { assert(self.history@@[h0.len() + i] == before.history@@[h0.len() + i]); }
                     }
                 }
@@ -430,10 +465,10 @@ impl<H: Host> Worker<H> {
         let default = SelectionCriteria::ReadPreference(ReadPreference::Primary);
         let used = match criteria { Some(c) => c, None => &default };
         proof { assert(default@ == sel::for_write()); }
-        let r = attempt_to_select_server(&self.host, used, &self.topology_description, servers, deprioritized);
+        let r = attempt_to_select_server(&mut self.host, used, &self.topology_description, servers, deprioritized);
         let ghost op = Op::Select { criteria: used@, avoid: avoided(deprioritized), servers: servers@.dom(), choice: choice_of(r) };
         proof {
-            assert(does(was.fixed(), t, op, t));
+            assert(does(was.fixed(), t, op, said(&was.host, &self.host), t));
             lemma_log_grows_refl(was.journal.log@@);
         }
         if let Ok(Some(selected)) = &r {
@@ -451,16 +486,16 @@ pub open spec fn choice_of<'a, S: ServerHandle>(r: Result<Option<SelectedServer<
     match r {
         Ok(Some(s)) => Choice::Server(s.address@),
         Ok(None) => Choice::NoServer,
-        Err(SelectionError::Incompatible) => Choice::Incompatible,
+        Err(SelectionError::Incompatible(e)) => Choice::Incompatible(e@),
         Err(SelectionError::MaxStalenessTooSmall) => Choice::MaxStalenessTooSmall,
     }
 }
 
 /// The operations of the start: the settings, and in a load-balanced topology its one server.
-pub open spec fn opened(n: Names, o: &ClientOptions, h: Seq<(Op, Topology)>) -> bool {
+pub open spec fn opened(n: Names, o: &ClientOptions, h: Seq<Done>) -> bool {
     &&& h.len() == if o.load_balanced == Some(true) && o.hosts@.len() > 0 { 2nat } else { 1 }
-    &&& h[0].0 == (Op::Start { settings: o@ })
-    &&& h.len() == 2 ==> h[1].0 == (Op::Balancer { at: lowered(n, o.hosts@[0]@) })
+    &&& h[0].op == (Op::Start { settings: o@ })
+    &&& h.len() == 2 ==> h[1].op == (Op::Balancer { at: lowered(n, o.hosts@[0]@) })
 }
 
 pub open spec fn hello_op(n: Names, a: Addr, hello: Hello, rtt: Duration, updated: int) -> Op { Op::Hello { at: lowered(n, a), hello, rtt: rtt.nanos as nat, updated } }
@@ -468,18 +503,47 @@ pub open spec fn hello_op(n: Names, a: Addr, hello: Hello, rtt: Duration, update
 pub open spec fn fixed_of<H: Host>(host: &H, o: &ClientOptions) -> Fixed {
     Fixed {
         names: host.names(),
-        clock: host.clock(),
         limits: Limits { local_threshold: match o.local_threshold { Some(d) => d.nanos as nat, None => 15_000_000 }, heartbeat: heartbeat(o.heartbeat_freq) },
         max_hosts: match o.srv_max_hosts { Some(m) => m as nat, None => 0 },
     }
 }
 
-proof fn lemma_longer(f: Fixed, h: Seq<(Op, Topology)>, op: Op, u: Topology)
-    requires all_done(f, h), does(f, h.last().1, op, u),
-    ensures all_done(f, h.push((op, u))),
+proof fn one_said(d: Done)
+    ensures all_said(seq![d]) == d.said,
 {
-    let g = h.push((op, u));
-    assert forall|k: int| 0 <= k < g.len() implies does(f, #[trigger] before(g, k), g[k].0, g[k].1) by {
+    assert(seq![d].drop_last() =~= seq![]);
+    assert(all_said(seq![]) =~= seq![]);
+    assert(all_said(seq![d]) =~= d.said);
+}
+
+/// What the host said since `h0` operations were done, and what it says during one more.
+proof fn more_said<H: Host>(t0: Seq<Told>, h0: int, a: Worker<H>, b: Worker<H>)
+    requires
+        0 <= h0 <= a.history@@.len(), asked_more(&a.host, &b.host), a.host.told() == t0 + all_said(a.history@@.skip(h0)),
+        b.history@@.len() == a.history@@.len() + 1, b.history@@.drop_last() == a.history@@, b.history@@.last().said == said(&a.host, &b.host),
+    ensures b.host.told() == t0 + all_said(b.history@@.skip(h0)),
+{
+    assert(b.history@@.skip(h0).drop_last() =~= a.history@@.skip(h0));
+    assert(b.host.told() =~= a.host.told() + said(&a.host, &b.host));
+    assert(b.host.told() =~= t0 + all_said(b.history@@.skip(h0)));
+}
+
+proof fn one_more_said<H: Host>(t0: Seq<Told>, a: Worker<H>, b: Worker<H>)
+    requires
+        asked_more(&a.host, &b.host), a.host.told() == t0 + all_said(a.history@@),
+        b.history@@.len() == a.history@@.len() + 1, b.history@@.drop_last() == a.history@@, b.history@@.last().said == said(&a.host, &b.host),
+    ensures b.host.told() == t0 + all_said(b.history@@),
+{
+    assert(a.history@@.skip(0) =~= a.history@@ && b.history@@.skip(0) =~= b.history@@);
+    more_said(t0, 0, a, b);
+}
+
+proof fn lemma_longer(f: Fixed, h: Seq<Done>, d: Done)
+    requires all_done(f, h), does(f, h.last().left, d.op, d.said, d.left),
+    ensures all_done(f, h.push(d)),
+{
+    let g = h.push(d);
+    assert forall|k: int| 0 <= k < g.len() implies does(f, #[trigger] before(g, k), g[k].op, g[k].said, g[k].left) by {
         if k < h.len() { assert(before(g, k) == before(h, k)); assert(g[k] == h[k]); }
     }
 }

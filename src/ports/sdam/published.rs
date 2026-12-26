@@ -28,25 +28,39 @@ verus! {
 // ---- what the code's values mean ----
 
 /// The values, field by field: nothing that arrived is left out of its view.
-pub proof fn values_fixed(d: Duration, i: ObjectId, a: ServerAddress, c: ClusterTime, e: Error, v: Vec<ServerAddress>, s: Seq<u8>, o: u8, k: int, x: Addr)
+pub proof fn values_fixed(d: Duration, i: ObjectId, a: ServerAddress, c: ClusterTime, e: Error, v: Vec<ServerAddress>, s: Seq<u8>, o: u8, k: int, x: Addr, q: Seq<usize>, t: String)
     ensures
-        nanos(Some(d)) == Some(d.nanos as nat), nanos(None) is None,
+        nanos(Some(d)) == Some(d.nanos as nat), nanos(None) is None, text(Some(t)) == Some(t@), text(None) is None,
         number(seq![]) == 0, number(s.push(o)) == number(s) * 256 + o, i@ == number(i.bytes@), id(Some(i)) == Some(i@), id(None) is None,
         a@ == (match a { ServerAddress::Tcp { host, port } => Addr::Tcp { host: host@, port: match port { Some(p) => p as nat, None => 27017 } }, ServerAddress::Unix { path } => Addr::Unix { path: path@ } }),
         c@.time == c.time, c@.increment == c.increment, c@.signature == c.signature@, cluster_time(Some(c)) == Some(c@), cluster_time(None) is None,
-        e@ == (sp::Failure { cause: e@.cause, topology_version: topology_version(e.topology_version) }),
-        e@.cause == (match e.kind {
-            ErrorKind::StalePrimary => sp::Cause::StalePrimary, ErrorKind::NewerPrimary => sp::Cause::NewerPrimary, ErrorKind::SetNameMismatch => sp::Cause::WrongSetName,
-            ErrorKind::InvalidAddress | ErrorKind::Internal | ErrorKind::Reported => sp::Cause::Other,
+        e@ == (sp::Failure {
+            cause: match e.kind {
+                ErrorKind::StalePrimary => sp::Cause::StalePrimary, ErrorKind::NewerPrimary => sp::Cause::NewerPrimary, ErrorKind::SetNameMismatch => sp::Cause::WrongSetName,
+                ErrorKind::InvalidAddress => sp::Cause::BadName, ErrorKind::Internal => sp::Cause::NoBalancer, ErrorKind::Reported(n) => sp::Cause::Reported { error: n as nat },
+            },
+            topology_version: topology_version(e.topology_version),
         }),
         addrs(v@).contains(x) <==> exists|j: int| 0 <= j < v@.len() && (#[trigger] v@[j])@ == x,
+        positions(q).len() == q.len(), 0 <= k < q.len() ==> positions(q)[k] == q[k],
 {
     assert(s.push(o).drop_last() =~= s);
     addrs_has(v@, x);
 }
 
+/// What the host said between two moments, and that it is the same host.
+pub proof fn host_fixed<H: Host>(a: H, b: H, more: Seq<sp::Told>)
+    ensures
+        asked_more(&a, &b) == (b.names() == a.names() && a.told().is_prefix_of(b.told())),
+        asked_more(&a, &b) ==> b.told() == a.told() + said(&a, &b),
+        b.told() == a.told() + more ==> said(&a, &b) == more,
+{
+    if asked_more(&a, &b) { assert(b.told() =~= a.told() + said(&a, &b)); }
+    if b.told() == a.told() + more { assert(said(&a, &b) =~= more); }
+}
+
 /// A reply, whole.
-pub proof fn reply_fixed(r: HelloReply, v: Vec<String>, p: Vec<(String, String)>, i: int, t: super::types::TopologyVersion)
+pub proof fn reply_fixed(r: HelloReply, v: Vec<String>, p: Vec<(String, String)>, i: int, t: super::types::TopologyVersion, k: i32)
     ensures ({
         let c = r.command_response;
         let h = r@;
@@ -62,36 +76,46 @@ pub proof fn reply_fixed(r: HelloReply, v: Vec<String>, p: Vec<(String, String)>
         &&& h.session_timeout_minutes == (match c.logical_session_timeout_minutes { Some(x) => Some(x as nat), None => None::<nat> })
         &&& h.cluster_time == cluster_time(r.cluster_time)
     }),
-        list(None) is None, list(Some(v)) matches Some(s) && s.len() == v@.len() && (0 <= i < v@.len() ==> s[i] == v@[i]@),
+        list(None) is None, list(Some(v)) == Some(texts(v@)), texts(v@).len() == v@.len(), 0 <= i < v@.len() ==> texts(v@)[i] == v@[i]@,
         pairs(p@).len() == p@.len(), 0 <= i < p@.len() ==> pairs(p@)[i] == (p@[i].0@, p@[i].1@),
-        text(None) is None, 0 <= i < v@.len() ==> text(Some(v@[i])) == Some(v@[i]@),
-        whole_number(None) is None, whole_number(Some(i as i32)) == Some((i as i32) as int),
+        whole_number(None) is None, whole_number(Some(k)) == Some(k as int),
         topology_version(None) is None, topology_version(Some(t)) == Some(Version { process: t.process_id@, counter: t.counter as int }),
 {
 }
 
-/// A server's description, and what makes it well formed.
-pub proof fn server_fixed(s: ServerDescription, n: Names)
+/// A server's description, and what makes it well formed. The time of a check that failed is not in the view (spec.md, "Assumptions and
+/// omissions").
+pub proof fn server_fixed(s: ServerDescription, n: Names, k: ServerType, e: CompatibilityError)
     ensures
-        s@.server_type == s.server_type@,
-        s@.answer == (match s.reply { Ok(None) => Answer::Nothing, Ok(Some(r)) => Answer::Hello(r@), Err(e) => Answer::Failed(e@) }),
-        s@.rtt == nanos(s.average_round_trip_time),
-        (s.reply matches Ok(Some(_))) ==> s@.updated == (match s.last_update_time { Some(t) => Some(t as int), None => None::<int> }),
-        !(s.reply matches Ok(Some(_))) ==> s@.updated is None,
+        s@ == (Server {
+            server_type: s.server_type@,
+            answer: match s.reply { Ok(None) => Answer::Nothing, Ok(Some(r)) => Answer::Hello(r@), Err(e) => Answer::Failed(e@) },
+            rtt: nanos(s.average_round_trip_time),
+            updated: match s.reply { Ok(Some(_)) => match s.last_update_time { Some(t) => Some(t as int), None => None }, _ => None },
+        }),
         s.ok(n) == ((s@.server_type is Unknown || s@.server_type is LoadBalancer || s@.answer is Hello) && sp::lowered(n, s.address@) == s.address@),
-        ServerType::Standalone@ is Standalone, ServerType::Mongos@ is Mongos, ServerType::RsPrimary@ is RsPrimary, ServerType::RsSecondary@ is RsSecondary,
-        ServerType::RsArbiter@ is RsArbiter, ServerType::RsOther@ is RsOther, ServerType::RsGhost@ is RsGhost, ServerType::LoadBalancer@ is LoadBalancer,
-        ServerType::Unknown@ is Unknown,
+        k@ == (match k {
+            ServerType::Standalone => Kind::Standalone, ServerType::Mongos => Kind::Mongos, ServerType::RsPrimary => Kind::RsPrimary, ServerType::RsSecondary => Kind::RsSecondary,
+            ServerType::RsArbiter => Kind::RsArbiter, ServerType::RsOther => Kind::RsOther, ServerType::RsGhost => Kind::RsGhost, ServerType::LoadBalancer => Kind::LoadBalancer,
+            ServerType::Unknown => Kind::Unknown,
+        }),
+        e@ == (match e {
+            CompatibilityError::ServerTooNew { address, min_wire_version } => sp::Blame { at: address@, reason: sp::Reason::TooNew { min: min_wire_version as int } },
+            CompatibilityError::ServerTooOld { address, max_wire_version } => sp::Blame { at: address@, reason: sp::Reason::TooOld { max: max_wire_version as int } },
+        }),
+        blame(Some(e)) == Some(e@), blame(None) is None,
 {
 }
 
 /// The description of the topology, and the settings it starts from.
-pub proof fn topology_fixed(d: TopologyDescription, o: ClientOptions, n: Names, a: Addr, i: int)
+pub proof fn topology_fixed(d: TopologyDescription, old: TopologyDescription, o: ClientOptions, n: Names, a: Addr, i: int, r: Result<(), Error>)
     ensures
         d@.single_seed == d.single_seed, d@.set_name == text(d.set_name), d@.newest == (Tuple { election: id(d.max_election_id), version: whole_number(d.max_set_version) }),
-        d@.incompatible == d.compatibility_error is Some, d@.session_timeout == nanos(d.logical_session_timeout), d@.cluster_time == cluster_time(d.cluster_time),
+        d@.incompatible == blame(d.compatibility_error), d@.session_timeout == nanos(d.logical_session_timeout), d@.cluster_time == cluster_time(d.cluster_time),
         d@.servers.contains_key(a) == d.servers@.contains_key(a), d.servers@.contains_key(a) ==> d@.servers[a] == d.servers@[a]@,
+        views(d.servers@) == d@.servers,
         d.ok(n) == (d.servers.inv() && forall|b: Addr| #[trigger] d.servers@.contains_key(b) ==> d.servers@[b].address@ == b && d.servers@[b].ok(n)),
+        d.filed() == (d.servers.inv() && forall|b: Addr| #[trigger] d.servers@.contains_key(b) ==> d.servers@[b].address@ == b),
         d@.topology_type == (match d.topology_type {
             TopologyType::Single => sp::TopologyType::Single, TopologyType::ReplicaSetNoPrimary => sp::TopologyType::ReplicaSetNoPrimary,
             TopologyType::ReplicaSetWithPrimary => sp::TopologyType::ReplicaSetWithPrimary, TopologyType::Sharded => sp::TopologyType::Sharded,
@@ -103,60 +127,63 @@ pub proof fn topology_fixed(d: TopologyDescription, o: ClientOptions, n: Names, 
         }),
         o@.hosts.len() == o.hosts@.len(), 0 <= i < o.hosts@.len() ==> o@.hosts[i] == o.hosts@[i]@,
         o@.direct_connection == (o.direct_connection == Some(true)), o@.load_balanced == (o.load_balanced == Some(true)), o@.set_name == text(o.repl_set_name),
-        d.limits().local_threshold == (match d.local_threshold { Some(x) => x.nanos as nat, None => 15_000_000 }),
-        d.limits().heartbeat == (match d.heartbeat_freq { Some(x) => x.nanos as nat, None => 10_000_000_000 }),
-{
-}
-
-/// What an update leaves alone, and which error it may record.
-pub proof fn errors_fixed(d: TopologyDescription, old: TopologyDescription, s: Server, e: CompatibilityError, t: Topology)
-    ensures
+        d.limits() == (Limits {
+            local_threshold: match d.local_threshold { Some(x) => x.nanos as nat, None => 15_000_000 }, heartbeat: match d.heartbeat_freq { Some(x) => x.nanos as nat, None => 10_000_000_000 },
+        }),
+        heartbeat(d.heartbeat_freq) == d.limits().heartbeat,
         d.same_settings(&old) == (d.local_threshold == old.local_threshold && d.heartbeat_freq == old.heartbeat_freq && d.srv_max_hosts == old.srv_max_hosts),
         d.keeps(&old) == (d.same_settings(&old) && d.compatibility_error == old.compatibility_error),
-        blamed(t, Some(e)) == exists|a: Addr| #[trigger] t.servers.contains_key(a) && is_why(t.servers[a], e),
-        is_why(s, e) ==> s.answer is Hello && match e {
-            CompatibilityError::ServerTooNew { min_wire_version } => s.answer->Hello_0.min_wire_version == Some(min_wire_version as int) && min_wire_version > 29,
-            CompatibilityError::ServerTooOld { max_wire_version } => max_wire_version < 9 && (s.answer->Hello_0.max_wire_version == Some(max_wire_version as int)
-                || s.answer->Hello_0.max_wire_version is None && max_wire_version == 0),
-        },
+        stopped(r) == (match r { Ok(_) => None, Err(e) => Some(e@.cause) }),
 {
 }
 
 /// The entries of a map are its content, whichever order they are in.
 pub proof fn map_fixed<V>(m: AddressMap<V>, a: Addr, i: int)
-    requires m.inv(),
     ensures
-        m@.contains_key(a) <==> exists|j: int| 0 <= j < m.entries@.len() && (#[trigger] m.entries@[j]).0@ == a,
-        0 <= i < m.entries@.len() ==> m@[m.entries@[i].0@] == m.entries@[i].1,
+        m.inv() == forall|i: int, j: int| 0 <= i < m.entries@.len() && 0 <= j < m.entries@.len() && (#[trigger] m.entries@[i]).0@ == (#[trigger] m.entries@[j]).0@ ==> i == j,
+        m.inv() ==> (m@.contains_key(a) <==> exists|j: int| 0 <= j < m.entries@.len() && (#[trigger] m.entries@[j]).0@ == a),
+        m.inv() && 0 <= i < m.entries@.len() ==> m@[m.entries@[i].0@] == m.entries@[i].1,
 {
-    m.lemma_entries();
+    if m.inv() { m.lemma_entries(); }
 }
 
 /// What the caller asks of a server.
-pub proof fn criteria_fixed<P: Predicate>(p: ReadPreference, o: ReadPreferenceOptions, f: P, a: Addr, s: Server, t: Vec<TagSet>, i: int, d: Option<Vec<ServerAddress>>)
+pub proof fn criteria_fixed<P: Predicate>(p: ReadPreference, f: P, c: SelectionCriteria<P>, a: Addr, s: Server, t: Vec<TagSet>, i: int, v: Vec<ServerAddress>)
     ensures
-        ReadPreference::Primary@ == (sel::Preference { mode: Mode::Primary, tag_sets: None, max_staleness: None }),
-        p@.mode == (match p {
-            ReadPreference::Primary => Mode::Primary, ReadPreference::Secondary { .. } => Mode::Secondary, ReadPreference::PrimaryPreferred { .. } => Mode::PrimaryPreferred,
-            ReadPreference::SecondaryPreferred { .. } => Mode::SecondaryPreferred, ReadPreference::Nearest { .. } => Mode::Nearest,
+        p@ == ({
+            let (mode, options) = match p {
+                ReadPreference::Primary => (Mode::Primary, None), ReadPreference::Secondary { options } => (Mode::Secondary, options),
+                ReadPreference::PrimaryPreferred { options } => (Mode::PrimaryPreferred, options), ReadPreference::SecondaryPreferred { options } => (Mode::SecondaryPreferred, options),
+                ReadPreference::Nearest { options } => (Mode::Nearest, options),
+            };
+            match options {
+                None => sel::Preference { mode, tag_sets: None, max_staleness: None },
+                Some(o) => sel::Preference { mode, tag_sets: match o.tag_sets { Some(v) => Some(sets(v@)), None => None }, max_staleness: match o.max_staleness { Some(d) => Some(d.nanos as nat), None => None } },
+            }
         }),
-        (p matches ReadPreference::Secondary { options } && options == Some(o)) || (p matches ReadPreference::PrimaryPreferred { options } && options == Some(o))
-            || (p matches ReadPreference::SecondaryPreferred { options } && options == Some(o)) || (p matches ReadPreference::Nearest { options } && options == Some(o))
-            ==> p@.max_staleness == nanos(o.max_staleness) && p@.tag_sets == (match o.tag_sets { Some(v) => Some(sets(v@)), None => None }),
         sets(t@).len() == t@.len(), 0 <= i < t@.len() ==> sets(t@)[i] == pairs(t@[i]@),
-        SelectionCriteria::<P>::ReadPreference(p)@ == Criteria::Prefers(p@),
+        c@ == (match c { SelectionCriteria::ReadPreference(p) => Criteria::Prefers(p@), SelectionCriteria::Predicate(f) => SelectionCriteria::Predicate(f)@ }),
         SelectionCriteria::Predicate(f)@ matches Criteria::Such(g) && g(a, s) == f.says(a, s),
-        asked(None::<SelectionCriteria<P>>) == Criteria::Prefers(ReadPreference::Primary@), asked(Some(SelectionCriteria::Predicate(f))) == SelectionCriteria::Predicate(f)@,
-        shunned(d) == avoided(match d { Some(v) => Some(&v), None => None }), avoided(None) == Set::<Addr>::empty(), shunned(d) == (match d { Some(v) => addrs(v@), None => Set::empty() }),
+        asked(None::<SelectionCriteria<P>>) == Criteria::Prefers(sel::Preference { mode: Mode::Primary, tag_sets: None, max_staleness: None }), asked(Some(c)) == c@,
+        avoided(None) == Set::<Addr>::empty(), avoided(Some(&v)) == addrs(v@), shunned(None) == Set::<Addr>::empty(), shunned(Some(v)) == addrs(v@),
+{
+}
+
+/// A list of servers, by their descriptions in the topology.
+pub proof fn lists_fixed(v: Seq<&ServerDescription>, m: Map<Addr, ServerDescription>, s: Set<Addr>)
+    ensures
+        lists(v, m, s) == ((forall|i: int| 0 <= i < v.len() ==> s.contains((#[trigger] v[i]).address@) && m.contains_key(v[i].address@) && *v[i] == m[v[i].address@])
+            && forall|a: Addr| #[trigger] s.contains(a) ==> exists|i: int| 0 <= i < v.len() && (#[trigger] v[i]).address@ == a),
 {
 }
 
 /// Two maxStaleness that the driver refuses: below 90 seconds, and below a check's interval and ten seconds.
 pub proof fn staleness_fixed(c: Criteria, l: Limits, n: int)
     ensures
-        c is Such ==> staleness_ok(c, l),
-        c matches Criteria::Prefers(p) ==> (p.max_staleness is None ==> staleness_ok(c, l))
-            && (p.max_staleness matches Some(m) ==> l.heartbeat + 10_000_000_000 <= u128::MAX ==> staleness_ok(c, l) == (m >= 90_000_000_000 && m >= l.heartbeat + 10_000_000_000)),
+        staleness_ok(c, l) == (match c {
+            Criteria::Such(_) => true,
+            Criteria::Prefers(p) => match p.max_staleness { None => true, Some(m) => m >= 90_000_000_000 && m >= no_longer((l.heartbeat + 10_000_000_000) as int) },
+        }),
         no_longer(n) == (if n <= u128::MAX { n } else { u128::MAX as int }),
 {
 }
@@ -164,51 +191,58 @@ pub proof fn staleness_fixed(c: Criteria, l: Limits, n: int)
 // ---- what the worker records ----
 
 /// What each operation is allowed to do.
-pub proof fn operations_fixed(f: Fixed, t: Topology, u: Topology, s: sp::Settings, a: Addr, h: Hello, rtt: nat, at: int, e: sp::Failure, hosts: Set<Addr>, c: crate::protocol::Sdam::hello::ClusterTime)
+pub proof fn operations_fixed(f: Fixed, t: Topology, op: Op, said: Seq<sp::Told>, u: Topology)
     ensures
-        does(f, t, Op::Start { settings: s }, u) == (u == sp::initial(f.names, s)),
-        does(f, t, Op::Balancer { at: a }, u) == (u == sp::updated(f.names, t, a, sp::balancer()).0),
-        does(f, t, Op::Hello { at: a, hello: h, rtt, updated: at }, u) == ((f.clock)(at) && u == sp::updated(f.names, t, a, sp::replied(f.names, h, rtt, at)).0),
-        does(f, t, Op::Failed { at: a, failure: e }, u) == (u == sp::updated(f.names, t, a, sp::failed_server(e)).0),
-        does(f, t, Op::Hosts { hosts }, u) == sp::synced(t, hosts, f.max_hosts, u),
-        does(f, t, Op::ClusterTime { time: c }, u) == (u == sp::with_cluster_time(t, Some(c))),
+        does(f, t, op, said, u) == (match op {
+            Op::Start { settings } => u == sp::initial(f.names, settings),
+            Op::Balancer { at } => sp::updates(f.names, t, at, sp::balancer(), u),
+            Op::Hello { at, hello, rtt, updated } => said.contains(sp::Told::Time(updated)) && sp::updates(f.names, t, at, sp::replied(f.names, hello, rtt, updated), u),
+            Op::Failed { at, failure } => sp::updates(f.names, t, at, sp::failed_server(failure), u),
+            Op::Hosts { hosts } => sp::synced(t, hosts, f.max_hosts, u) && sp::by_lot(t, hosts, f.max_hosts, said, u),
+            Op::ClusterTime { time } => u == sp::with_cluster_time(t, Some(time)),
+            Op::Select { criteria, avoid, servers, choice } => u == t && chooses(f, t, criteria, avoid, servers, choice),
+        }),
 {
 }
 
-pub proof fn selection_fixed(f: Fixed, t: Topology, u: Topology, c: Criteria, avoid: Set<Addr>, servers: Set<Addr>, x: Choice, a: Addr)
+pub proof fn selection_fixed(f: Fixed, t: Topology, c: Criteria, avoid: Set<Addr>, servers: Set<Addr>, x: Choice)
     ensures
-        does(f, t, Op::Select { criteria: c, avoid, servers, choice: x }, u) == (u == t && chooses(f, t, c, avoid, servers, x)),
-        chooses(f, t, c, avoid, servers, Choice::Incompatible) == t.incompatible,
-        chooses(f, t, c, avoid, servers, Choice::MaxStalenessTooSmall) == (!t.incompatible && is_set(t) && !staleness_ok(c, f.limits)),
-        chooses(f, t, c, avoid, servers, Choice::Server(a)) == (!t.incompatible && (!is_set(t) || staleness_ok(c, f.limits)) && servers.contains(a) && sel::choices(t, avoid, c, f.limits).contains(a)),
-        chooses(f, t, c, avoid, servers, Choice::NoServer) ==> !t.incompatible && (!is_set(t) || staleness_ok(c, f.limits)) && !(servers.contains(a) && sel::choices(t, avoid, c, f.limits).contains(a)),
+        chooses(f, t, c, avoid, servers, x) == (match x {
+            Choice::Incompatible(b) => t.incompatible == Some(b),
+            Choice::MaxStalenessTooSmall => t.incompatible is None && is_set(t) && !staleness_ok(c, f.limits),
+            Choice::Server(a) => t.incompatible is None && (!is_set(t) || staleness_ok(c, f.limits)) && servers.contains(a) && sel::choices(t, avoid, c, f.limits).contains(a),
+            Choice::NoServer => t.incompatible is None && (!is_set(t) || staleness_ok(c, f.limits)) && sel::choices(t, avoid, c, f.limits).disjoint(servers),
+        }),
 {
 }
 
-/// The record of the operations: it begins with the start, and each follows from what the one before left.
-pub proof fn history_fixed(f: Fixed, h: Seq<(Op, Topology)>, k: int)
-    requires all_done(f, h), 0 <= k < h.len(),
-    ensures h[0].0 is Start, k == 0 ==> does(f, nowhere(), h[0].0, h[0].1), k > 0 ==> does(f, h[k - 1].1, h[k].0, h[k].1),
+/// The record of the operations: it begins with the start, and each follows from what the one before left. What the host said is in it, in order.
+pub proof fn history_fixed(f: Fixed, h: Seq<Done>, k: int, d: Done)
+    ensures
+        all_done(f, h) == (h.len() > 0 && h[0].op is Start && forall|k: int| 0 <= k < h.len() ==> does(f, #[trigger] before(h, k), h[k].op, h[k].said, h[k].left)),
+        before(h, k) == (if k > 0 { h[k - 1].left } else {
+            Topology {
+                topology_type: sp::TopologyType::Unknown, single_seed: false, set_name: None, newest: Tuple { election: None, version: None }, servers: Map::empty(),
+                incompatible: None, session_timeout: None, transactions: sp::Transactions::Undetermined, cluster_time: None,
+            }
+        }),
+        all_said(seq![]) == Seq::<sp::Told>::empty(), all_said(h.push(d)) == all_said(h) + d.said,
 {
-    assert(does(f, before(h, k), h[k].0, h[k].1));
+    assert(h.push(d).drop_last() =~= h);
 }
 
 /// The action of the model that each operation is.
-pub proof fn events_fixed(f: Fixed, t: Topology, u: Topology, a: Addr, h: Hello, rtt: nat, at: int, e: sp::Failure, c: Criteria, avoid: Set<Addr>, servers: Set<Addr>)
+pub proof fn events_fixed(f: Fixed, t: Topology, op: Op, u: Topology, n: Names, a: Addr, h: Hello, rtt: nat, at: int)
     ensures
-        event(f, t, Op::Hello { at: a, hello: h, rtt, updated: at }, u) == Some(heard(f.names, t, a, h, rtt, at)),
-        event(f, t, Op::Failed { at: a, failure: e }, u) == Some(forgot(u)),
-        event(f, t, Op::Hosts { hosts: servers }, u) == Some(forgot(u)),
-        event(f, t, Op::Select { criteria: sel::for_write(), avoid, servers, choice: Choice::Server(a) }, u) == Some(Event::Write { to: a }),
-        c != sel::for_write() ==> event(f, t, Op::Select { criteria: c, avoid, servers, choice: Choice::Server(a) }, u) == Some(Event::Read { to: a }),
-        event(f, t, Op::Select { criteria: c, avoid, servers, choice: Choice::NoServer }, u) is None,
-        event(f, t, Op::Select { criteria: c, avoid, servers, choice: Choice::Incompatible }, u) is None,
-        event(f, t, Op::Select { criteria: c, avoid, servers, choice: Choice::MaxStalenessTooSmall }, u) is None,
-        ({
-            let new = sp::replied(f.names, h, rtt, at);
-            let v = sp::updated(f.names, t, a, new).0;
-            heard(f.names, t, a, h, rtt, at) == (Event::Hear { at: a, hello: h, trusts: trusts(t, a, new, h), keeps: primaries(v).dom(), is_set: is_set(v) })
+        event(f, t, op, u) == (match op {
+            Op::Hello { at, hello, rtt, updated } => Some(heard(f.names, t, at, hello, rtt, updated, u)),
+            Op::Start { .. } | Op::Balancer { .. } | Op::Failed { .. } | Op::Hosts { .. } | Op::ClusterTime { .. } => Some(forgot(u)),
+            Op::Select { criteria, avoid, servers, choice } => match choice {
+                Choice::Server(a) => if criteria == Criteria::Prefers(sel::Preference { mode: Mode::Primary, tag_sets: None, max_staleness: None }) { Some(Event::Write { to: a }) } else { Some(Event::Read { to: a }) },
+                Choice::NoServer | Choice::Incompatible(_) | Choice::MaxStalenessTooSmall => None,
+            },
         }),
+        heard(n, t, a, h, rtt, at, u) == (Event::Hear { at: a, hello: h, trusts: trusts(t, a, sp::replied(n, h, rtt, at), h), keeps: primaries(u).dom(), is_set: is_set(u) }),
         forgot(u) == (Event::Forget { keeps: primaries(u).dom(), is_set: is_set(u) }),
         is_set(t) == (t.topology_type is ReplicaSetNoPrimary || t.topology_type is ReplicaSetWithPrimary),
         primaries(t).contains_key(a) == (is_set(t) && t.servers.contains_key(a) && t.servers[a].server_type is RsPrimary),
@@ -217,30 +251,41 @@ pub proof fn events_fixed(f: Fixed, t: Topology, u: Topology, a: Addr, h: Hello,
 }
 
 /// What a message is as an operation, and the reply it brings.
-pub proof fn messages_fixed(n: Names, m: UpdateMessage, op: Op, ms: Seq<UpdateMessage>)
+pub proof fn messages_fixed(n: Names, m: UpdateMessage, op: Op, ms: Seq<UpdateMessage>, a: Addr, h: Hello, d: Duration, u: int)
     ensures
-        m matches UpdateMessage::ServerUpdate { address, reply, average_rtt } ==> m.ok(n) && m.brings(n) == seq![Msg::Hello { at: sp::lowered(n, address@), hello: reply@ }]
-            && (m.is(n, op) == exists|updated: int| op == #[trigger] hello_op(n, address@, reply@, average_rtt, updated)),
-        m matches UpdateMessage::ServerError { address, error } ==> m.ok(n) && m.brings(n).len() == 0 && m.is(n, op) == (op == (Op::Failed { at: sp::lowered(n, address@), failure: error@ })),
-        m matches UpdateMessage::SyncHosts(hosts) ==> m.brings(n).len() == 0 && m.is(n, op) == (op == (Op::Hosts { hosts: addrs(hosts@) }))
-            && (m.ok(n) == forall|i: int| 0 <= i < hosts@.len() ==> sp::lowered(n, (#[trigger] hosts@[i])@) == hosts@[i]@),
-        m matches UpdateMessage::AdvanceClusterTime(to) ==> m.ok(n) && m.brings(n).len() == 0 && m.is(n, op) == (op == (Op::ClusterTime { time: to@ })),
+        m.is(n, op) == (match m {
+            UpdateMessage::AdvanceClusterTime(to) => op == (Op::ClusterTime { time: to@ }),
+            UpdateMessage::ServerUpdate { address, reply, average_rtt } => op is Hello && op == (Op::Hello { at: sp::lowered(n, address@), hello: reply@, rtt: average_rtt.nanos as nat, updated: op->Hello_updated }),
+            UpdateMessage::SyncHosts(hosts) => op == (Op::Hosts { hosts: addrs(hosts@) }),
+            UpdateMessage::ServerError { address, error } => op == (Op::Failed { at: sp::lowered(n, address@), failure: error@ }),
+        }),
+        m.ok(n) == (match m { UpdateMessage::SyncHosts(hosts) => forall|i: int| 0 <= i < hosts@.len() ==> sp::lowered(n, (#[trigger] hosts@[i])@) == hosts@[i]@, _ => true }),
+        m.brings(n) == (match m { UpdateMessage::ServerUpdate { address, reply, average_rtt } => seq![Msg::Hello { at: sp::lowered(n, address@), hello: reply@ }], _ => seq![] }),
+        hello_op(n, a, h, d, u) == (Op::Hello { at: sp::lowered(n, a), hello: h, rtt: d.nanos as nat, updated: u }),
         replies(n, seq![]) == Seq::<Msg>::empty(), replies(n, ms.push(m)) == replies(n, ms) + m.brings(n),
 {
     assert(ms.push(m).drop_last() =~= ms);
-    if let UpdateMessage::ServerUpdate { address, reply, average_rtt } = m {
-        if m.is(n, op) { assert(op == hello_op(n, address@, reply@, average_rtt, op->Hello_updated)); }
-    }
+}
+
+/// What an input of the run is as an operation: what was asked for is what is recorded.
+pub proof fn inputs_fixed<T: ServerHandle, P: Predicate>(n: Names, i: Input<T, P>, op: Op)
+    ensures
+        i.is(n, op) == (match i {
+            Input::Message(m) => m.is(n, op),
+            Input::Select { criteria, servers, deprioritized } => op is Select && op->criteria == asked(criteria) && op->avoid == shunned(deprioritized) && op->servers == servers@.dom(),
+        }),
+        i.ok(n) == (match i { Input::Message(m) => m.ok(n), Input::Select { criteria, servers, deprioritized } => servers.inv() }),
+{
 }
 
 /// How the worker starts, and what it is configured with.
-pub proof fn start_fixed<H: Host>(host: H, o: ClientOptions, h: Seq<(Op, Topology)>)
+pub proof fn start_fixed<H: Host>(host: H, n: Names, o: ClientOptions, h: Seq<Done>)
     ensures
-        opened(host.names(), &o, h) == (h[0].0 == (Op::Start { settings: o@ }) && if o.load_balanced == Some(true) && o.hosts@.len() > 0 {
-            h.len() == 2 && h[1].0 == (Op::Balancer { at: sp::lowered(host.names(), o.hosts@[0]@) })
+        opened(n, &o, h) == (h[0].op == (Op::Start { settings: o@ }) && if o.load_balanced == Some(true) && o.hosts@.len() > 0 {
+            h.len() == 2 && h[1].op == (Op::Balancer { at: sp::lowered(n, o.hosts@[0]@) })
         } else { h.len() == 1 }),
         fixed_of(&host, &o) == (Fixed {
-            names: host.names(), clock: host.clock(), max_hosts: match o.srv_max_hosts { Some(m) => m as nat, None => 0 },
+            names: host.names(), max_hosts: match o.srv_max_hosts { Some(m) => m as nat, None => 0 },
             limits: Limits { local_threshold: match o.local_threshold { Some(d) => d.nanos as nat, None => 15_000_000 }, heartbeat: match o.heartbeat_freq { Some(d) => d.nanos as nat, None => 10_000_000_000 } },
         }),
 {
@@ -249,39 +294,46 @@ pub proof fn start_fixed<H: Host>(host: H, o: ClientOptions, h: Seq<(Op, Topolog
 /// The worker's invariant and what one operation owes.
 pub proof fn worker_fixed<H: Host>(w: Worker<H>, old: Worker<H>, op: Op)
     ensures
-        w.fixed() == (Fixed { names: w.host.names(), limits: w.topology_description.limits(), max_hosts: match w.topology_description.srv_max_hosts { Some(m) => m as nat, None => 0 }, clock: w.host.clock() }),
-        w.inv() ==> w.topology_description.ok(w.host.names()) && w.journal.inv() && all_done(w.fixed(), w.history@@) && w.history@@.last().1 == w.topology_description@
-            && shows(w.topology_description@, w.journal.state()),
+        w.fixed() == (Fixed { names: w.host.names(), limits: w.topology_description.limits(), max_hosts: match w.topology_description.srv_max_hosts { Some(m) => m as nat, None => 0 } }),
+        w.state() == (Client {
+            is_set: is_set(w.topology_description@), newest: w.topology_description@.newest, primaries: primaries(w.topology_description@), trusted: w.journal.state().trusted,
+            writes: w.journal.state().writes,
+        }),
+        w.inv() == (w.topology_description.ok(w.host.names()) && sound(w.topology_description@) && w.journal.inv() && w.state() == w.journal.state()
+            && all_done(w.fixed(), w.history@@) && w.history@@.last().left == w.topology_description@),
+        w.inv() ==> shows(w.topology_description@, w.journal.state()),
         shows(w.topology_description@, w.journal.state()) == (w.journal.state().is_set == is_set(w.topology_description@) && w.journal.state().newest == w.topology_description@.newest
             && w.journal.state().primaries == primaries(w.topology_description@)),
-        w.did(&old, op) ==> w.inv() && w.host == old.host && w.fixed() == old.fixed() && w.history@@ == old.history@@.push((op, w.topology_description@))
-            && does(old.fixed(), old.topology_description@, op, w.topology_description@)
-            && (event(old.fixed(), old.topology_description@, op, w.topology_description@) matches Some(e) ==> w.journal.did(old.journal, e))
-            && (event(old.fixed(), old.topology_description@, op, w.topology_description@) is None ==> w.journal == old.journal),
+        w.did(&old, op) == (w.inv() && asked_more(&old.host, &w.host) && w.fixed() == old.fixed() && w.journal.consts() == old.journal.consts()
+            && w.history@@ == old.history@@.push(Done { op, said: said(&old.host, &w.host), left: w.topology_description@ })
+            && does(old.fixed(), old.topology_description@, op, said(&old.host, &w.host), w.topology_description@)
+            && match event(old.fixed(), old.topology_description@, op, w.topology_description@) { Some(e) => w.journal.did(old.journal, e), None => w.journal == old.journal }),
 {
 }
 
 /// The journal: the record of what crossed is what the log says, and each action adds what it took in and sent.
-pub proof fn journal_fixed(j: Journal, old: Journal, e: Event, l: Log, m: Msg, a: Addr, h: Hello)
+pub proof fn journal_fixed(j: Journal, old: Journal, e: Event, l: Log, x: Entry<S>)
     ensures
-        j.inv() ==> j.received@@ == rx(j.log@@) && j.sent@@ == tx(j.log@@) && holds(j.state()) && replay::<S>(j.log@@) == Node::Client(j.state()),
-        j.did(old, e) ==> j.inv() && j.consts() == old.consts() && j.state() == client_after(old.state(), e) && newest_grows(old.state(), j.state())
-            && j.received@@ == old.received@@ + gained(e) && j.sent@@ == old.sent@@ + client_sends(e) && log_grows::<S>(old.log@@, j.log@@),
-        rx(l.push(Entry::Recv(0, m))) == rx(l).push(m), tx(l.push(Entry::Send(0, m))) == tx(l).push(m), rx(l.push(Entry::Send(0, m))) == rx(l), tx(l.push(Entry::Recv(0, m))) == tx(l),
+        j.inv() ==> j.received@@ == rx(j.log@@) && j.sent@@ == tx(j.log@@) && j.input@@ == j.received@@ && j.output@@ == j.sent@@ && holds(j.state())
+            && replay::<S>(j.log@@) == Node::Client(j.state()) && j.log@.start() == Node::Client(client_start()) && j.consts() == j.log@.consts() && j.log@.perm() is None,
+        j.did(old, e) == (j.inv() && j.consts() == old.consts() && j.state() == client_after(old.state(), e) && newest_grows(old.state(), j.state())
+            && j.received@@ == old.received@@ + gained(e) && j.sent@@ == old.sent@@ + client_sends(e) && log_grows::<S>(old.log@@, j.log@@)),
+        rx(l.push(x)) == (match x { Entry::Recv(_, m) => rx(l).push(m), _ => rx(l) }), tx(l.push(x)) == (match x { Entry::Send(_, m) => tx(l).push(m), _ => tx(l) }),
         rx(seq![]) == Seq::<Msg>::empty(), tx(seq![]) == Seq::<Msg>::empty(),
-        e is Hear ==> gained(e) == seq![Msg::Hello { at: e->Hear_at, hello: e->Hear_hello }], !(e is Hear) ==> gained(e).len() == 0,
+        gained(e) == (match e { Event::Hear { at, hello, trusts, keeps, is_set } => seq![Msg::Hello { at, hello }], _ => seq![] }),
 {
-    assert(l.push(Entry::Recv(0, m)).drop_last() =~= l);
-    assert(l.push(Entry::Send(0, m)).drop_last() =~= l);
+    assert(l.push(x).drop_last() =~= l);
 }
 
 /// What the caller of a selection got is what is recorded.
-pub proof fn results_fixed<'a, T: ServerHandle>(s: SelectedServer<'a, T>)
+pub proof fn results_fixed<'a, T: ServerHandle>(r: Result<Option<SelectedServer<'a, T>>, SelectionError>)
     ensures
-        choice_of(Ok::<Option<SelectedServer<'a, T>>, SelectionError>(Some(s))) == Choice::Server(s.address@),
-        choice_of(Ok::<Option<SelectedServer<'a, T>>, SelectionError>(None)) == Choice::NoServer,
-        choice_of(Err::<Option<SelectedServer<'a, T>>, SelectionError>(SelectionError::Incompatible)) == Choice::Incompatible,
-        choice_of(Err::<Option<SelectedServer<'a, T>>, SelectionError>(SelectionError::MaxStalenessTooSmall)) == Choice::MaxStalenessTooSmall,
+        choice_of(r) == (match r {
+            Ok(Some(s)) => Choice::Server(s.address@),
+            Ok(None) => Choice::NoServer,
+            Err(SelectionError::Incompatible(e)) => Choice::Incompatible(e@),
+            Err(SelectionError::MaxStalenessTooSmall) => Choice::MaxStalenessTooSmall,
+        }),
 {
 }
 
@@ -295,7 +347,7 @@ pub proof fn network_fixed(g: Replicas, l: Log, m: Msg, k: int, i: int, a: Addr,
         Wire.recorded(g, i, l, m) ==> exists|t: int| 0 <= t < l.len() && #[trigger] l[t] is Send && l[t]->Send_1 == m,
         Wire.dst(g, Msg::Hello { at: a, hello: h }) == 0,
         set_ok(g) && 0 < i < g.addrs.len() && g.addrs[i] == a ==> g.addrs[Wire.dst(g, Msg::Write { to: a })] == a && g.addrs[Wire.dst(g, Msg::Read { to: a })] == a,
-        Wire.is_rcv(Entry::<S>::Recv(0, m)), !Wire.at_close(),
+        Wire.is_rcv(Entry::<S>::Recv(0, m)), !Wire.is_rcv(Entry::<S>::Send(0, m)), !Wire.at_close(), Wire.rcv_pos(g, l, k) == gx::trig_pos::<S>(l, k),
 {
     if 0 <= k < l.len() && l[k] == Entry::<S>::Send(0, m) { assert(carries(l[k], m)); }
     if Wire.recorded(g, i, l, m) { let t = choose|t: int| 0 <= t < l.len() && carries(#[trigger] l[t], m); assert(l[t] is Send && l[t]->Send_1 == m); }
@@ -304,7 +356,8 @@ pub proof fn network_fixed(g: Replicas, l: Log, m: Msg, k: int, i: int, a: Addr,
 /// The runs that the claim is about.
 pub proof fn runs_fixed<H: Host>(g: Replicas, st: Seq<Worker<H>>, runs: Seq<NodeRun<S, Msg>>, c: int, i: int, ts: Seq<int>, te: Seq<int>, worlds: Seq<World>, last: Client)
     ensures
-        client_ok(g, st) ==> st.len() > 0 && st[0].inv() && st[0].journal.received@@.len() == 0 && (0 <= c < st.len() - 1 ==> exists|op: Op| #[trigger] st[c + 1].did(&st[c], op)),
+        client_ok(g, st) == (st.len() > 0 && st[0].inv() && st[0].journal.received@@.len() == 0 && st[0].journal.consts() == (Consts { set: g, me: 0 })
+            && forall|k: int| 0 <= k < st.len() - 1 ==> #[trigger] called(st, k)),
         client_run(st, ts, te).logs.len() == st.len(), 0 <= c < st.len() ==> client_run(st, ts, te).logs[c] == st[c].journal.log@@,
         0 <= c < st.len() ==> client_run(st, ts, te).sent[c] == st[c].journal.sent@@ && client_run(st, ts, te).recvd[c] == st[c].journal.received@@,
         client_run(st, ts, te).ts == ts && client_run(st, ts, te).te == te,
@@ -317,7 +370,6 @@ pub proof fn runs_fixed<H: Host>(g: Replicas, st: Seq<Worker<H>>, runs: Seq<Node
         is_world(g, worlds, last) == (worlds.len() > 0 && worlds[0].nodes == Seq::new(g.addrs.len(), |j: int| start_of(j)) && worlds[0].net == Set::<Msg>::empty()
             && (forall|k: int| 0 <= k < worlds.len() - 1 ==> #[trigger] stepped(g, worlds, k)) && client_in(worlds.last()) == last),
 {
-    if client_ok(g, st) && 0 <= c < st.len() - 1 { assert(called(st, c)); }
 }
 
 /// The top theorem with its premises written out: it asks nothing else of a run.
@@ -340,7 +392,10 @@ pub proof fn theorem_stated<H: Host>(g: Replicas, st: Seq<Worker<H>>, runs: Seq<
         gx::net_ok::<S, Wire>(Wire, g, runs),
         0 <= c < st.len(),
     ensures
-        worlds.len() > 0, client_in(worlds.last()) == st.last().journal.state(), writes_follow_elections(g, worlds.last()),
+        // a behavior of the model, from its start to where the worker is, every state of which is safe
+        worlds.len() > 0, worlds[0] == S::dinit(g), client_in(worlds.last()) == st.last().journal.state(),
+        forall|k: int| 0 <= k < worlds.len() - 1 ==> #[trigger] stepped(g, worlds, k),
+        forall|k: int| 0 <= k < worlds.len() ==> writes_follow_elections(g, #[trigger] worlds[k]) && client_safe(client_in(worlds[k])),
         client_safe(st[c].journal.state()), shows(st[c].topology_description@, st[c].journal.state()),
         // clause 2, on the description itself
         ({
@@ -352,14 +407,14 @@ pub proof fn theorem_stated<H: Host>(g: Replicas, st: Seq<Worker<H>>, runs: Seq<
         }),
 {
     hide(Worker::inv); hide(Worker::did); hide(gx::node_ok); hide(node_cert_from); hide(gx::net_ok); hide(gx::timing_ok); hide(gx::final_log); hide(world_step); hide(writes_follow_elections);
-    hide(client_safe); hide(shows); hide(all_done); hide(newest_grows); hide(below); hide(half_told); hide(claim_of); hide(sp::hello_of);
+    hide(client_safe); hide(shows); hide(all_done); hide(newest_grows); hide(below); hide(half_told); hide(claim_of); hide(sp::hello_of); hide(stepped);
     assert forall|k: int| 0 <= k < st.len() - 1 implies #[trigger] called(st, k) by { let m = k + 1; let op = choose|op: Op| #[trigger] st[m].did(&st[k], op); }
     assert(client_ok(g, st));
     assert(runs[0] == client_run(st, runs[0].ts, runs[0].te));
     assert(members_ok(g, runs));
     let worlds = theorem_exec_sdam(g, st, runs);
     assert(no_stale_server(st[c], a));
-    assert(writes_follow_elections(g, worlds[worlds.len() - 1]));
+    assert(is_world(g, worlds, st.last().journal.state()));
     assert(client_safe(st[c].journal.state()));
     worlds
 }

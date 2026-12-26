@@ -11,11 +11,11 @@ use crate::protocol::Sdam::hello::{Addr, Hello};
 use crate::protocol::Sdam::link::{is_set, no_stale_primary_in, shows};
 use crate::protocol::Sdam::select::{for_write, Criteria};
 use crate::protocol::Sdam::system::*;
-use crate::protocol::Sdam::table::{hello_of, Names};
+use crate::protocol::Sdam::table::{hello_of, Names, Told};
 use super::journal::*;
 use super::server_selection::{Predicate, SelectionCriteria, ServerHandle};
 use super::topology::ClientOptions;
-use super::types::{addrs, AddressMap, Host, ServerAddress};
+use super::types::{addrs, asked_more, said, AddressMap, Host, ServerAddress};
 use super::worker::*;
 
 verus! {
@@ -134,7 +134,9 @@ pub open spec fn shunned(d: Option<Vec<ServerAddress>>) -> Set<Addr> { match d {
 /// One input: a message is handled, and an operation is given a server or none.
 fn done<H: Host, S: ServerHandle, P: Predicate>(w: &mut Worker<H>, input: Input<S, P>)
     requires old(w).inv(), input.ok(old(w).host.names()),
-    ensures w.inv(), w.host == old(w).host, w.fixed() == old(w).fixed(), call(*old(w), *w), input.is(w.host.names(), w.history@@.last().0),
+    ensures
+        w.inv(), asked_more(&old(w).host, &w.host), w.fixed() == old(w).fixed(), call(*old(w), *w), input.is(w.host.names(), w.history@@.last().op),
+        w.host.told() == old(w).host.told() + w.history@@.last().said, w.history@@.drop_last() == old(w).history@@, w.history@@.len() == old(w).history@@.len() + 1,
 {
     let ghost n = w.host.names();
     let ghost was = *w;
@@ -144,7 +146,9 @@ fn done<H: Host, S: ServerHandle, P: Predicate>(w: &mut Worker<H>, input: Input<
             w.handle(m);
             proof {
                 let op = choose|op: Op| #[trigger] m0.is(n, op) && w.did(&was, op);
-                assert(w.history@@.last().0 == op);
+                assert(w.history@@.last().op == op);
+                assert(w.history@@.drop_last() =~= was.history@@);
+                assert(w.host.told() =~= was.host.told() + said(&was.host, &w.host));
             }
         }
         Input::Select { criteria, servers, deprioritized } => {
@@ -152,7 +156,9 @@ fn done<H: Host, S: ServerHandle, P: Predicate>(w: &mut Worker<H>, input: Input<
             proof {
                 let op = Op::Select { criteria: asked(criteria), avoid: shunned(deprioritized), servers: servers@.dom(), choice: choice_of(r) };
                 assert(w.did(&was, op));
-                assert(w.history@@.last().0 == op);
+                assert(w.history@@.last().op == op);
+                assert(w.history@@.drop_last() =~= was.history@@);
+                assert(w.host.told() =~= was.host.told() + said(&was.host, &w.host));
             }
         }
     }
@@ -173,7 +179,8 @@ proof fn one_more<H: Host>(g: Replicas, st: Seq<Worker<H>>, w: Worker<H>)
 }
 
 /// The client, run: it starts, and does whatever comes, in order. `st` is the worker before each call and after the last. So `client_ok`
-/// is what the code does and no premise, and nothing that came was dropped.
+/// is what the code does and no premise, and nothing that came was dropped. All that the host said is in the history, at the operation
+/// during which it said it.
 #[verifier::spinoff_prover]
 pub fn run_client<H: Host, S: ServerHandle, P: Predicate>(host: H, options: &ClientOptions, inputs: Vec<Input<S, P>>, Ghost(g): Ghost<Replicas>)
     -> (r: (Worker<H>, Ghost<Seq<Worker<H>>>))
@@ -181,7 +188,8 @@ pub fn run_client<H: Host, S: ServerHandle, P: Predicate>(host: H, options: &Cli
     ensures
         client_ok(g, r.1@), r.1@.last() == r.0, r.1@.len() == inputs@.len() + 1,
         opened(host.names(), options, r.1@[0].history@@), r.0.fixed() == fixed_of(&host, options),
-        forall|i: int| 0 <= i < inputs@.len() ==> (#[trigger] inputs@[i]).is(host.names(), r.1@[i + 1].history@@.last().0),
+        forall|i: int| 0 <= i < inputs@.len() ==> (#[trigger] inputs@[i]).is(host.names(), r.1@[i + 1].history@@.last().op),
+        r.0.host.told() == host.told() + all_said(r.0.history@@),
 {
     hide(Worker::inv);
     hide(call);
@@ -190,6 +198,7 @@ pub fn run_client<H: Host, S: ServerHandle, P: Predicate>(host: H, options: &Cli
     let mut inputs = inputs;
     let ghost all = inputs@;
     let ghost n = host.names();
+    let ghost t0 = host.told();
     let mut w = Worker::initialize(host, options, Ghost(Consts { set: g, me: 0 }));
     let ghost mut st = seq![w];
     let ghost first = w;
@@ -199,21 +208,23 @@ pub fn run_client<H: Host, S: ServerHandle, P: Predicate>(host: H, options: &Cli
     while left > 0
         invariant
             left == inputs@.len(), left <= all.len(), w.host.names() == n, w.inv(), client_ok(g, st), st.last() == w, st.len() == all.len() - left + 1, st[0] == first,
-            w.fixed() == first.fixed(),
+            w.fixed() == first.fixed(), w.host.told() == t0 + all_said(w.history@@),
             forall|i: int| 0 <= i < all.len() ==> (#[trigger] all[i]).ok(n),
             forall|i: int| 0 <= i < left ==> #[trigger] inputs@[i] == all[all.len() - 1 - i],
-            forall|i: int| 0 <= i < all.len() - left ==> (#[trigger] all[i]).is(n, st[i + 1].history@@.last().0),
+            forall|i: int| 0 <= i < all.len() - left ==> (#[trigger] all[i]).is(n, st[i + 1].history@@.last().op),
         decreases left,
     {
         let ghost before = st;
         let ghost k = all.len() - left;
         if let Some(input) = inputs.pop() {
             proof { assert(input == all[k]); }
+            let ghost w0 = w;
             done(&mut w, input);
             proof {
+                assert(w.host.told() =~= t0 + all_said(w.history@@));
                 one_more(g, before, w);
                 st = before.push(w);
-                assert forall|i: int| 0 <= i < k + 1 implies (#[trigger] all[i]).is(n, st[i + 1].history@@.last().0) by { if i < k { assert(st[i + 1] == before[i + 1]); } }
+                assert forall|i: int| 0 <= i < k + 1 implies (#[trigger] all[i]).is(n, st[i + 1].history@@.last().op) by { if i < k { assert(st[i + 1] == before[i + 1]); } }
             }
         }
         left -= 1;

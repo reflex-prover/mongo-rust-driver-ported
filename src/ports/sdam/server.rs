@@ -26,22 +26,33 @@ impl ServerType {
 }
 
 /// Why a server and the driver cannot talk. Upstream's is a message with the same facts.
-#[derive(Clone, Copy)]
 pub enum CompatibilityError {
     /// "Server at {} requires wire version {}, but this version of the MongoDB Rust driver only supports up to {}"
-    ServerTooNew { min_wire_version: i32 },
+    ServerTooNew { address: ServerAddress, min_wire_version: i32 },
     /// "Server at {} reports wire version {}, but this version of the MongoDB Rust driver requires at least {}"
-    ServerTooOld { max_wire_version: i32 },
+    ServerTooOld { address: ServerAddress, max_wire_version: i32 },
 }
 
-/// The error tells what is wrong with `s`.
-pub open spec fn is_why(s: Server, e: CompatibilityError) -> bool {
-    hello_of(s) matches Some(h) && match e {
-        CompatibilityError::ServerTooNew { min_wire_version } => h.min_wire_version == Some(min_wire_version as int) && min_wire_version > client_max_wire_version(),
-        CompatibilityError::ServerTooOld { max_wire_version } => max_wire_version < client_min_wire_version()
-            && max_wire_version == match h.max_wire_version { Some(v) => v, None => 0 },
+impl CompatibilityError {
+    pub open spec fn view(&self) -> Blame {
+        match self {
+            CompatibilityError::ServerTooNew { address, min_wire_version } => Blame { at: address@, reason: Reason::TooNew { min: *min_wire_version as int } },
+            CompatibilityError::ServerTooOld { address, max_wire_version } => Blame { at: address@, reason: Reason::TooOld { max: *max_wire_version as int } },
+        }
+    }
+
+    // [port, T6]
+    pub fn clone(&self) -> (r: Self)
+        ensures r@ == self@,
+    {
+        match self {
+            CompatibilityError::ServerTooNew { address, min_wire_version } => CompatibilityError::ServerTooNew { address: address.clone(), min_wire_version: *min_wire_version },
+            CompatibilityError::ServerTooOld { address, max_wire_version } => CompatibilityError::ServerTooOld { address: address.clone(), max_wire_version: *max_wire_version },
+        }
     }
 }
+
+pub open spec fn blame(e: Option<CompatibilityError>) -> Option<Blame> { match e { Some(x) => Some(x@), None => None } }
 
 /// `ServerDescription`.
 pub struct ServerDescription {
@@ -85,12 +96,13 @@ impl ServerDescription {
     }
 
     // [port, T1] [port, T4] [port, T6]
-    pub fn new_from_hello_reply<H: Host>(host: &H, address: &ServerAddress, reply: HelloReply, average_rtt: Duration) -> (r: Self)
+    pub fn new_from_hello_reply<H: Host>(host: &mut H, address: &ServerAddress, reply: HelloReply, average_rtt: Duration) -> (r: Self)
         ensures
-            r@.updated is Some, r@ == replied(host.names(), reply@, average_rtt.nanos as nat, r@.updated->0), (host.clock())(r@.updated->0),
+            r@.updated is Some, r@ == replied(old(host).names(), reply@, average_rtt.nanos as nat, r@.updated->0),
+            host.names() == old(host).names(), host.told() == old(host).told().push(Told::Time(r@.updated->0)),
             r.address@ == lowered(host.names(), address@), r.ok(host.names()),
     {
-        let mut description = Self::new(host, address);
+        let mut description = Self::new(&*host, address);
         description.average_round_trip_time = Some(average_rtt);
         description.last_update_time = Some(host.now());
 
@@ -114,10 +126,12 @@ impl ServerDescription {
     }
 
     // [port, T4]
-    pub fn new_from_error<H: Host>(host: &H, address: &ServerAddress, error: Error) -> (r: Self)
-        ensures r@ == failed_server(error@), r.address@ == lowered(host.names(), address@), r.ok(host.names()),
+    pub fn new_from_error<H: Host>(host: &mut H, address: &ServerAddress, error: Error) -> (r: Self)
+        ensures
+            r@ == failed_server(error@), r.address@ == lowered(host.names(), address@), r.ok(host.names()),
+            host.names() == old(host).names(), r.last_update_time matches Some(t) && host.told() == old(host).told().push(Told::Time(t as int)),
     {
-        let mut description = Self::new(host, address);
+        let mut description = Self::new(&*host, address);
         description.last_update_time = Some(host.now());
         description.average_round_trip_time = None;
         description.reply = Err(error);
@@ -132,19 +146,19 @@ impl ServerDescription {
 
     // [port, T1] [port, T5]
     pub fn compatibility_error_message(&self) -> (r: Option<CompatibilityError>)
-        ensures r is Some == server_incompatible(self@), r matches Some(e) ==> is_why(self@, e),
+        ensures r is Some == server_incompatible(self@), r matches Some(e) ==> e@.at == self.address@ && is_why(self@, e@.reason),
     {
         if let Ok(Some(reply)) = &self.reply {
             let hello_min_wire_version = match reply.command_response.min_wire_version { Some(v) => v, None => 0 };
 
             if hello_min_wire_version > DRIVER_MAX_WIRE_VERSION {
-                return Some(CompatibilityError::ServerTooNew { min_wire_version: hello_min_wire_version });
+                return Some(CompatibilityError::ServerTooNew { address: self.address.clone(), min_wire_version: hello_min_wire_version });
             }
 
             let hello_max_wire_version = match reply.command_response.max_wire_version { Some(v) => v, None => 0 };
 
             if hello_max_wire_version < DRIVER_MIN_WIRE_VERSION {
-                return Some(CompatibilityError::ServerTooOld { max_wire_version: hello_max_wire_version });
+                return Some(CompatibilityError::ServerTooOld { address: self.address.clone(), max_wire_version: hello_max_wire_version });
             }
         }
 
@@ -153,8 +167,7 @@ impl ServerDescription {
 
     // [port, T1] [port, T5]
     pub fn set_name(&self) -> (r: Result<Option<String>, Error>)
-        ensures match r { Ok(name) => text(name) == (match hello_of(self@) { Some(h) => h.set_name, None => None::<Text> }), Err(_) => self@.answer is Failed },
-            self@.answer is Failed ==> r is Err,
+        ensures match r { Ok(name) => !(self@.answer is Failed) && text(name) == (match hello_of(self@) { Some(h) => h.set_name, None => None }), Err(e) => self@.answer == Answer::Failed(e@) },
     {
         match &self.reply { Ok(Some(reply)) => Ok(clone_text(&reply.command_response.set_name)), Ok(None) => Ok(None), Err(e) => Err(*e) }
     }
@@ -165,7 +178,7 @@ impl ServerDescription {
         ensures match r {
             Ok(v) => names_parse(host.names(), hello_of(self@)->0) && addrs(v@) == listed_servers(host.names(), hello_of(self@)->0)
                 && forall|i: int| 0 <= i < v@.len() ==> lowered(host.names(), (#[trigger] v@[i])@) == v@[i]@,
-            Err(_) => !names_parse(host.names(), hello_of(self@)->0),
+            Err(e) => !names_parse(host.names(), hello_of(self@)->0) && e@ == (Failure { cause: Cause::BadName, topology_version: None }),
         },
     {
         let ghost n = host.names();
@@ -204,7 +217,7 @@ impl ServerDescription {
     // [port, T1] [port, T4] [port, T5]
     pub fn invalid_me<H: Host>(&self, host: &H) -> (r: Result<bool, Error>)
         requires hello_of(self@) is Some,
-        ensures match r { Ok(b) => invalid_me(host.names(), self.address@, hello_of(self@)->0) == Some(b), Err(_) => invalid_me(host.names(), self.address@, hello_of(self@)->0) is None },
+        ensures match r { Ok(b) => invalid_me(host.names(), self.address@, hello_of(self@)->0) == Some(b), Err(e) => invalid_me(host.names(), self.address@, hello_of(self@)->0) is None && e@ == (Failure { cause: Cause::BadName, topology_version: None }) },
     {
         if let Ok(Some(reply)) = &self.reply {
             if let Some(me) = &reply.command_response.me {
@@ -216,14 +229,14 @@ impl ServerDescription {
 
     // [port, T1] [port, T5]
     pub fn set_version(&self) -> (r: Result<Option<i32>, Error>)
-        ensures hello_of(self@) matches Some(h) ==> r matches Ok(v) && whole_number(v) == h.set_version,
+        ensures match r { Ok(v) => !(self@.answer is Failed) && whole_number(v) == (match hello_of(self@) { Some(h) => h.set_version, None => None }), Err(e) => self@.answer == Answer::Failed(e@) },
     {
         match &self.reply { Ok(Some(reply)) => Ok(reply.command_response.set_version), Ok(None) => Ok(None), Err(e) => Err(*e) }
     }
 
     // [port, T1] [port, T5]
     pub fn election_id(&self) -> (r: Result<Option<ObjectId>, Error>)
-        ensures hello_of(self@) matches Some(h) ==> r matches Ok(v) && id(v) == h.election_id,
+        ensures match r { Ok(v) => !(self@.answer is Failed) && id(v) == (match hello_of(self@) { Some(h) => h.election_id, None => None }), Err(e) => self@.answer == Answer::Failed(e@) },
     {
         match &self.reply { Ok(Some(reply)) => Ok(reply.command_response.election_id), Ok(None) => Ok(None), Err(e) => Err(*e) }
     }
@@ -231,21 +244,21 @@ impl ServerDescription {
     /// Only tests use it upstream; [fix F1] needs it.
     // [port, T1] [port, T5]
     pub fn max_wire_version(&self) -> (r: Result<Option<i32>, Error>)
-        ensures hello_of(self@) matches Some(h) ==> r matches Ok(v) && whole_number(v) == h.max_wire_version,
+        ensures match r { Ok(v) => !(self@.answer is Failed) && whole_number(v) == (match hello_of(self@) { Some(h) => h.max_wire_version, None => None }), Err(e) => self@.answer == Answer::Failed(e@) },
     {
         match &self.reply { Ok(Some(reply)) => Ok(reply.command_response.max_wire_version), Ok(None) => Ok(None), Err(e) => Err(*e) }
     }
 
     // [port, T1] [port, T3] [port, T5]
     pub fn last_write_date(&self) -> (r: Result<Option<i64>, Error>)
-        ensures match r { Ok(Some(t)) => sp::last_write(self@) == Some(t as int), _ => sp::last_write(self@) is None },
+        ensures match r { Ok(v) => !(self@.answer is Failed) && sp::last_write(self@) == (match v { Some(t) => Some(t as int), None => None }), Err(e) => self@.answer == Answer::Failed(e@) },
     {
         match &self.reply { Ok(Some(reply)) => Ok(reply.command_response.last_write), Ok(None) => Ok(None), Err(e) => Err(*e) }
     }
 
     // [port, T1] [port, T3] [port, T5]
     pub fn logical_session_timeout(&self) -> (r: Result<Option<Duration>, Error>)
-        ensures match r { Ok(t) => nanos(t) == session_timeout_of(self@), Err(_) => session_timeout_of(self@) is None },
+        ensures match r { Ok(t) => !(self@.answer is Failed) && nanos(t) == session_timeout_of(self@), Err(e) => self@.answer == Answer::Failed(e@) },
     {
         match &self.reply {
             Ok(Some(reply)) => Ok(match reply.command_response.logical_session_timeout_minutes {
@@ -260,7 +273,7 @@ impl ServerDescription {
 
     // [port, T1] [port, T5]
     pub fn cluster_time(&self) -> (r: Result<Option<ClusterTime>, Error>)
-        ensures match r { Ok(c) => cluster_time(c) == (match hello_of(self@) { Some(h) => h.cluster_time, None => None }), Err(_) => hello_of(self@) is None },
+        ensures match r { Ok(c) => !(self@.answer is Failed) && cluster_time(c) == (match hello_of(self@) { Some(h) => h.cluster_time, None => None }), Err(e) => self@.answer == Answer::Failed(e@) },
     {
         match &self.reply {
             Ok(Some(reply)) => Ok(match &reply.cluster_time { Some(c) => Some(c.clone()), None => None }),

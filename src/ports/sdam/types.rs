@@ -2,11 +2,12 @@
 //! `ServerAddress`, `ClusterTime`, `TopologyVersion` and the errors are adapted from the MongoDB Rust driver, and changed.
 use vstd::prelude::*;
 use crate::protocol::Sdam::hello::{Addr, ClusterTime as SpecClusterTime, Id, Text, TopologyVersion as SpecTopologyVersion};
-use crate::protocol::Sdam::table::{lowered, Cause, Failure, Names};
+use crate::protocol::Sdam::table::{lowered, Cause, Failure, Names, Told};
 
 verus! {
 
-/// What the driver asks of its surroundings.
+/// What the driver asks of its surroundings. What the clock and the random choice say is on the host's own record, which only their two
+/// functions make longer: a time that the clock did not show just then, or a choice that was not made, is not on it.
 pub trait Host {
     /// The host names' grammar: `str::to_lowercase` and `ServerAddress::parse`.
     spec fn names(&self) -> Names;
@@ -16,18 +17,28 @@ pub trait Host {
     /// `ServerAddress::parse`. The host name in the result is in lower case.
     fn parse(&self, s: &str) -> (r: Option<ServerAddress>)
         ensures match r { Some(a) => (self.names().parse)(s@) == Some(a@) && lowered(self.names(), a@) == a@, None => (self.names().parse)(s@) is None };
-    /// Which times, in milliseconds, the clock has shown.
-    spec fn clock(&self) -> spec_fn(int) -> bool;
+    /// Everything that `now` and `choose_n` have said, in order.
+    spec fn told(&self) -> Seq<Told>;
     /// `DateTime::now()`, in milliseconds.
-    fn now(&self) -> (r: i64)
-        ensures (self.clock())(r as int);
-    /// `choose_n`: `n` of `len` positions, at random (all of them if there are no more).
-    fn choose_n(&self, len: usize, n: usize) -> (r: Vec<usize>)
+    fn now(&mut self) -> (r: i64)
+        ensures self.names() == old(self).names(), self.told() == old(self).told().push(Told::Time(r as int));
+    /// `choose_n`: `n` of the `len` positions in the list `from`, at random (all of them if there are no more).
+    fn choose_n(&mut self, len: usize, n: usize, Ghost(from): Ghost<Seq<Addr>>) -> (r: Vec<usize>)
+        requires from.len() == len,
         ensures
+            self.names() == old(self).names(), self.told() == old(self).told().push(Told::Drawn { from, picked: positions(r@) }),
             r@.len() == if n <= len { n } else { len },
             forall|i: int| 0 <= i < r@.len() ==> #[trigger] r@[i] < len,
             forall|i: int, j: int| 0 <= i < j < r@.len() ==> #[trigger] r@[i] != #[trigger] r@[j];
 }
+
+pub open spec fn positions(v: Seq<usize>) -> Seq<int> { v.map_values(|i: usize| i as int) }
+
+/// The host is the one it was, and may have said more.
+pub open spec fn asked_more<H: Host>(old: &H, new: &H) -> bool { new.names() == old.names() && old.told().is_prefix_of(new.told()) }
+
+/// What the host said in between.
+pub open spec fn said<H: Host>(old: &H, new: &H) -> Seq<Told> { new.told().skip(old.told().len() as int) }
 
 pub open spec fn text(s: Option<String>) -> Option<Text> { match s { Some(t) => Some(t@), None => None } }
 
@@ -262,8 +273,8 @@ pub enum ErrorKind {
     InvalidAddress,
     /// "cannot transition to a load balancer"
     Internal,
-    /// Whatever a check reported.
-    Reported,
+    /// Whatever a check reported. The error itself stays with the host; the number stands for it.
+    Reported(u64),
 }
 
 /// `error::Error`. Only a command error has a topology version.
@@ -280,7 +291,9 @@ impl Error {
                 ErrorKind::StalePrimary => Cause::StalePrimary,
                 ErrorKind::NewerPrimary => Cause::NewerPrimary,
                 ErrorKind::SetNameMismatch => Cause::WrongSetName,
-                _ => Cause::Other,
+                ErrorKind::InvalidAddress => Cause::BadName,
+                ErrorKind::Internal => Cause::NoBalancer,
+                ErrorKind::Reported(error) => Cause::Reported { error: error as nat },
             },
             topology_version: topology_version(self.topology_version),
         }

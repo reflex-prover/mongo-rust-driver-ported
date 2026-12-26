@@ -23,8 +23,12 @@ pub enum Cause {
     NewerPrimary,
     /// A direct connection to a server of another replica set.
     WrongSetName,
-    /// Whatever the check reported.
-    Other,
+    /// A host name in the reply names no server.
+    BadName,
+    /// A load balancer in a topology that has none.
+    NoBalancer,
+    /// What the check reported. `error` stands for it: another error has another number.
+    Reported { error: nat },
 }
 
 /// The topologyVersion comes with a command error.
@@ -53,6 +57,29 @@ pub struct Server {
 
 pub enum Transactions { Undetermined, Unsupported, Supported }
 
+/// "compatibilityError": the server that the driver cannot talk to, and the version that it reports.
+pub struct Blame {
+    pub at: Addr,
+    pub reason: Reason,
+}
+
+pub enum Reason {
+    /// "Server at `host`:`port` requires wire version `minWireVersion`, but this version of `driverName` only supports up to
+    /// `clientMaxWireVersion`"
+    TooNew { min: int },
+    /// "Server at `host`:`port` reports wire version `maxWireVersion`, but this version of `driverName` requires at least
+    /// `clientMinWireVersion`"
+    TooOld { max: int },
+}
+
+/// What the surroundings of the driver say when they are asked, where the answer is no function of the question.
+pub enum Told {
+    /// What the clock showed, in milliseconds.
+    Time(int),
+    /// The positions that were picked at random in the list `from`.
+    Drawn { from: Seq<Addr>, picked: Seq<int> },
+}
+
 /// TopologyDescription.
 pub struct Topology {
     pub topology_type: TopologyType,
@@ -62,8 +89,8 @@ pub struct Topology {
     /// (maxElectionId, maxSetVersion)
     pub newest: Tuple,
     pub servers: Map<Addr, Server>,
-    /// "compatible" is false.
-    pub incompatible: bool,
+    /// "compatibilityError". "compatible" is false if there is one.
+    pub incompatible: Option<Blame>,
     /// logicalSessionTimeoutMinutes, in nanoseconds.
     pub session_timeout: Option<nat>,
     pub transactions: Transactions,
@@ -261,44 +288,44 @@ pub proof fn least_timeout_is_one(m: Map<Addr, Server>, r: Option<nat>)
     assert(no_more(q, r) && no_more(r, q));
 }
 
-/// What a subroutine leaves, and whether it ran to its end. It ends early at a host name that names no server (`source: code`; the
-/// standard does not speak of one).
-pub type Outcome = (Topology, bool);
+/// What a subroutine leaves, and why it stopped, if it did not run to its end. It stops at a host name that names no server (`source: code`;
+/// the standard does not speak of one).
+pub type Outcome = (Topology, Option<Cause>);
 
 pub open spec fn update_rs_from_primary(n: Names, t: Topology, a: Addr, h: Hello) -> Outcome {
-    if t.set_name is Some && t.set_name != h.set_name { (check_if_has_primary(remove(t, a)), true) }
+    if t.set_name is Some && t.set_name != h.set_name { (check_if_has_primary(remove(t, a)), None) }
     else {
         let t1 = Topology { set_name: h.set_name, ..t };
         let c = Claim { tuple: Tuple { election: h.election_id, version: h.set_version }, modern: h.max_wire_version matches Some(v) && v >= 17 };
-        if stale(c, t.newest) { (check_if_has_primary(put(t1, a, marked(Cause::StalePrimary))), true) }
+        if stale(c, t.newest) { (check_if_has_primary(put(t1, a, marked(Cause::StalePrimary))), None) }
         else {
             let t2 = invalidate_others(Topology { newest: newer(c, t.newest), ..t1 }, a);
-            if !names_parse(n, h) { (t2, false) }
-            else { (check_if_has_primary(keep_only(add_new(t2, listed_servers(n, h)), listed_servers(n, h))), true) }
+            if !names_parse(n, h) { (t2, Some(Cause::BadName)) }
+            else { (check_if_has_primary(keep_only(add_new(t2, listed_servers(n, h)), listed_servers(n, h))), None) }
         }
     }
 }
 
 pub open spec fn update_rs_without_primary(n: Names, t: Topology, a: Addr, h: Hello) -> Outcome {
-    if t.set_name is Some && t.set_name != h.set_name { (remove(t, a), true) }
+    if t.set_name is Some && t.set_name != h.set_name { (remove(t, a), None) }
     else {
         let t1 = Topology { set_name: h.set_name, ..t };
-        if !names_parse(n, h) { (t1, false) }
+        if !names_parse(n, h) { (t1, Some(Cause::BadName)) }
         else {
             let t2 = add_new(t1, listed_servers(n, h));
-            match invalid_me(n, a, h) { None => (t2, false), Some(true) => (remove(t2, a), true), Some(false) => (t2, true) }
+            match invalid_me(n, a, h) { None => (t2, Some(Cause::BadName)), Some(true) => (remove(t2, a), None), Some(false) => (t2, None) }
         }
     }
 }
 
 pub open spec fn update_rs_with_primary_from_member(n: Names, t: Topology, a: Addr, h: Hello) -> Outcome {
-    if t.set_name != h.set_name { (check_if_has_primary(remove(t, a)), true) }
+    if t.set_name != h.set_name { (check_if_has_primary(remove(t, a)), None) }
     else {
         match invalid_me(n, a, h) {
-            None => (t, false),
-            Some(true) => (check_if_has_primary(remove(t, a)), true),
+            None => (t, Some(Cause::BadName)),
+            Some(true) => (check_if_has_primary(remove(t, a)), None),
             // "Had this member been the primary?"
-            Some(false) => (check_if_has_primary(t), true),
+            Some(false) => (check_if_has_primary(t), None),
         }
     }
 }
@@ -311,38 +338,51 @@ pub open spec fn update_unknown_with_standalone(t: Topology, a: Addr) -> Topolog
 pub open spec fn acted(n: Names, t: Topology, a: Addr, s: Server) -> Outcome {
     let h = hello_of(s)->0;
     match (t.topology_type, s.server_type) {
-        (TopologyType::Single, _) | (TopologyType::LoadBalanced, _) => (t, true),
-        (TopologyType::Unknown, ServerType::Unknown) | (TopologyType::Unknown, ServerType::RsGhost) => (t, true),
-        (TopologyType::Unknown, ServerType::Standalone) => (update_unknown_with_standalone(t, a), true),
-        (TopologyType::Unknown, ServerType::Mongos) => (typed(t, TopologyType::Sharded), true),
+        (TopologyType::Single, _) | (TopologyType::LoadBalanced, _) => (t, None),
+        (TopologyType::Unknown, ServerType::Unknown) | (TopologyType::Unknown, ServerType::RsGhost) => (t, None),
+        (TopologyType::Unknown, ServerType::Standalone) => (update_unknown_with_standalone(t, a), None),
+        (TopologyType::Unknown, ServerType::Mongos) => (typed(t, TopologyType::Sharded), None),
         (TopologyType::Unknown, ServerType::RsPrimary) => update_rs_from_primary(n, typed(t, TopologyType::ReplicaSetWithPrimary), a, h),
-        (TopologyType::Unknown, ServerType::LoadBalancer) => (t, false),
+        (TopologyType::Unknown, ServerType::LoadBalancer) => (t, Some(Cause::NoBalancer)),
         (TopologyType::Unknown, _) => update_rs_without_primary(n, typed(t, TopologyType::ReplicaSetNoPrimary), a, h),
-        (TopologyType::Sharded, ServerType::Unknown) | (TopologyType::Sharded, ServerType::Mongos) => (t, true),
-        (TopologyType::Sharded, _) => (remove(t, a), true),
-        (TopologyType::ReplicaSetNoPrimary, ServerType::Unknown) | (TopologyType::ReplicaSetNoPrimary, ServerType::RsGhost) => (t, true),
-        (TopologyType::ReplicaSetNoPrimary, ServerType::Standalone) | (TopologyType::ReplicaSetNoPrimary, ServerType::Mongos) => (remove(t, a), true),
+        (TopologyType::Sharded, ServerType::Unknown) | (TopologyType::Sharded, ServerType::Mongos) => (t, None),
+        (TopologyType::Sharded, _) => (remove(t, a), None),
+        (TopologyType::ReplicaSetNoPrimary, ServerType::Unknown) | (TopologyType::ReplicaSetNoPrimary, ServerType::RsGhost) => (t, None),
+        (TopologyType::ReplicaSetNoPrimary, ServerType::Standalone) | (TopologyType::ReplicaSetNoPrimary, ServerType::Mongos) => (remove(t, a), None),
         (TopologyType::ReplicaSetNoPrimary, ServerType::RsPrimary) => update_rs_from_primary(n, typed(t, TopologyType::ReplicaSetWithPrimary), a, h),
-        (TopologyType::ReplicaSetNoPrimary, ServerType::LoadBalancer) => (t, false),
+        (TopologyType::ReplicaSetNoPrimary, ServerType::LoadBalancer) => (t, Some(Cause::NoBalancer)),
         (TopologyType::ReplicaSetNoPrimary, _) => update_rs_without_primary(n, t, a, h),
-        (TopologyType::ReplicaSetWithPrimary, ServerType::Unknown) | (TopologyType::ReplicaSetWithPrimary, ServerType::RsGhost) => (check_if_has_primary(t), true),
-        (TopologyType::ReplicaSetWithPrimary, ServerType::Standalone) | (TopologyType::ReplicaSetWithPrimary, ServerType::Mongos) => (check_if_has_primary(remove(t, a)), true),
+        (TopologyType::ReplicaSetWithPrimary, ServerType::Unknown) | (TopologyType::ReplicaSetWithPrimary, ServerType::RsGhost) => (check_if_has_primary(t), None),
+        (TopologyType::ReplicaSetWithPrimary, ServerType::Standalone) | (TopologyType::ReplicaSetWithPrimary, ServerType::Mongos) => (check_if_has_primary(remove(t, a)), None),
         (TopologyType::ReplicaSetWithPrimary, ServerType::RsPrimary) => update_rs_from_primary(n, t, a, h),
-        (TopologyType::ReplicaSetWithPrimary, ServerType::LoadBalancer) => (t, false),
+        (TopologyType::ReplicaSetWithPrimary, ServerType::LoadBalancer) => (t, Some(Cause::NoBalancer)),
         (TopologyType::ReplicaSetWithPrimary, _) => update_rs_with_primary_from_member(n, t, a, h),
     }
 }
 
-/// "Checking wire protocol compatibility". A version that is not reported counts as 0.
+/// A version that is not reported counts as 0.
+pub open spec fn wire(v: Option<int>) -> int { match v { Some(x) => x, None => 0 } }
+
+/// "Checking wire protocol compatibility".
 pub open spec fn server_incompatible(s: Server) -> bool {
-    hello_of(s) matches Some(h) && {
-        ||| (match h.min_wire_version { Some(v) => v, None => 0 }) > client_max_wire_version()
-        ||| (match h.max_wire_version { Some(v) => v, None => 0 }) < client_min_wire_version()
+    hello_of(s) matches Some(h) && (wire(h.min_wire_version) > client_max_wire_version() || wire(h.max_wire_version) < client_min_wire_version())
+}
+
+/// The reason is true of the server.
+pub open spec fn is_why(s: Server, r: Reason) -> bool {
+    hello_of(s) matches Some(h) && match r {
+        Reason::TooNew { min } => min == wire(h.min_wire_version) && min > client_max_wire_version(),
+        Reason::TooOld { max } => max == wire(h.max_wire_version) && max < client_min_wire_version(),
     }
 }
 
-pub open spec fn checked(t: Topology) -> Topology {
-    Topology { incompatible: exists|a: Addr| #[trigger] t.servers.contains_key(a) && server_incompatible(t.servers[a]), ..t }
+/// The compatibility error is true of the servers there are now: it names one of those that the driver cannot talk to, and there is none only
+/// if the driver can talk to all of them. Which one it names is free.
+pub open spec fn checked(t: Topology) -> bool {
+    match t.incompatible {
+        Some(b) => t.servers.contains_key(b.at) && is_why(t.servers[b.at], b.reason),
+        None => forall|a: Addr| #[trigger] t.servers.contains_key(a) ==> !server_incompatible(t.servers[a]),
+    }
 }
 
 /// "Verifying setName with TopologyType Single": "If the ServerDescription's setName is null or wrong, the ServerDescription MUST be
@@ -352,19 +392,22 @@ pub open spec fn verified(t: Topology, s: Server) -> Server {
         && !(hello_of(s) matches Some(h) && h.set_name == t.set_name) { marked(Cause::WrongSetName) } else { s }
 }
 
-/// The whole update with one new ServerDescription, and whether it ran to its end. One that did not leaves `incompatible` as it was
-/// (`source: code`).
+/// The whole update with one new ServerDescription, but for the compatibility error, and why it stopped, if it did.
 pub open spec fn updated(n: Names, t: Topology, a: Addr, new: Server) -> Outcome {
-    if !t.servers.contains_key(a) || outdated(t.servers[a], new) { (t, true) }
+    if !t.servers.contains_key(a) || outdated(t.servers[a], new) { (t, None) }
     else {
         let s = verified(t, new);
         let t1 = put(t, a, s);
-        if t.topology_type is LoadBalanced { (t1, true) }
-        else {
-            let r = acted(n, noted(t1, s), a, s);
-            if r.1 { (checked(r.0), true) } else { r }
-        }
+        if t.topology_type is LoadBalanced { (t1, None) } else { acted(n, noted(t1, s), a, s) }
     }
+}
+
+/// The update turns `t` into `u`. One that was taken and ran to its end checks the compatibility error; any other leaves it as it was
+/// (`source: code`).
+pub open spec fn updates(n: Names, t: Topology, a: Addr, new: Server, u: Topology) -> bool {
+    let r = updated(n, t, a, new);
+    &&& u == (Topology { incompatible: u.incompatible, ..r.0 })
+    &&& if t.servers.contains_key(a) && !outdated(t.servers[a], new) && !(t.topology_type is LoadBalanced) && r.1 is None { checked(u) } else { u.incompatible == t.incompatible }
 }
 
 // ---- how a topology starts, and how the seed list changes ----
@@ -394,7 +437,7 @@ pub open spec fn initial(n: Names, o: Settings) -> Topology {
     let seeds = o.hosts.map_values(|a: Addr| lowered(n, a)).to_set();
     Topology {
         topology_type: initial_type(o), single_seed: seeds.len() == 1, set_name: o.set_name, newest: nothing(),
-        servers: Map::new(seeds, |a: Addr| new_server()), incompatible: false, session_timeout: None,
+        servers: Map::new(seeds, |a: Addr| new_server()), incompatible: None, session_timeout: None,
         transactions: if initial_type(o) is LoadBalanced { Transactions::Supported } else { Transactions::Undetermined }, cluster_time: None,
     }
 }
@@ -409,5 +452,17 @@ pub open spec fn synced(t: Topology, hosts: Set<Addr>, max: nat, u: Topology) ->
     &&& if max == 0 || hosts.len() <= max { u.servers.dom() == hosts }
         else { u.servers.dom().len() == if kept.len() <= max { max } else { kept.len() } }
 }
+
+/// The same, "If `srvMaxHosts` is [...] greater than zero and less than the number of valid hosts, valid new hosts MUST be randomly selected":
+/// the surroundings were asked once, for a choice among all the new hosts and nothing else, and the hosts it named are those that were taken.
+pub open spec fn by_lot(t: Topology, hosts: Set<Addr>, max: nat, said: Seq<Told>, u: Topology) -> bool {
+    max > 0 && hosts.len() > max ==> said.len() == 1 && (said[0] matches Told::Drawn { from, picked } && {
+        &&& from.no_duplicates() && from.to_set() == hosts.difference(t.servers.dom())
+        &&& u.servers.dom() == t.servers.dom().intersect(hosts).union(drawn(from, picked))
+    })
+}
+
+/// The members of the list at the positions that were picked.
+pub open spec fn drawn(from: Seq<Addr>, picked: Seq<int>) -> Set<Addr> { picked.map_values(|i: int| from[i]).to_set() }
 
 } // verus!

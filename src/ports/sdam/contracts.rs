@@ -17,7 +17,7 @@ use crate::protocol::Sdam::hello::{type_of, Addr, Text};
 use crate::protocol::Sdam::link::*;
 use crate::protocol::Sdam::select as sel;
 use crate::protocol::Sdam::system::{Consts, Replicas};
-use crate::protocol::Sdam::table::{data_bearing, failed_server, hello_of, invalid_me, listed_servers, lowered, names_parse, new_server, replied, server_incompatible, session_timeout_of, version_of, Names, Server};
+use crate::protocol::Sdam::table::{data_bearing, failed_server, hello_of, invalid_me, listed_servers, lowered, names_parse, new_server, replied, server_incompatible, session_timeout_of, version_of, Answer, Cause, Failure, Names, Server, Told};
 
 /// The specification's names, table and selection together, as the port's files import them.
 mod sp {
@@ -35,11 +35,13 @@ pub trait SaidHost {
         ensures r@ == (self.names().lower)(s@), (self.names().lower)(r@) == r@;
     fn parse(&self, s: &str) -> (r: Option<ServerAddress>)
         ensures match r { Some(a) => (self.names().parse)(s@) == Some(a@) && lowered(self.names(), a@) == a@, None => (self.names().parse)(s@) is None };
-    spec fn clock(&self) -> spec_fn(int) -> bool;
-    fn now(&self) -> (r: i64)
-        ensures (self.clock())(r as int);
-    fn choose_n(&self, len: usize, n: usize) -> (r: Vec<usize>)
+    spec fn told(&self) -> Seq<Told>;
+    fn now(&mut self) -> (r: i64)
+        ensures self.names() == old(self).names(), self.told() == old(self).told().push(Told::Time(r as int));
+    fn choose_n(&mut self, len: usize, n: usize, Ghost(from): Ghost<Seq<Addr>>) -> (r: Vec<usize>)
+        requires from.len() == len,
         ensures
+            self.names() == old(self).names(), self.told() == old(self).told().push(Told::Drawn { from, picked: r@.map_values(|i: usize| i as int) }),
             r@.len() == if n <= len { n } else { len },
             forall|i: int| 0 <= i < r@.len() ==> #[trigger] r@[i] < len,
             forall|i: int, j: int| 0 <= i < j < r@.len() ==> #[trigger] r@[i] != #[trigger] r@[j];
@@ -51,9 +53,9 @@ impl<T: SaidHost> Host for AsHost<T> {
     open spec fn names(&self) -> Names { self.0.names() }
     fn to_lowercase(&self, s: &str) -> (r: String) { self.0.to_lowercase(s) }
     fn parse(&self, s: &str) -> (r: Option<ServerAddress>) { self.0.parse(s) }
-    open spec fn clock(&self) -> spec_fn(int) -> bool { self.0.clock() }
-    fn now(&self) -> (r: i64) { self.0.now() }
-    fn choose_n(&self, len: usize, n: usize) -> (r: Vec<usize>) { self.0.choose_n(len, n) }
+    open spec fn told(&self) -> Seq<Told> { self.0.told() }
+    fn now(&mut self) -> (r: i64) { self.0.now() }
+    fn choose_n(&mut self, len: usize, n: usize, Ghost(from): Ghost<Seq<Addr>>) -> (r: Vec<usize>) { self.0.choose_n(len, n, Ghost(from)) }
 }
 
 /// Every `Host` keeps it: the port asks for no less.
@@ -62,9 +64,9 @@ impl<T: Host> SaidHost for FromHost<T> {
     open spec fn names(&self) -> Names { self.0.names() }
     fn to_lowercase(&self, s: &str) -> (r: String) { self.0.to_lowercase(s) }
     fn parse(&self, s: &str) -> (r: Option<ServerAddress>) { self.0.parse(s) }
-    open spec fn clock(&self) -> spec_fn(int) -> bool { self.0.clock() }
-    fn now(&self) -> (r: i64) { self.0.now() }
-    fn choose_n(&self, len: usize, n: usize) -> (r: Vec<usize>) { self.0.choose_n(len, n) }
+    open spec fn told(&self) -> Seq<Told> { self.0.told() }
+    fn now(&mut self) -> (r: i64) { self.0.now() }
+    fn choose_n(&mut self, len: usize, n: usize, Ghost(from): Ghost<Seq<Addr>>) -> (r: Vec<usize>) { self.0.choose_n(len, n, Ghost(from)) }
 }
 
 pub trait SaidPredicate {
@@ -94,21 +96,25 @@ impl<T: SaidHandle> ServerHandle for AsHandle<T> {
     fn increment_operation_count(&self) { self.0.increment_operation_count() }
 }
 
-/// A host that keeps the contract exists: names of any sort, all in lower case, none of which parses.
-pub struct Plain;
+/// A host that keeps the contract exists: names of any sort, all in lower case, none of which parses; and a clock that stands.
+pub struct Plain { pub told: Ghost<Seq<Told>> }
 impl SaidHost for Plain {
     open spec fn names(&self) -> Names { Names { lower: |s: Text| s, parse: |s: Text| None } }
     fn to_lowercase(&self, s: &str) -> (r: String) { s.to_string() }
     fn parse(&self, s: &str) -> (r: Option<ServerAddress>) { None }
-    open spec fn clock(&self) -> spec_fn(int) -> bool { |t: int| t == 0 }
-    fn now(&self) -> (r: i64) { 0 }
-    fn choose_n(&self, len: usize, n: usize) -> (r: Vec<usize>) {
+    open spec fn told(&self) -> Seq<Told> { self.told@ }
+    fn now(&mut self) -> (r: i64) {
+        self.told = Ghost(self.told@.push(Told::Time(0)));
+        0
+    }
+    fn choose_n(&mut self, len: usize, n: usize, Ghost(from): Ghost<Seq<Addr>>) -> (r: Vec<usize>) {
         let k = if n <= len { n } else { len };
         let mut r: Vec<usize> = Vec::new();
         while r.len() < k
             invariant k <= len, r@.len() <= k, forall|i: int| 0 <= i < r@.len() ==> #[trigger] r@[i] == i,
             decreases k - r@.len(),
         { r.push(r.len()); }
+        self.told = Ghost(self.told@.push(Told::Drawn { from, picked: r@.map_values(|i: usize| i as int) }));
         r
     }
 }
@@ -262,16 +268,19 @@ pub fn server_description_new<H: Host>(host: &H, address: &ServerAddress) -> (r:
     ServerDescription::new(host, address)
 }
 
-pub fn server_description_new_from_hello_reply<H: Host>(host: &H, address: &ServerAddress, reply: HelloReply, average_rtt: Duration) -> (r: ServerDescription)
+pub fn server_description_new_from_hello_reply<H: Host>(host: &mut H, address: &ServerAddress, reply: HelloReply, average_rtt: Duration) -> (r: ServerDescription)
     ensures
-        r@.updated is Some, r@ == replied(host.names(), reply@, average_rtt.nanos as nat, r@.updated->0), (host.clock())(r@.updated->0),
+        r@.updated is Some, r@ == replied(old(host).names(), reply@, average_rtt.nanos as nat, r@.updated->0),
+        host.names() == old(host).names(), host.told() == old(host).told().push(Told::Time(r@.updated->0)),
         r.address@ == lowered(host.names(), address@), r.ok(host.names()),
 {
     ServerDescription::new_from_hello_reply(host, address, reply, average_rtt)
 }
 
-pub fn server_description_new_from_error<H: Host>(host: &H, address: &ServerAddress, error: Error) -> (r: ServerDescription)
-    ensures r@ == failed_server(error@), r.address@ == lowered(host.names(), address@), r.ok(host.names()),
+pub fn server_description_new_from_error<H: Host>(host: &mut H, address: &ServerAddress, error: Error) -> (r: ServerDescription)
+    ensures
+        r@ == failed_server(error@), r.address@ == lowered(host.names(), address@), r.ok(host.names()),
+        host.names() == old(host).names(), r.last_update_time matches Some(t) && host.told() == old(host).told().push(Told::Time(t as int)),
 {
     ServerDescription::new_from_error(host, address, error)
 }
@@ -283,14 +292,19 @@ pub fn server_description_is_available(x: &ServerDescription) -> (r: bool)
 }
 
 pub fn server_description_compatibility_error_message(x: &ServerDescription) -> (r: Option<CompatibilityError>)
-    ensures r is Some == server_incompatible(x@), r matches Some(e) ==> is_why(x@, e),
+    ensures r is Some == server_incompatible(x@), r matches Some(e) ==> e@.at == x.address@ && sp::is_why(x@, e@.reason),
 {
     x.compatibility_error_message()
 }
 
+pub fn compatibility_error_clone(x: &CompatibilityError) -> (r: CompatibilityError)
+    ensures r@ == x@,
+{
+    x.clone()
+}
+
 pub fn server_description_set_name(x: &ServerDescription) -> (r: Result<Option<String>, Error>)
-    ensures match r { Ok(name) => text(name) == (match hello_of(x@) { Some(h) => h.set_name, None => None::<Text> }), Err(_) => x@.answer is Failed },
-        x@.answer is Failed ==> r is Err,
+    ensures match r { Ok(name) => !(x@.answer is Failed) && text(name) == (match hello_of(x@) { Some(h) => h.set_name, None => None }), Err(e) => x@.answer == Answer::Failed(e@) },
 {
     x.set_name()
 }
@@ -300,7 +314,7 @@ pub fn server_description_known_hosts<H: Host>(x: &ServerDescription, host: &H) 
     ensures match r {
         Ok(v) => names_parse(host.names(), hello_of(x@)->0) && addrs(v@) == listed_servers(host.names(), hello_of(x@)->0)
             && forall|i: int| 0 <= i < v@.len() ==> lowered(host.names(), (#[trigger] v@[i])@) == v@[i]@,
-        Err(_) => !names_parse(host.names(), hello_of(x@)->0),
+        Err(e) => !names_parse(host.names(), hello_of(x@)->0) && e@ == (Failure { cause: Cause::BadName, topology_version: None }),
     },
 {
     x.known_hosts(host)
@@ -308,43 +322,43 @@ pub fn server_description_known_hosts<H: Host>(x: &ServerDescription, host: &H) 
 
 pub fn server_description_invalid_me<H: Host>(x: &ServerDescription, host: &H) -> (r: Result<bool, Error>)
     requires hello_of(x@) is Some,
-    ensures match r { Ok(b) => invalid_me(host.names(), x.address@, hello_of(x@)->0) == Some(b), Err(_) => invalid_me(host.names(), x.address@, hello_of(x@)->0) is None },
+    ensures match r { Ok(b) => invalid_me(host.names(), x.address@, hello_of(x@)->0) == Some(b), Err(e) => invalid_me(host.names(), x.address@, hello_of(x@)->0) is None && e@ == (Failure { cause: Cause::BadName, topology_version: None }) },
 {
     x.invalid_me(host)
 }
 
 pub fn server_description_set_version(x: &ServerDescription) -> (r: Result<Option<i32>, Error>)
-    ensures hello_of(x@) matches Some(h) ==> r matches Ok(v) && whole_number(v) == h.set_version,
+    ensures match r { Ok(v) => !(x@.answer is Failed) && whole_number(v) == (match hello_of(x@) { Some(h) => h.set_version, None => None }), Err(e) => x@.answer == Answer::Failed(e@) },
 {
     x.set_version()
 }
 
 pub fn server_description_election_id(x: &ServerDescription) -> (r: Result<Option<ObjectId>, Error>)
-    ensures hello_of(x@) matches Some(h) ==> r matches Ok(v) && id(v) == h.election_id,
+    ensures match r { Ok(v) => !(x@.answer is Failed) && id(v) == (match hello_of(x@) { Some(h) => h.election_id, None => None }), Err(e) => x@.answer == Answer::Failed(e@) },
 {
     x.election_id()
 }
 
 pub fn server_description_max_wire_version(x: &ServerDescription) -> (r: Result<Option<i32>, Error>)
-    ensures hello_of(x@) matches Some(h) ==> r matches Ok(v) && whole_number(v) == h.max_wire_version,
+    ensures match r { Ok(v) => !(x@.answer is Failed) && whole_number(v) == (match hello_of(x@) { Some(h) => h.max_wire_version, None => None }), Err(e) => x@.answer == Answer::Failed(e@) },
 {
     x.max_wire_version()
 }
 
 pub fn server_description_last_write_date(x: &ServerDescription) -> (r: Result<Option<i64>, Error>)
-    ensures match r { Ok(Some(t)) => sp::last_write(x@) == Some(t as int), _ => sp::last_write(x@) is None },
+    ensures match r { Ok(v) => !(x@.answer is Failed) && sp::last_write(x@) == (match v { Some(t) => Some(t as int), None => None }), Err(e) => x@.answer == Answer::Failed(e@) },
 {
     x.last_write_date()
 }
 
 pub fn server_description_logical_session_timeout(x: &ServerDescription) -> (r: Result<Option<Duration>, Error>)
-    ensures match r { Ok(t) => nanos(t) == session_timeout_of(x@), Err(_) => session_timeout_of(x@) is None },
+    ensures match r { Ok(t) => !(x@.answer is Failed) && nanos(t) == session_timeout_of(x@), Err(e) => x@.answer == Answer::Failed(e@) },
 {
     x.logical_session_timeout()
 }
 
 pub fn server_description_cluster_time(x: &ServerDescription) -> (r: Result<Option<ClusterTime>, Error>)
-    ensures match r { Ok(c) => cluster_time(c) == (match hello_of(x@) { Some(h) => h.cluster_time, None => None }), Err(_) => hello_of(x@) is None },
+    ensures match r { Ok(c) => !(x@.answer is Failed) && cluster_time(c) == (match hello_of(x@) { Some(h) => h.cluster_time, None => None }), Err(e) => x@.answer == Answer::Failed(e@) },
 {
     x.cluster_time()
 }
@@ -394,13 +408,14 @@ pub fn topology_description_advance_cluster_time(x: &mut TopologyDescription, ne
     x.advance_cluster_time(new)
 }
 
-pub fn topology_description_sync_hosts<H: Host>(x: &mut TopologyDescription, host: &H, hosts: Vec<ServerAddress>)
+pub fn topology_description_sync_hosts<H: Host>(x: &mut TopologyDescription, host: &mut H, hosts: Vec<ServerAddress>)
     requires
-        old(x).ok(host.names()),
-        forall|i: int| 0 <= i < hosts@.len() ==> lowered(host.names(), (#[trigger] hosts@[i])@) == hosts@[i]@,
+        old(x).ok(old(host).names()),
+        forall|i: int| 0 <= i < hosts@.len() ==> lowered(old(host).names(), (#[trigger] hosts@[i])@) == hosts@[i]@,
     ensures
-        x.ok(host.names()), x.keeps(old(x)),
+        x.ok(host.names()), x.keeps(old(x)), asked_more(old(host), host),
         sp::synced(old(x)@, addrs(hosts@), match old(x).srv_max_hosts { Some(m) => m as nat, None => 0 }, x@),
+        sp::by_lot(old(x)@, addrs(hosts@), match old(x).srv_max_hosts { Some(m) => m as nat, None => 0 }, said(old(host), host), x@),
 {
     x.sync_hosts(host, hosts)
 }
@@ -416,13 +431,12 @@ pub fn topology_description_primary(x: &TopologyDescription) -> (r: Option<&Serv
     x.primary()
 }
 
-pub fn topology_description_update<H: Host>(x: &mut TopologyDescription, host: &H, server_description: ServerDescription) -> (r: Result<(), Error>)
-    requires old(x).ok(host.names()), server_description.ok(host.names()),
+pub fn topology_description_update<H: Host>(x: &mut TopologyDescription, host: &mut H, server_description: ServerDescription) -> (r: Result<(), Error>)
+    requires old(x).ok(old(host).names()), server_description.ok(old(host).names()),
     ensures
-        x.ok(host.names()), x.same_settings(old(x)),
-        x@ == sp::updated(host.names(), old(x)@, server_description.address@, server_description@).0,
-        r is Ok == sp::updated(host.names(), old(x)@, server_description.address@, server_description@).1,
-        x.compatibility_error == old(x).compatibility_error || blamed(x@, x.compatibility_error),
+        x.ok(host.names()), x.same_settings(old(x)), asked_more(old(host), host),
+        sp::updates(host.names(), old(x)@, server_description.address@, server_description@, x@),
+        sp::updated(host.names(), old(x)@, server_description.address@, server_description@).1 == match r { Ok(_) => None, Err(e) => Some(e@.cause) },
 {
     x.update(host, server_description)
 }
@@ -457,17 +471,17 @@ pub fn topology_description_retain_servers_within_latency_window<'a>(x: &'a Topo
 }
 
 pub fn attempt_to_select_server<'a, H: Host, S: ServerHandle, P: Predicate>(
-    host: &H, criteria: &SelectionCriteria<P>, topology_description: &TopologyDescription, servers: &'a AddressMap<S>, deprioritized: Option<&Vec<ServerAddress>>,
+    host: &mut H, criteria: &SelectionCriteria<P>, topology_description: &TopologyDescription, servers: &'a AddressMap<S>, deprioritized: Option<&Vec<ServerAddress>>,
 ) -> (r: Result<Option<SelectedServer<'a, S>>, SelectionError>)
     requires topology_description.filed(), sound(topology_description@), servers.inv(),
-    ensures ({
+    ensures asked_more(old(host), host), ({
         let t = topology_description@;
         let limits = topology_description.limits();
         let choices = sp::choices(t, avoided(deprioritized), criteria@, limits);
         match r {
-            Err(SelectionError::Incompatible) => t.incompatible,
-            Err(SelectionError::MaxStalenessTooSmall) => !t.incompatible && is_set(t) && !staleness_ok(criteria@, limits),
-            Ok(got) => !t.incompatible && (is_set(t) ==> staleness_ok(criteria@, limits)) && match got {
+            Err(SelectionError::Incompatible(e)) => t.incompatible == Some(e@),
+            Err(SelectionError::MaxStalenessTooSmall) => t.incompatible is None && is_set(t) && !staleness_ok(criteria@, limits),
+            Ok(got) => t.incompatible is None && (is_set(t) ==> staleness_ok(criteria@, limits)) && match got {
                 Some(s) => choices.contains(s.address@) && servers@.contains_key(s.address@) && servers@[s.address@] == *s.server,
                 None => forall|a: Addr| #[trigger] choices.contains(a) ==> !servers@.contains_key(a),
             },
@@ -489,7 +503,7 @@ pub fn journal_new(Ghost(c): Ghost<Consts>) -> (j: Journal)
 
 pub fn worker_initialize<H: Host>(host: H, options: &ClientOptions, Ghost(c): Ghost<Consts>) -> (r: Worker<H>)
     ensures
-        r.inv(), r.host == host, r.journal.consts() == c,
+        r.inv(), r.host.names() == host.names(), r.host.told() == host.told() + all_said(r.history@@), r.journal.consts() == c,
         opened(host.names(), options, r.history@@), r.fixed() == fixed_of(&host, options),
         r.journal.received@@ == Seq::<Msg>::empty(), r.journal.sent@@ == Seq::<Msg>::empty(),
 {
@@ -535,10 +549,11 @@ pub fn worker_handle<H: Host>(x: &mut Worker<H>, message: UpdateMessage)
 pub fn worker_start<H: Host>(x: &mut Worker<H>, messages: Vec<UpdateMessage>)
     requires old(x).inv(), forall|i: int| 0 <= i < messages@.len() ==> (#[trigger] messages@[i]).ok(old(x).host.names()),
     ensures
-        x.inv(), x.host == old(x).host, x.fixed() == old(x).fixed(),
+        x.inv(), asked_more(&old(x).host, &x.host), x.fixed() == old(x).fixed(),
+        x.host.told() == old(x).host.told() + all_said(x.history@@.skip(old(x).history@@.len() as int)),
         x.history@@.len() == old(x).history@@.len() + messages@.len(),
         old(x).history@@.is_prefix_of(x.history@@),
-        forall|i: int| 0 <= i < messages@.len() ==> (#[trigger] messages@[i]).is(x.host.names(), x.history@@[old(x).history@@.len() + i].0),
+        forall|i: int| 0 <= i < messages@.len() ==> (#[trigger] messages@[i]).is(x.host.names(), x.history@@[old(x).history@@.len() + i].op),
         log_grows(old(x).journal.log@@, x.journal.log@@), sent_same(old(x).journal.sent@@, x.journal.sent@@),
         recvd_gains(old(x).journal.received@@, x.journal.received@@, replies(x.host.names(), messages@)),
 {
@@ -564,7 +579,8 @@ pub fn run_client_says<H: Host, S: ServerHandle, P: Predicate>(host: H, options:
     ensures
         client_ok(g, r.1@), r.1@.last() == r.0, r.1@.len() == inputs@.len() + 1,
         opened(host.names(), options, r.1@[0].history@@), r.0.fixed() == fixed_of(&host, options),
-        forall|i: int| 0 <= i < inputs@.len() ==> (#[trigger] inputs@[i]).is(host.names(), r.1@[i + 1].history@@.last().0),
+        forall|i: int| 0 <= i < inputs@.len() ==> (#[trigger] inputs@[i]).is(host.names(), r.1@[i + 1].history@@.last().op),
+        r.0.host.told() == host.told() + all_said(r.0.history@@),
 {
     run_client(host, options, inputs, Ghost(g))
 }

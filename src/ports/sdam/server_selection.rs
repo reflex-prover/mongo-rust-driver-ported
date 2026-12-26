@@ -121,7 +121,11 @@ impl<'a, S: ServerHandle> SelectedServer<'a, S> {
     }
 }
 
-pub enum SelectionError { Incompatible, MaxStalenessTooSmall }
+pub enum SelectionError {
+    /// The compatibility error of the topology.
+    Incompatible(CompatibilityError),
+    MaxStalenessTooSmall,
+}
 
 /// `v` lists the servers of `s`, by their descriptions in `m`.
 pub open spec fn lists(v: Seq<&ServerDescription>, m: Map<Addr, ServerDescription>, s: Set<Addr>) -> bool {
@@ -635,25 +639,25 @@ fn same_type(a: ServerType, b: ServerType) -> (r: bool)
 /// `attempt_to_select_server`.
 // [port, T1] [port, T2] [port, T4] [port, T5]
 pub fn attempt_to_select_server<'a, H: Host, S: ServerHandle, P: Predicate>(
-    host: &H, criteria: &SelectionCriteria<P>, topology_description: &TopologyDescription, servers: &'a AddressMap<S>, deprioritized: Option<&Vec<ServerAddress>>,
+    host: &mut H, criteria: &SelectionCriteria<P>, topology_description: &TopologyDescription, servers: &'a AddressMap<S>, deprioritized: Option<&Vec<ServerAddress>>,
 ) -> (r: Result<Option<SelectedServer<'a, S>>, SelectionError>)
     requires topology_description.filed(), sound(topology_description@), servers.inv(),
-    ensures ({
+    ensures asked_more(old(host), host), ({
         let t = topology_description@;
         let limits = topology_description.limits();
         let choices = sp::choices(t, avoided(deprioritized), criteria@, limits);
         match r {
-            Err(SelectionError::Incompatible) => t.incompatible,
-            Err(SelectionError::MaxStalenessTooSmall) => !t.incompatible && is_set(t) && !staleness_ok(criteria@, limits),
-            Ok(got) => !t.incompatible && (is_set(t) ==> staleness_ok(criteria@, limits)) && match got {
+            Err(SelectionError::Incompatible(e)) => t.incompatible == Some(e@),
+            Err(SelectionError::MaxStalenessTooSmall) => t.incompatible is None && is_set(t) && !staleness_ok(criteria@, limits),
+            Ok(got) => t.incompatible is None && (is_set(t) ==> staleness_ok(criteria@, limits)) && match got {
                 Some(s) => choices.contains(s.address@) && servers@.contains_key(s.address@) && servers@[s.address@] == *s.server,
                 None => forall|a: Addr| #[trigger] choices.contains(a) ==> !servers@.contains_key(a),
             },
         }
     }),
 {
-    if topology_description.compatibility_error.is_some() {
-        return Err(SelectionError::Incompatible);
+    if let Some(error) = &topology_description.compatibility_error {
+        return Err(SelectionError::Incompatible(error.clone()));
     }
     if topology_description.is_replica_set() {
         if let SelectionCriteria::ReadPreference(read_preference) = criteria {
@@ -697,7 +701,7 @@ pub fn attempt_to_select_server<'a, H: Host, S: ServerHandle, P: Predicate>(
     let selected = if in_window_servers.len() < 2 {
         0
     } else {
-        let two = host.choose_n(in_window_servers.len(), 2);
+        let two = host.choose_n(in_window_servers.len(), 2, Ghost(in_window_servers@.map_values(|s: (&'a S, Ghost<Addr>)| s.1@)));
         let x = two[0];
         let y = two[1];
         if in_window_servers[y].0.operation_count() < in_window_servers[x].0.operation_count() { y } else { x }

@@ -40,10 +40,9 @@ pub open spec fn trusts(t: Topology, a: Addr, new: Server, h: Hello) -> bool {
     &&& !stale(claim_of(h)->0, t.newest)
 }
 
-pub open spec fn heard(n: Names, t: Topology, a: Addr, h: Hello, rtt: nat, at_time: int) -> Event {
-    let new = replied(n, h, rtt, at_time);
-    let u = updated(n, t, a, new).0;
-    Event::Hear { at: a, hello: h, trusts: trusts(t, a, new, h), keeps: primaries(u).dom(), is_set: is_set(u) }
+/// The description was `t`, and is `u` after the reply.
+pub open spec fn heard(n: Names, t: Topology, a: Addr, h: Hello, rtt: nat, at_time: int, u: Topology) -> Event {
+    Event::Hear { at: a, hello: h, trusts: trusts(t, a, replied(n, h, rtt, at_time), h), keeps: primaries(u).dom(), is_set: is_set(u) }
 }
 
 pub open spec fn forgot(u: Topology) -> Event { Event::Forget { keeps: primaries(u).dom(), is_set: is_set(u) } }
@@ -69,11 +68,32 @@ proof fn forgets(t: Topology, u: Topology)
     assert(primaries(t).restrict(primaries(u).dom()) =~= primaries(u));
 }
 
-pub proof fn hello_is_heard(n: Names, t: Topology, a: Addr, h: Hello, rtt: nat, at_time: int, c: Client)
+/// The model does not speak of the compatibility error.
+proof fn same_but_blame(v: Topology, u: Topology)
+    requires u == (Topology { incompatible: u.incompatible, ..v }),
+    ensures primaries(u) == primaries(v), is_set(u) == is_set(v), sound(v) ==> sound(u), forall|c: Client| shows(v, c) ==> #[trigger] shows(u, c),
+{
+    assert(primaries(u) =~= primaries(v));
+}
+
+pub proof fn hello_is_heard(n: Names, t: Topology, a: Addr, h: Hello, rtt: nat, at_time: int, u: Topology, c: Client)
+    requires sound(t), shows(t, c), updates(n, t, a, replied(n, h, rtt, at_time), u),
+    ensures ({
+        let e = heard(n, t, a, h, rtt, at_time, u);
+        client_can(c, e) && shows(u, client_after(c, e)) && sound(u)
+    }),
+{
+    hide(checked);
+    let v = updated(n, t, a, replied(n, h, rtt, at_time)).0;
+    table_is_heard(n, t, a, h, rtt, at_time, c);
+    same_but_blame(v, u);
+}
+
+proof fn table_is_heard(n: Names, t: Topology, a: Addr, h: Hello, rtt: nat, at_time: int, c: Client)
     requires sound(t), shows(t, c),
     ensures ({
         let u = updated(n, t, a, replied(n, h, rtt, at_time)).0;
-        let e = heard(n, t, a, h, rtt, at_time);
+        let e = heard(n, t, a, h, rtt, at_time, u);
         client_can(c, e) && shows(u, client_after(c, e)) && sound(u)
     }),
 {
@@ -162,26 +182,22 @@ proof fn from_member(n: Names, t: Topology, a: Addr, g: Hello)
 }
 
 /// A check that failed, or a server that is no longer what it was.
-pub proof fn failure_is_forgotten(n: Names, t: Topology, a: Addr, f: Failure, c: Client)
-    requires sound(t), shows(t, c),
-    ensures ({
-        let u = updated(n, t, a, failed_server(f)).0;
-        client_can(c, forgot(u)) && shows(u, client_after(c, forgot(u))) && sound(u)
-    }),
+pub proof fn failure_is_forgotten(n: Names, t: Topology, a: Addr, f: Failure, u: Topology, c: Client)
+    requires sound(t), shows(t, c), updates(n, t, a, failed_server(f), u),
+    ensures client_can(c, forgot(u)), shows(u, client_after(c, forgot(u))), sound(u),
 {
-    let u = updated(n, t, a, failed_server(f)).0;
-    forgets(t, u);
+    let v = updated(n, t, a, failed_server(f)).0;
+    forgets(t, v);
+    same_but_blame(v, u);
 }
 
-pub proof fn balancer_is_forgotten(n: Names, t: Topology, a: Addr, c: Client)
-    requires sound(t), shows(t, c),
-    ensures ({
-        let u = updated(n, t, a, balancer()).0;
-        client_can(c, forgot(u)) && shows(u, client_after(c, forgot(u))) && sound(u)
-    }),
+pub proof fn balancer_is_forgotten(n: Names, t: Topology, a: Addr, u: Topology, c: Client)
+    requires sound(t), shows(t, c), updates(n, t, a, balancer(), u),
+    ensures client_can(c, forgot(u)), shows(u, client_after(c, forgot(u))), sound(u),
 {
-    let u = updated(n, t, a, balancer()).0;
-    forgets(t, u);
+    let v = updated(n, t, a, balancer()).0;
+    forgets(t, v);
+    same_but_blame(v, u);
 }
 
 pub proof fn time_is_forgotten(t: Topology, x: ClusterTime, c: Client)
