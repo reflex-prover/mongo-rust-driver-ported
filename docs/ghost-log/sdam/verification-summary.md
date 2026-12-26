@@ -31,4 +31,17 @@ gives it any sequence of messages and selections, and it ensures that the run is
 
 ## Results
 
-Pending.
+Run on 2026-12-25 with Verus 0.2026.12.20.7c69201. The logs are in [evidence/](evidence/). Everything ran on this repository's commit `56391e1`; the next one adds
+the logs and this section.
+
+- `check.sh`: 561 verified, 0 errors; no trusted items.
+- `negative_controls.py`: 121 wrong versions rejected, each with the error it names, and 6 alternative fixes accepted.
+- `diff.sh`: the port and unmodified upstream agree after every step of 20,000 random histories (183,686 steps, 177,386 selections, of which 41,892 had a server to
+  choose). A history ends early where a fix makes the two differ (F1 3,203 times, F2 2,367, F6 622, F7 427), and where upstream's random choice of hosts
+  differs from the port's (352). That choice is not seeded, so these numbers vary a little from run to run.
+- The standard's test files, in `diff.sh`: the port passes 106 files for discovery and 119 for selection and staleness. Upstream fails five of the 106: the ones
+  that it skips itself under RUST-1081 (F1). Not run: 72 files about errors of operations, one file whose options the driver rejects, and the tests of
+  monitoring (`monitoring/`, `unified/`), which is not ported.
+- `port_diff.sh`: 3 functions as upstream, 44 changed, 52 only in the port and 94 not ported; each change is tagged and audited.
+- `recovery.sh`: 13 witnesses behave as described on unmodified upstream, at the pin and at head, and at the pin in a release build.
+- Reflex's `ci_local.sh lint`: passed, with this case mounted.

@@ -1,0 +1,24 @@
+tree 56391e10587772608035e1fe7d7d670cb8d9812d
+mongo @ fcbb705d31df5394f0dd4136de44c9292ded8117
+mongo-head @ 93f49d0384a2cbbf5897b44c71b82cd852640c81
+specifications @ 49d9ac24315a5d4b3d0ab367bdc42b4374dd5e6d
+mongo-access: mongo @ fcbb705d31df5394f0dd4136de44c9292ded8117 and access.rs
+verification results:: 561 verified, 0 errors
+   Compiling mongodb v3.11.0 (WORK/mongo-rust-driver/reflex/cases/mongo-rust-driver-ported/third_party/mongo-access/driver)
+   Compiling sdam-reflex-diff v0.1.0 (WORK/mongo-rust-driver/reflex/cases/mongo-rust-driver-ported/scripts/sdam)
+    Finished `dev` profile [unoptimized] target(s) in 7.45s
+host contract: every character, 200000 strings, 144317 addresses, 16800 random choices
+server-discovery-and-monitoring: 106 files, 188 phases; 72 files with errors of operations not run
+  the driver fails: {
+    "electionId_precedence_setVersion": "maxSetVersion: 2, not 1",
+    "null_election_id": "a:27017 type: \"RSPrimary\", not \"Unknown\"",
+    "set_version_can_rollback": "maxSetVersion: 2, not 1",
+    "setversion_without_electionid": "a:27017 type: \"Unknown\", not \"RSPrimary\"",
+    "use_setversion_without_electionid": "maxSetVersion: 2, not 1",
+}
+server-selection and max-staleness: 119 files, 1 not run (options that the driver rejects)
+20000 histories: 183686 steps, 177386 selections, 41892 of them with a server, 352 ended by a random choice of hosts
+seen: {"LoadBalanced": 5402, "LoadBalancer": 3427, "Mongos": 2759, "RSArbiter": 26645, "RSGhost": 9477, "RSOther": 5580, "RSPrimary": 39422, "RSSecondary": 53105, "ReplicaSetNoPrimary": 88016, "ReplicaSetWithPrimary": 38513, "Sharded": 4561, "Single": 15422, "Standalone": 1280, "Unknown": 352134, "incompatible": 8856}
+ended by a fix: {"F1": 3203, "F2": 2367, "F6": 622, "F7": 427}
+ok
+exit=0 wall=85s

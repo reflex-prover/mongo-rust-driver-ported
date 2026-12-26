@@ -1,0 +1,40 @@
+tree 56391e10587772608035e1fe7d7d670cb8d9812d
+Verus
+  Version: 0.2026.12.20.7c69201
+  Profile: release
+  Platform: linux_x86_64
+  Toolchain: 1.100.1-x86_64-unknown-linux-gnu (overridden by environment variable RUSTUP_TOOLCHAIN)
+
+reflex f8289204f10ff162a80e799eeaf29b798b2d264e
+case 56391e10587772608035e1fe7d7d670cb8d9812d
+verification results:: 561 verified, 0 errors
+1643 functions
+## sdam: 7 steps (vocabulary: inv `::worker::impl&%\d+::inv$`, growth ['log_grows'], send ['sent_gains', 'sent_same'], recv ['recvd_gains', 'recvd_same'])
+
+| step | inv | growth | send | recv | where |
+|---|---|---|---|---|---|
+| `advance_cluster_time` | `inv` | `log_grows` | `sent_gains` | `recvd_gains` | `src/ports/sdam/worker.rs:314` |
+| `handle` | `inv` | `log_grows` | `sent_gains`, `sent_same` | `recvd_gains` | `src/ports/sdam/worker.rs:329` |
+| `mark_server_as_unknown` | `inv` | `log_grows` | `sent_gains` | `recvd_gains` | `src/ports/sdam/worker.rs:281` |
+| `select_server` | `inv` | `log_grows` | `sent_gains` | `recvd_gains` | `src/ports/sdam/worker.rs:419` |
+| `start` | `inv` | `log_grows` | `sent_same` | `recvd_gains` | `src/ports/sdam/worker.rs:364` |
+| `sync_hosts` | `inv` | `log_grows` | `sent_gains` | `recvd_gains` | `src/ports/sdam/worker.rs:298` |
+| `update_server` | `inv` | `log_grows` | `sent_gains` | `recvd_gains` | `src/ports/sdam/worker.rs:262` |
+
+I/O-like definitions the postconditions reach: arrow_Send_0, client_max_wire_version, client_min_wire_version, client_sends, io_ok, io_same, recvd_gains, sends_between, sent_gains, sent_same
+
+step contracts: no new gap (0 listed)
+audit surface matches the index (309 items, 23 roots, 21 entry points, 10 host-trait methods)
+sdam: StateMatch format ok (5 fields: 3 code, 2 replay, 0 mixed)
+| `Client` field | Source | View reads | Tie | Clauses, when, relation |
+|---|---|---|---|---|
+| `is_set` | code | `is_set(self.topology_description@)` | | |
+| `newest` | code | `self.topology_description@.newest` | | |
+| `primaries` | code | `primaries(self.topology_description@)` | | |
+| `trusted` | replay | `self.journal.state().trusted` | `state_match` | `trusted`: every claim that was believed. when: always. relation: the greatest of them is `newest`, which the code has. |
+| `writes` | replay | `self.journal.state().writes` | `state_match` | `writes`: every operation that asked for the primary and got a server. when: always. relation: each got one that was in `primaries` then. |
+trusted manifest ok: 0 trusted items in 0 lines, all listed with a reason
+trusted manifest ok: 0 trusted items in 0 lines, all listed with a reason
+ghost fields: 7 in 1 cases, every one with a kind
+io boundary: 2 record fields, 2 extensions, 2 fresh records, 5 calls of listed crossings, 0 raw hand-overs, 0 row-tagged readings over 1 case(s) (sdam); not yet on IoRec: none; no violation
+exit=0 wall=57s

@@ -1,0 +1,62 @@
+tree 56391e10587772608035e1fe7d7d670cb8d9812d
+mongo @ fcbb705d31df5394f0dd4136de44c9292ded8117
+mongo-head @ 93f49d0384a2cbbf5897b44c71b82cd852640c81
+specifications @ 49d9ac24315a5d4b3d0ab367bdc42b4374dd5e6d
+mongo-access: mongo @ fcbb705d31df5394f0dd4136de44c9292ded8117 and access.rs
+   Compiling mongodb v3.11.0 (WORK/mongo-rust-driver/reflex/cases/mongo-rust-driver-ported/third_party/mongo-access/driver)
+   Compiling sdam-reflex-diff v0.1.0 (WORK/mongo-rust-driver/reflex/cases/mongo-rust-driver-ported/scripts/sdam)
+    Finished `dev` profile [unoptimized] target(s) in 6.42s
+     Running `WORK/mongo-rust-driver/target-rec/debug/recovery`
+the driver, debug: a check fails, and the server comes back: as described
+the driver, debug: a replaced primary comes back: as described
+the driver, debug: a reply or an error older than the last: as described
+the driver, debug: a host name that does not parse: as described
+the driver, debug: a reply of a server that was removed: as described
+the driver, debug: a server too old, then not: as described
+the driver, debug: F1: as described
+the driver, debug: F2: as described
+the driver, debug: F3: as described
+the driver, debug: F4: as described
+the driver, debug: F5: as described
+the driver, debug: F6: as described
+the driver, debug: F7: as described
+ok
+mongo-access: mongo-head @ 93f49d0384a2cbbf5897b44c71b82cd852640c81 and access.rs
+   Compiling mongodb v3.11.0 (WORK/mongo-rust-driver/reflex/cases/mongo-rust-driver-ported/third_party/mongo-access/driver)
+   Compiling sdam-reflex-diff v0.1.0 (WORK/mongo-rust-driver/reflex/cases/mongo-rust-driver-ported/scripts/sdam)
+    Finished `dev` profile [unoptimized] target(s) in 8.80s
+     Running `WORK/mongo-rust-driver/target-rec/debug/recovery`
+the driver, debug: a check fails, and the server comes back: as described
+the driver, debug: a replaced primary comes back: as described
+the driver, debug: a reply or an error older than the last: as described
+the driver, debug: a host name that does not parse: as described
+the driver, debug: a reply of a server that was removed: as described
+the driver, debug: a server too old, then not: as described
+the driver, debug: F1: as described
+the driver, debug: F2: as described
+the driver, debug: F3: as described
+the driver, debug: F4: as described
+the driver, debug: F5: as described
+the driver, debug: F6: as described
+the driver, debug: F7: as described
+ok
+mongo-access: mongo @ fcbb705d31df5394f0dd4136de44c9292ded8117 and access.rs
+   Compiling mongodb v3.11.0 (WORK/mongo-rust-driver/reflex/cases/mongo-rust-driver-ported/third_party/mongo-access/driver)
+   Compiling sdam-reflex-diff v0.1.0 (WORK/mongo-rust-driver/reflex/cases/mongo-rust-driver-ported/scripts/sdam)
+    Finished `release` profile [optimized] target(s) in 34.22s
+     Running `WORK/mongo-rust-driver/target-rec/release/recovery`
+the driver, release: a check fails, and the server comes back: as described
+the driver, release: a replaced primary comes back: as described
+the driver, release: a reply or an error older than the last: as described
+the driver, release: a host name that does not parse: as described
+the driver, release: a reply of a server that was removed: as described
+the driver, release: a server too old, then not: as described
+the driver, release: F1: as described
+the driver, release: F2: as described
+the driver, release: F3: as described
+the driver, release: F4: as described
+the driver, release: F5: as described
+the driver, release: F6: as described
+the driver, release: F7: as described
+ok
+exit=0 wall=213s

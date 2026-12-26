@@ -1,0 +1,4135 @@
+tree 56391e10587772608035e1fe7d7d670cb8d9812d
+Verus
+  Version: 0.2026.12.20.7c69201
+  Profile: release
+  Platform: linux_x86_64
+  Toolchain: 1.100.1-x86_64-unknown-linux-gnu (overridden by environment variable RUSTUP_TOOLCHAIN)
+reflex f8289204f10ff162a80e799eeaf29b798b2d264e
+case 56391e10587772608035e1fe7d7d670cb8d9812d
+
+=== a reply changes the description, and nothing is recorded
+(verified only ports::sdam::worker)
+--- src/ports/sdam/worker.rs
+-        self.journal.hear(Ghost(heard(self.host.names(), was.topology_description@, at, hello, average_rtt.nanos as nat, updated)));
+
++
+exit 1
+note: verifying module ports::sdam::worker
+
+note: verifying module ports::sdam::worker, function sdam_harness::ports::sdam::worker::Worker::start
+
+error: precondition not satisfied
+   --> cases/mongo-rust-driver-ported/src/ports/sdam/worker.rs:275:9
+    |
+213 | /             match event(was.fixed(), was.topology_description@, op, old(self).topology_description@) {
+214 | |                 Some(e) => old(self).journal.did(was.journal, e),
+215 | |                 None => old(self).journal == was.journal,
+216 | |             },
+    | |_____________- failed precondition
+...
+275 |           self.close(Ghost(was), Ghost(hello_op(was.host.names(), address@, hello, average_rtt, updated)));
+    |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+verification results:: 11 verified, 1 errors (partial verification with `--verify-*`)
+error: aborting due to 1 previous error
+
+
+=== a server is handed out for an operation with no record
+(verified only ports::sdam::worker)
+--- src/ports/sdam/worker.rs
+-            self.journal.hand_out(Ghost(e));
+
++
+exit 1
+note: verifying module ports::sdam::worker
+
+note: verifying module ports::sdam::worker, function sdam_harness::ports::sdam::worker::Worker::start
+
+error: precondition not satisfied
+   --> cases/mongo-rust-driver-ported/src/ports/sdam/worker.rs:444:9
+    |
+213 | /             match event(was.fixed(), was.topology_description@, op, old(self).topology_description@) {
+214 | |                 Some(e) => old(self).journal.did(was.journal, e),
+215 | |                 None => old(self).journal == was.journal,
+216 | |             },
+    | |_____________- failed precondition
+...
+444 |           self.close(Ghost(was), Ghost(op));
+    |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+verification results:: 11 verified, 1 errors (partial verification with `--verify-*`)
+error: aborting due to 1 previous error
+
+
+=== a write is recorded as sent to another server
+(verified only ports::sdam::worker)
+--- src/ports/sdam/worker.rs
+-            let ghost e = if used@ == sel::for_write() { Event::Write { to: a } } else
++            let ghost e = if used@ == sel::for_write() { Event::Write { to: arbitrary() } } else
+exit 1
+note: verifying module ports::sdam::worker
+
+note: verifying module ports::sdam::worker, function sdam_harness::ports::sdam::worker::Worker::start
+
+error: precondition not satisfied
+   --> cases/mongo-rust-driver-ported/src/ports/sdam/worker.rs:445:9
+    |
+213 | /             match event(was.fixed(), was.topology_description@, op, old(self).topology_description@) {
+214 | |                 Some(e) => old(self).journal.did(was.journal, e),
+215 | |                 None => old(self).journal == was.journal,
+216 | |             },
+    | |_____________- failed precondition
+...
+445 |           self.close(Ghost(was), Ghost(op));
+    |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: precondition not satisfied
+   --> cases/mongo-rust-driver-ported/src/ports/sdam/worker.rs:443:13
+    |
+443 |             self.journal.hand_out(Ghost(e));
+    |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+   ::: cases/mongo-rust-driver-ported/src/ports/sdam/journal.rs:95:35
+    |
+ 95 |         requires old(self).inv(), client_can(old(self).state(), e), e is Write || e is Read,
+    |                                   -------------------------------- failed precondition
+
+note: function body check: not all errors may have been reported; rerun with a higher value for --multiple-errors to find other potential errors in this function
+   --> cases/mongo-rust-driver-ported/src/ports/sdam/worker.rs:419:5
+    |
+419 |     pub fn select_server<'a, S: ServerHandle, P: Predicate>(&mut self, criteria: Option<&SelectionCriteria<P>>, servers: &'a AddressMap<S>, deprioritized: Option<&Vec<ServerAddress>>) -> (r: Result<Option<SelectedServer<'a, S>>, SelectionError>)
+    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+verification results:: 11 verified, 1 errors (partial verification with `--verify-*`)
+error: aborting due to 2 previous errors
+
+
+=== a write is recorded as a read
+(verified only ports::sdam::worker)
+--- src/ports/sdam/worker.rs
+-let ghost e = if used@ == sel::for_write() {
++let ghost e = if false {
+exit 1
+note: verifying module ports::sdam::worker
+
+note: verifying module ports::sdam::worker, function sdam_harness::ports::sdam::worker::Worker::start
+
+error: precondition not satisfied
+   --> cases/mongo-rust-driver-ported/src/ports/sdam/worker.rs:445:9
+    |
+213 | /             match event(was.fixed(), was.topology_description@, op, old(self).topology_description@) {
+214 | |                 Some(e) => old(self).journal.did(was.journal, e),
+215 | |                 None => old(self).journal == was.journal,
+216 | |             },
+    | |_____________- failed precondition
+...
+445 |           self.close(Ghost(was), Ghost(op));
+    |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+verification results:: 11 verified, 1 errors (partial verification with `--verify-*`)
+error: aborting due to 1 previous error
+
+
+=== the log says a reply came in, and nothing crossed
+(verified only ports::sdam::journal)
+--- src/ports/sdam/journal.rs
+-if gained(e).len() > 0 { self.input.borrow_mut().cross(gained(e)); } else
++if false {} else
+exit 1
+note: verifying module ports::sdam::journal
+
+error: assertion failed
+   --> cases/mongo-rust-driver-ported/src/ports/sdam/journal.rs:117:39
+    |
+117 |             if false {} else { assert(old(self).received@@ + gained(e) =~= old(self).received@@); }
+    |                                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ assertion failed
+
+verification results:: 6 verified, 1 errors (partial verification with `--verify-*`)
+error: aborting due to 1 previous error
+
+
+=== the log says an operation went out, and nothing crossed
+(verified only ports::sdam::journal)
+--- src/ports/sdam/journal.rs
+-if client_sends(e).len() > 0 { self.output.borrow_mut().cross(client_sends(e)); } else
++if false {} else
+exit 1
+note: verifying module ports::sdam::journal
+
+error: assertion failed
+   --> cases/mongo-rust-driver-ported/src/ports/sdam/journal.rs:118:39
+    |
+118 |             if false {} else { assert(old(self).sent@@ + client_sends(e) =~= old(self).sent@@); }
+    |                                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ assertion failed
+
+verification results:: 6 verified, 1 errors (partial verification with `--verify-*`)
+error: aborting due to 1 previous error
+
+
+=== a message is recorded as sent, and the log has none
+(verified only ports::sdam::journal)
+--- src/ports/sdam/journal.rs
+-        g.send(0, m);
+        sent.push(m);
+
++        sent.push(m);
+
+exit 1
+note: verifying module ports::sdam::journal
+
+error: assertion failed
+   --> cases/mongo-rust-driver-ported/src/ports/sdam/journal.rs:197:12
+    |
+197 |     assert(seg_sends::<P>(l3) =~= perm.sends);
+    |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ assertion failed
+
+verification results:: 6 verified, 1 errors (partial verification with `--verify-*`)
+error: aborting due to 1 previous error
+
+
+=== a message is recorded twice
+(verified only ports::sdam::journal)
+--- src/ports/sdam/journal.rs
+-        g.send(0, m);
+        sent.push(m);
+
++        g.send(0, m);
+        sent.push(m);
+        sent.push(m);
+
+exit 1
+note: verifying module ports::sdam::journal
+
+error: assertion failed
+   --> cases/mongo-rust-driver-ported/src/ports/sdam/journal.rs:195:12
+    |
+195 |     assert(sent@ =~= old(sent)@ + out);
+    |            ^^^^^^^^^^^^^^^^^^^^^^^^^^ assertion failed
+
+verification results:: 6 verified, 1 errors (partial verification with `--verify-*`)
+error: aborting due to 1 previous error
+
+
+=== an action is closed without its state
+(verified only ports::sdam::journal)
+--- src/ports/sdam/journal.rs
+-    g.set_next((), t);
+
++
+exit 1
+note: verifying module ports::sdam::journal
+
+note: function body check: not all errors may have been reported; rerun with a higher value for --multiple-errors to find other potential errors in this function
+   --> cases/mongo-rust-driver-ported/src/ports/sdam/journal.rs:132:7
+    |
+132 | proof fn record(tracked g: &mut GLog<P>, tracked received: &mut GHist<Msg>, tracked sent: &mut GHist<Msg>, e: Event)
+    |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: assertion failed
+   --> cases/mongo-rust-driver-ported/src/ports/sdam/journal.rs:206:20
+    |
+206 |             assert(l3[l.len() as int] == x && l3[l.len() as int + 1] == set);
+    |                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ assertion failed
+
+error: precondition not satisfied
+   --> cases/mongo-rust-driver-ported/src/ports/sdam/journal.rs:213:5
+    |
+213 |     g.close_done();
+    |     ^^^^^^^^^^^^^^
+    |
+   ::: cases/mongo-rust-driver-ported/src/protocol/../../../../src/protocol/ghost_log_handle.rs:400:13
+    |
+400 |             old(self).owed() == Some(Seq::<(P::Field, P::Value)>::empty()),
+    |             -------------------------------------------------------------- failed precondition
+
+verification results:: 6 verified, 1 errors (partial verification with `--verify-*`)
+error: aborting due to 2 previous errors
+
+
+=== a write does not ask for the primary
+--- src/ports/sdam/worker.rs
+-Some(if criteria == sel::for_write() { Event::Write
++Some(if false { Event::Write
+exit 1
+error: postcondition not satisfied
+   --> cases/mongo-rust-driver-ported/src/ports/sdam/published.rs:202:9
+    |
+197 | pub proof fn events_fixed(f: Fixed, t: Topology, u: Topology, a: Addr, h: Hello, rtt: nat, at: int, e: sp::Failure, c: Criteria, avoid: Set<Addr>, servers: Set<Addr>)
+    | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- at the end of the function body
+...
+202 |         event(f, t, Op::Select { criteria: sel::for_write(), avoid, servers, choice: Choice::Server(a) }, u) == Some(Event::Write { to: a }),
+    |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ failed this postcondition
+
+error: precondition not satisfied
+   --> cases/mongo-rust-driver-ported/src/ports/sdam/worker.rs:445:9
+    |
+213 | /             match event(was.fixed(), was.topology_description@, op, old(self).topology_description@) {
+214 | |                 Some(e) => old(self).journal.did(was.journal, e),
+215 | |                 None => old(self).journal == was.journal,
+216 | |             },
+    | |_____________- failed precondition
+...
+445 |           self.close(Ghost(was), Ghost(op));
+    |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+verification results:: 559 verified, 2 errors
+error: aborting due to 2 previous errors
+
+
+=== a check is dated by no clock
+(verified only ports::sdam::server)
+--- src/ports/sdam/server.rs
+-        description.average_round_trip_time = Some(average_rtt);
+        description.last_update_time = Some(host.now());
+
++        description.average_round_trip_time = Some(average_rtt);
+        description.last_update_time = Some(0);
+
+exit 1
+note: verifying module ports::sdam::server
+
+error: postcondition not satisfied
+   --> cases/mongo-rust-driver-ported/src/ports/sdam/server.rs:90:111
+    |
+ 90 | ...       r@.updated is Some, r@ == replied(host.names(), reply@, average_rtt.nanos as nat, r@.updated->0), (host.clock())(r@.updated->0),
+    |                                                                                                             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ failed this postcondition
+...
+113 | ...   description
+    |       ----------- at the end of the function body
+
+verification results:: 29 verified, 1 errors (partial verification with `--verify-*`)
+error: aborting due to 1 previous error
+
+
+=== the history lets a check be dated by no clock
+--- src/ports/sdam/worker.rs
+-=> (f.clock)(updated) && u ==
++=> u ==
+exit 1
+error: postcondition not satisfied
+   --> cases/mongo-rust-driver-ported/src/ports/sdam/published.rs:171:9
+    |
+167 | pub proof fn operations_fixed(f: Fixed, t: Topology, u: Topology, s: sp::Settings, a: Addr, h: Hello, rtt: nat, at: int, e: sp::Failure, hosts: Set<Addr>, c: crate::protocol::Sdam::hello::ClusterTime)
+    | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- at the end of the function body
+...
+171 |         does(f, t, Op::Hello { at: a, hello: h, rtt, updated: at }, u) == ((f.clock)(at) && u == sp::updated(f.names, t, a, sp::replied(f.names, h, rtt, at)).0),
+    |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ failed this postcondition
+
+verification results:: 560 verified, 1 errors
+error: aborting due to 1 previous error
+
+
+=== an incompatible server is blamed for a version it did not report
+(verified only ports::sdam::server)
+--- src/ports/sdam/server.rs
+-CompatibilityError::ServerTooNew { min_wire_version: hello_min_wire_version }
++CompatibilityError::ServerTooNew { min_wire_version: i32::MAX }
+exit 1
+note: verifying module ports::sdam::server
+
+error: postcondition not satisfied
+   --> cases/mongo-rust-driver-ported/src/ports/sdam/server.rs:135:58
+    |
+135 |         ensures r is Some == server_incompatible(self@), r matches Some(e) ==> is_why(self@, e),
+    |                                                          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ failed this postcondition
+...
+141 |                 return Some(CompatibilityError::ServerTooNew { min_wire_version: i32::MAX });
+    |                 ---------------------------------------------------------------------------- at this exit
+
+verification results:: 29 verified, 1 errors (partial verification with `--verify-*`)
+error: aborting due to 1 previous error
+
+
+=== the start may add any server as the load balancer
+--- src/ports/sdam/worker.rs
+-    &&& h.len() == 2 ==> h[1].0 == (Op::Balancer { at: lowered(n, o.hosts@[0]@) })
+
++
+exit 1
+error: postcondition not satisfied
+   --> cases/mongo-rust-driver-ported/src/ports/sdam/published.rs:239:9
+    |
+237 |   pub proof fn start_fixed<H: Host>(host: H, o: ClientOptions, h: Seq<(Op, Topology)>)
+    |   ------------------------------------------------------------------------------------ at the end of the function body
+238 |       ensures
+239 | /         opened(host.names(), &o, h) == (h[0].0 == (Op::Start { settings: o@ }) && if o.load_balanced == Some(true) && o.hosts@.le...
+240 | |             h.len() == 2 && h[1].0 == (Op::Balancer { at: sp::lowered(host.names(), o.hosts@[0]@) })
+241 | |         } else { h.len() == 1 }),
+    | |________________________________^ failed this postcondition
+
+note: recommendation not met
+   --> cases/mongo-rust-driver-ported/src/ports/sdam/published.rs:239:41
+    |
+239 | ...   opened(host.names(), &o, h) == (h[0].0 == (Op::Start { settings: o@ }) && if o.load_balanced == Some(true) && o.hosts@.len() ...
+    |                                       ^^^^
+    |
+   --> seq.rs:980:12
+    |
+    = note: recommendation not met
+
+verification results:: 560 verified, 1 errors
+error: aborting due to 1 previous error
+
+
+=== a failed check is recorded as nothing
+(verified only ports::sdam::worker)
+--- src/ports/sdam/worker.rs
+-        self.journal.note(Ghost(forgot(self.topology_description@)));
+        self.close(Ghost(was), Ghost(Op::Failed { at, failure: error@ }));
+
++        self.close(Ghost(was), Ghost(Op::Failed { at, failure: error@ }));
+
+exit 1
+note: verifying module ports::sdam::worker
+
+note: verifying module ports::sdam::worker, function sdam_harness::ports::sdam::worker::Worker::start
+
+error: precondition not satisfied
+   --> cases/mongo-rust-driver-ported/src/ports/sdam/worker.rs:292:9
+    |
+213 | /             match event(was.fixed(), was.topology_description@, op, old(self).topology_description@) {
+214 | |                 Some(e) => old(self).journal.did(was.journal, e),
+215 | |                 None => old(self).journal == was.journal,
+216 | |             },
+    | |_____________- failed precondition
+...
+292 |           self.close(Ghost(was), Ghost(Op::Failed { at, failure: error@ }));
+    |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+verification results:: 11 verified, 1 errors (partial verification with `--verify-*`)
+error: aborting due to 1 previous error
+
+
+=== an operation is done and is not in the history
+(verified only ports::sdam::worker)
+--- src/ports/sdam/worker.rs
+-            self.history.borrow_mut().push((op, self.topology_description@));
+
++
+exit 1
+note: verifying module ports::sdam::worker
+
+note: verifying module ports::sdam::worker, function sdam_harness::ports::sdam::worker::Worker::start
+
+error: postcondition not satisfied
+   --> cases/mongo-rust-driver-ported/src/ports/sdam/worker.rs:217:17
+    |
+217 |           ensures self.did(&was, op), self.topology_description == old(self).topology_description, self.journal == old(self).journal,
+    |                   ^^^^^^^^^^^^^^^^^^ failed this postcondition
+218 | /     {
+219 | |         proof {
+220 | |             lemma_longer(self.fixed(), was.history@@, op, self.topology_description@);
+221 | |         }
+222 | |     }
+    | |_____- at the end of the function body
+
+verification results:: 11 verified, 1 errors (partial verification with `--verify-*`)
+error: aborting due to 1 previous error
+
+
+=== a reply is dropped
+(verified only ports::sdam::worker)
+--- src/ports/sdam/worker.rs
+-        let _ = self.topology_description.update(&self.host, sd);
+
++
+exit 1
+note: verifying module ports::sdam::worker
+
+note: verifying module ports::sdam::worker, function sdam_harness::ports::sdam::worker::Worker::start
+
+error: precondition not satisfied
+   --> cases/mongo-rust-driver-ported/src/ports/sdam/worker.rs:275:9
+    |
+211 |             does(was.fixed(), was.topology_description@, op, old(self).topology_description@),
+    |             --------------------------------------------------------------------------------- failed precondition
+...
+275 |         self.close(Ghost(was), Ghost(hello_op(was.host.names(), address@, hello, average_rtt, updated)));
+    |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+verification results:: 11 verified, 1 errors (partial verification with `--verify-*`)
+error: aborting due to 1 previous error
+
+
+=== a failed check is dropped
+(verified only ports::sdam::worker)
+--- src/ports/sdam/worker.rs
+-        let _ = self.topology_description.update(&self.host, description);
+
++
+exit 1
+note: verifying module ports::sdam::worker
+
+note: verifying module ports::sdam::worker, function sdam_harness::ports::sdam::worker::Worker::start
+
+error: precondition not satisfied
+   --> cases/mongo-rust-driver-ported/src/ports/sdam/worker.rs:292:9
+    |
+211 |             does(was.fixed(), was.topology_description@, op, old(self).topology_description@),
+    |             --------------------------------------------------------------------------------- failed precondition
+...
+292 |         self.close(Ghost(was), Ghost(Op::Failed { at, failure: error@ }));
+    |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+verification results:: 11 verified, 1 errors (partial verification with `--verify-*`)
+error: aborting due to 1 previous error
+
+
+=== a cluster time is dropped
+(verified only ports::sdam::worker)
+--- src/ports/sdam/worker.rs
+-                self.advance_cluster_time(&to);
+
++
+exit 1
+note: verifying module ports::sdam::worker
+
+note: verifying module ports::sdam::worker, function sdam_harness::ports::sdam::worker::Worker::start
+
+error: postcondition not satisfied
+   --> cases/mongo-rust-driver-ported/src/ports/sdam/worker.rs:332:25
+    |
+332 |               self.inv(), log_grows(old(self).journal.log@@, self.journal.log@@),
+    |                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ failed this postcondition
+...
+338 | /         match message {
+339 | |             UpdateMessage::AdvanceClusterTime(to) => {
+340 | |                 proof { assert(m.is(n, Op::ClusterTime { time: to@ })); }
+...   |
+357 | |         }
+    | |_________- at the end of the function body
+
+error: postcondition not satisfied
+   --> cases/mongo-rust-driver-ported/src/ports/sdam/worker.rs:333:13
+    |
+333 |               exists|op: Op| #[trigger] message.is(old(self).host.names(), op) && self.did(old(self), op),
+    |               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ failed this postcondition
+...
+338 | /         match message {
+339 | |             UpdateMessage::AdvanceClusterTime(to) => {
+340 | |                 proof { assert(m.is(n, Op::ClusterTime { time: to@ })); }
+...   |
+357 | |         }
+    | |_________- at the end of the function body
+
+note: function body check: not all errors may have been reported; rerun with a higher value for --multiple-errors to find other potential errors in this function
+   --> cases/mongo-rust-driver-ported/src/ports/sdam/worker.rs:329:5
+    |
+329 |     pub fn handle(&mut self, message: UpdateMessage)
+    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+verification results:: 11 verified, 1 errors (partial verification with `--verify-*`)
+error: aborting due to 2 previous errors
+
+
+=== a list of hosts is dropped
+(verified only ports::sdam::worker)
+--- src/ports/sdam/worker.rs
+-                self.sync_hosts(hosts);
+
++
+exit 1
+note: verifying module ports::sdam::worker
+
+note: verifying module ports::sdam::worker, function sdam_harness::ports::sdam::worker::Worker::start
+
+error: postcondition not satisfied
+   --> cases/mongo-rust-driver-ported/src/ports/sdam/worker.rs:332:25
+    |
+332 |               self.inv(), log_grows(old(self).journal.log@@, self.journal.log@@),
+    |                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ failed this postcondition
+...
+338 | /         match message {
+339 | |             UpdateMessage::AdvanceClusterTime(to) => {
+340 | |                 self.advance_cluster_time(&to);
+341 | |                 proof { assert(m.is(n, Op::ClusterTime { time: to@ })); }
+...   |
+357 | |         }
+    | |_________- at the end of the function body
+
+error: postcondition not satisfied
+   --> cases/mongo-rust-driver-ported/src/ports/sdam/worker.rs:333:13
+    |
+333 |               exists|op: Op| #[trigger] message.is(old(self).host.names(), op) && self.did(old(self), op),
+    |               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ failed this postcondition
+...
+338 | /         match message {
+339 | |             UpdateMessage::AdvanceClusterTime(to) => {
+340 | |                 self.advance_cluster_time(&to);
+341 | |                 proof { assert(m.is(n, Op::ClusterTime { time: to@ })); }
+...   |
+357 | |         }
+    | |_________- at the end of the function body
+
+note: function body check: not all errors may have been reported; rerun with a higher value for --multiple-errors to find other potential errors in this function
+   --> cases/mongo-rust-driver-ported/src/ports/sdam/worker.rs:329:5
+    |
+329 |     pub fn handle(&mut self, message: UpdateMessage)
+    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+verification results:: 11 verified, 1 errors (partial verification with `--verify-*`)
+error: aborting due to 2 previous errors
+
+
+=== an equal tuple is stale
+(verified only ports::sdam::topology)
+--- src/ports/sdam/topology.rs
+-server_election_id.compare(&topology_max_election_id).0),
++!topology_max_election_id.compare(&server_election_id).0),
+exit 1
+note: verifying module ports::sdam::topology
+
+note: verifying module ports::sdam::topology, function sdam_harness::ports::sdam::topology::TopologyDescription::act
+
+note: verifying module ports::sdam::topology, function sdam_harness::ports::sdam::topology::TopologyDescription::update
+
+error: postcondition not satisfied
+   --> cases/mongo-rust-driver-ported/src/ports/sdam/topology.rs:667:17
+    |
+667 |           ensures r == Ok::<bool, Error>(stale(claim, self@.newest)),
+    |                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ failed this postcondition
+...
+678 | /         Ok(match (server_set_version, server_election_id, self.max_set_version, self.max_election_id) {
+679 | |             (Some(server_set_version), Some(server_election_id), Some(topology_max_set_version), Some(topology_max_election_id)) =>
+680 | |                 topology_max_set_version > server_set_version
+681 | |                     || (topology_max_set_version == server_set_version && !topology_max_election_id.compare(&server_election_id).0),
+682 | |             _ => false,
+683 | |         })
+    | |__________- at the end of the function body
+
+verification results:: 41 verified, 1 errors (partial verification with `--verify-*`)
+error: aborting due to 1 previous error
+
+
+=== before 6.0 the election goes first
+(verified only ports::sdam::topology)
+--- src/ports/sdam/topology.rs
+-topology_max_set_version > server_set_version
+                    || (topology_max_set_version == server_set_version && server_election_id.compare(&topology_max_election_id).0),
++server_election_id.compare(&topology_max_election_id).0,
+exit 1
+note: verifying module ports::sdam::topology
+
+note: verifying module ports::sdam::topology, function sdam_harness::ports::sdam::topology::TopologyDescription::act
+
+note: verifying module ports::sdam::topology, function sdam_harness::ports::sdam::topology::TopologyDescription::update
+
+error: postcondition not satisfied
+   --> cases/mongo-rust-driver-ported/src/ports/sdam/topology.rs:667:17
+    |
+667 |           ensures r == Ok::<bool, Error>(stale(claim, self@.newest)),
+    |                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ failed this postcondition
+...
+678 | /         Ok(match (server_set_version, server_election_id, self.max_set_version, self.max_election_id) {
+679 | |             (Some(server_set_version), Some(server_election_id), Some(topology_max_set_version), Some(topology_max_election_id)) =>
+680 | |                 server_election_id.compare(&topology_max_election_id).0,
+681 | |             _ => false,
+682 | |         })
+    | |__________- at the end of the function body
+
+verification results:: 41 verified, 1 errors (partial verification with `--verify-*`)
+error: aborting due to 1 previous error
+
+
+=== no primary is ever stale
+(verified only ports::sdam::topology)
+--- src/ports/sdam/topology.rs
+-if self.is_stale_primary(server_description, Ghost(claim))? {
++if self.is_stale_primary(server_description, Ghost(claim))? && false {
+exit 1
+note: verifying module ports::sdam::topology
+
+note: verifying module ports::sdam::topology, function sdam_harness::ports::sdam::topology::TopologyDescription::act
+
+note: verifying module ports::sdam::topology, function sdam_harness::ports::sdam::topology::TopologyDescription::update
+
+error: postcondition not satisfied
+   --> cases/mongo-rust-driver-ported/src/ports/sdam/topology.rs:631:13
+    |
+631 |               self@ == sp::update_rs_from_primary(host.names(), old(self)@, server_description.address@, hello_of(server_description@)->0).0,
+    |               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ failed this postcondition
+632 |               r is Ok == sp::update_rs_from_primary(host.names(), old(self)@, server_description.address@, hello_of(server_description@)->0).1,
+633 | /     {
+634 | |         hide(stale); hide(newer); hide(sp::invalidate_others); hide(sp::check_if_has_primary); hide(sp::keep_only); hide(sp::add_new); hide(s...
+635 | |         let ghost n = host.names();
+636 | |         let ghost a = server_description.address@;
+...   |
+660 | |         self.adopt_members(host, server_description)
+661 | |     }
+    | |_____- at the end of the function body
+
+error: postcondition not satisfied
+   --> cases/mongo-rust-driver-ported/src/ports/sdam/topology.rs:632:13
+    |
+632 |               r is Ok == sp::update_rs_from_primary(host.names(), old(self)@, server_description.address@, hello_of(server_description@)->0).1,
+    |               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ failed this postcondition
+633 | /     {
+634 | |         hide(stale); hide(newer); hide(sp::invalidate_others); hide(sp::check_if_has_primary); hide(sp::keep_only); hide(sp::add_new); hide(sp:...
+635 | |         let ghost n = host.names();
+636 | |         let ghost a = server_description.address@;
+...   |
+660 | |         self.adopt_members(host, server_description)
+661 | |     }
+    | |_____- at the end of the function body
+
+note: function body check: not all errors may have been reported; rerun with a higher value for --multiple-errors to find other potential errors in this function
+   --> cases/mongo-rust-driver-ported/src/ports/sdam/topology.rs:625:5
+    |
+625 |     fn update_rs_from_primary_server<H: Host>(&mut self, host: &H, server_description: &ServerDescription) -> (r: Result<(), Error>)
+    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+verification results:: 41 verified, 1 errors (partial verification with `--verify-*`)
+error: aborting due to 2 previous errors
+
+
+=== a stale primary's tuple is taken
+(verified only ports::sdam::topology)
+--- src/ports/sdam/topology.rs
+-            // Stale primary.
+
++            // Stale primary.
+            self.take_newest(server_description, Ghost(claim))?;
+
+exit 1
+note: verifying module ports::sdam::topology
+
+note: verifying module ports::sdam::topology, function sdam_harness::ports::sdam::topology::TopologyDescription::act
+
+note: verifying module ports::sdam::topology, function sdam_harness::ports::sdam::topology::TopologyDescription::update
+
+error: postcondition not satisfied
+   --> cases/mongo-rust-driver-ported/src/ports/sdam/topology.rs:631:13
+    |
+631 | ...   self@ == sp::update_rs_from_primary(host.names(), old(self)@, server_description.address@, hello_of(server_description@)->0).0,
+    |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ failed this postcondition
+...
+657 | ...   return Ok(());
+    |       ------------- at this exit
+
+verification results:: 41 verified, 1 errors (partial verification with `--verify-*`)
+error: aborting due to 1 previous error
+
+
+=== maxSetVersion goes down
+(verified only ports::sdam::topology)
+--- src/ports/sdam/topology.rs
+-            if lower(self.max_set_version, server_set_version) {
++            if server_set_version.is_some() {
+exit 1
+note: verifying module ports::sdam::topology
+
+note: verifying module ports::sdam::topology, function sdam_harness::ports::sdam::topology::TopologyDescription::act
+
+note: verifying module ports::sdam::topology, function sdam_harness::ports::sdam::topology::TopologyDescription::update
+
+error: postcondition not satisfied
+   --> cases/mongo-rust-driver-ported/src/ports/sdam/topology.rs:691:22
+    |
+691 | ...       r is Ok, self@ == (Topology { newest: newer(claim, old(self)@.newest), ..old(self)@ }), self.servers == old(self).servers...
+    |                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ failed this postcondition
+...
+708 | ...   Ok(())
+    |       ------ at the end of the function body
+
+verification results:: 41 verified, 1 errors (partial verification with `--verify-*`)
+error: aborting due to 1 previous error
+
+
+=== maxElectionId is taken without a setVersion
+(verified only ports::sdam::topology)
+--- src/ports/sdam/topology.rs
+-if server_set_version.is_some() && server_election_id.is_some() {
++if server_election_id.is_some() {
+exit 1
+note: verifying module ports::sdam::topology
+
+note: verifying module ports::sdam::topology, function sdam_harness::ports::sdam::topology::TopologyDescription::act
+
+note: verifying module ports::sdam::topology, function sdam_harness::ports::sdam::topology::TopologyDescription::update
+
+error: postcondition not satisfied
+   --> cases/mongo-rust-driver-ported/src/ports/sdam/topology.rs:691:22
+    |
+691 | ...       r is Ok, self@ == (Topology { newest: newer(claim, old(self)@.newest), ..old(self)@ }), self.servers == old(self).servers...
+    |                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ failed this postcondition
+...
+708 | ...   Ok(())
+    |       ------ at the end of the function body
+
+verification results:: 41 verified, 1 errors (partial verification with `--verify-*`)
+error: aborting due to 1 previous error
+
+
+=== a server is of version 6.0 from wire version 21 on
+(verified only ports::sdam::topology)
+--- src/ports/sdam/topology.rs
+-        if max_wire_version >= 17 {
+            // [fix F1] both are taken
+
++        if max_wire_version >= 21 {
+            // [fix F1] both are taken
+
+exit 1
+note: verifying module ports::sdam::topology
+
+note: verifying module ports::sdam::topology, function sdam_harness::ports::sdam::topology::TopologyDescription::act
+
+note: verifying module ports::sdam::topology, function sdam_harness::ports::sdam::topology::TopologyDescription::update
+
+error: postcondition not satisfied
+   --> cases/mongo-rust-driver-ported/src/ports/sdam/topology.rs:691:22
+    |
+691 | ...       r is Ok, self@ == (Topology { newest: newer(claim, old(self)@.newest), ..old(self)@ }), self.servers == old(self).servers...
+    |                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ failed this postcondition
+...
+708 | ...   Ok(())
+    |       ------ at the end of the function body
+
+verification results:: 41 verified, 1 errors (partial verification with `--verify-*`)
+error: aborting due to 1 previous error
+
+
+=== a stale primary stays the primary
+(verified only ports::sdam::topology)
+--- src/ports/sdam/topology.rs
+-            self.put(description);
+            self.record_primary_state();
+            return Ok(());
+
++            self.record_primary_state();
+            return Ok(());
+
+exit 1
+note: verifying module ports::sdam::topology
+
+note: verifying module ports::sdam::topology, function sdam_harness::ports::sdam::topology::TopologyDescription::act
+
+note: verifying module ports::sdam::topology, function sdam_harness::ports::sdam::topology::TopologyDescription::update
+
+error: postcondition not satisfied
+   --> cases/mongo-rust-driver-ported/src/ports/sdam/topology.rs:631:13
+    |
+631 | ...   self@ == sp::update_rs_from_primary(host.names(), old(self)@, server_description.address@, hello_of(server_description@)->0).0,
+    |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ failed this postcondition
+...
+655 | ...   return Ok(());
+    |       ------------- at this exit
+
+verification results:: 41 verified, 1 errors (partial verification with `--verify-*`)
+error: aborting due to 1 previous error
+
+
+=== the primary before stays one
+(verified only ports::sdam::topology)
+--- src/ports/sdam/topology.rs
+-        self.invalidate_others(host, &addresses, &server_description.address);
+
++
+exit 1
+note: verifying module ports::sdam::topology
+
+note: verifying module ports::sdam::topology, function sdam_harness::ports::sdam::topology::TopologyDescription::act
+
+note: verifying module ports::sdam::topology, function sdam_harness::ports::sdam::topology::TopologyDescription::update
+
+note: function body check: not all errors may have been reported; rerun with a higher value for --multiple-errors to find other potential errors in this function
+   --> cases/mongo-rust-driver-ported/src/ports/sdam/topology.rs:713:5
+    |
+713 |     fn adopt_members<H: Host>(&mut self, host: &H, server_description: &ServerDescription) -> (r: Result<(), Error>)
+    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: postcondition not satisfied
+   --> cases/mongo-rust-driver-ported/src/ports/sdam/topology.rs:717:13
+    |
+717 | /             ({
+718 | |                 let h = hello_of(server_description@)->0;
+719 | |                 let t = sp::invalidate_others(old(self)@, server_description.address@);
+720 | |                 let l = sp::listed_servers(host.names(), h);
+721 | |                 &&& r is Ok == sp::names_parse(host.names(), h)
+722 | |                 &&& self@ == if r is Ok { sp::check_if_has_primary(sp::keep_only(sp::add_new(t, l), l)) } else { t }
+723 | |             }),
+    | |______________^ failed this postcondition
+...
+727 |           let known_hosts = server_description.known_hosts(host)?;
+    |                                                                 - at this exit
+
+error: postcondition not satisfied
+   --> cases/mongo-rust-driver-ported/src/ports/sdam/topology.rs:717:13
+    |
+717 | /             ({
+718 | |                 let h = hello_of(server_description@)->0;
+719 | |                 let t = sp::invalidate_others(old(self)@, server_description.address@);
+720 | |                 let l = sp::listed_servers(host.names(), h);
+721 | |                 &&& r is Ok == sp::names_parse(host.names(), h)
+722 | |                 &&& self@ == if r is Ok { sp::check_if_has_primary(sp::keep_only(sp::add_new(t, l), l)) } else { t }
+723 | |             }),
+    | |______________^ failed this postcondition
+724 | /     {
+725 | |         let addresses = self.servers.addresses();
+726 | |
+727 | |         let known_hosts = server_description.known_hosts(host)?;
+...   |
+737 | |         Ok(())
+738 | |     }
+    | |_____- at the end of the function body
+
+verification results:: 41 verified, 1 errors (partial verification with `--verify-*`)
+error: aborting due to 2 previous errors
+
+
+=== a primary of another set stays listed
+(verified only ports::sdam::topology)
+--- src/ports/sdam/topology.rs
+-        } else if !same_text(&self.set_name, &server_set_name) {
+            self.remove(&server_description.address);
+            self.record_primary_state();
+
+            return Ok(());
+        }
+        let ghost t1
++        } else if !same_text(&self.set_name, &server_set_name) {
+            self.record_primary_state();
+
+            return Ok(());
+        }
+        let ghost t1
+exit 1
+note: verifying module ports::sdam::topology
+
+note: verifying module ports::sdam::topology, function sdam_harness::ports::sdam::topology::TopologyDescription::act
+
+note: verifying module ports::sdam::topology, function sdam_harness::ports::sdam::topology::TopologyDescription::update
+
+error: postcondition not satisfied
+   --> cases/mongo-rust-driver-ported/src/ports/sdam/topology.rs:631:13
+    |
+631 | ...   self@ == sp::update_rs_from_primary(host.names(), old(self)@, server_description.address@, hello_of(server_description@)->0).0,
+    |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ failed this postcondition
+...
+645 | ...   return Ok(());
+    |       ------------- at this exit
+
+verification results:: 41 verified, 1 errors (partial verification with `--verify-*`)
+error: aborting due to 1 previous error
+
+
+=== a standalone among several seeds makes the topology Single
+(verified only ports::sdam::topology)
+--- src/ports/sdam/topology.rs
+-if self.single_seed {
++if true {
+exit 1
+note: verifying module ports::sdam::topology
+
+note: verifying module ports::sdam::topology, function sdam_harness::ports::sdam::topology::TopologyDescription::act
+
+note: verifying module ports::sdam::topology, function sdam_harness::ports::sdam::topology::TopologyDescription::update
+
+error: postcondition not satisfied
+   --> cases/mongo-rust-driver-ported/src/ports/sdam/topology.rs:808:13
+    |
+808 |             self@ == sp::acted(host.names(), old(self)@, server_description.address@, server_description@).0,
+    |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ failed this postcondition
+...
+864 |         Ok(())
+    |         ------ at the end of the function body
+
+verification results:: 41 verified, 1 errors (partial verification with `--verify-*`)
+error: aborting due to 1 previous error
+
+
+=== a server that is no mongos stays in a sharded cluster
+(verified only ports::sdam::topology)
+--- src/ports/sdam/topology.rs
+-                ServerType::Unknown | ServerType::Mongos => {}
+                _ => { self.remove(&server_description.address); }
+
++                _ => {}
+
+exit 1
+note: verifying module ports::sdam::topology
+
+note: verifying module ports::sdam::topology, function sdam_harness::ports::sdam::topology::TopologyDescription::act
+
+note: verifying module ports::sdam::topology, function sdam_harness::ports::sdam::topology::TopologyDescription::update
+
+error: postcondition not satisfied
+   --> cases/mongo-rust-driver-ported/src/ports/sdam/topology.rs:808:13
+    |
+808 |             self@ == sp::acted(host.names(), old(self)@, server_description.address@, server_description@).0,
+    |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ failed this postcondition
+...
+863 |         Ok(())
+    |         ------ at the end of the function body
+
+verification results:: 41 verified, 1 errors (partial verification with `--verify-*`)
+error: aborting due to 1 previous error
+
+
+=== a mongos stays in a replica set
+(verified only ports::sdam::topology)
+--- src/ports/sdam/topology.rs
+-                ServerType::Standalone | ServerType::Mongos => { self.remove(&server_description.address); }
+
++                ServerType::Standalone | ServerType::Mongos => {}
+
+exit 1
+note: verifying module ports::sdam::topology, function sdam_harness::ports::sdam::topology::TopologyDescription::act
+
+note: verifying module ports::sdam::topology
+
+note: verifying module ports::sdam::topology, function sdam_harness::ports::sdam::topology::TopologyDescription::update
+
+error: postcondition not satisfied
+   --> cases/mongo-rust-driver-ported/src/ports/sdam/topology.rs:808:13
+    |
+808 |             self@ == sp::acted(host.names(), old(self)@, server_description.address@, server_description@).0,
+    |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ failed this postcondition
+...
+864 |         Ok(())
+    |         ------ at the end of the function body
+
+verification results:: 41 verified, 1 errors (partial verification with `--verify-*`)
+error: aborting due to 1 previous error
+
+
+=== the primary is lost and the topology keeps its type
+(verified only ports::sdam::topology)
+--- src/ports/sdam/topology.rs
+-ServerType::Unknown | ServerType::RsGhost => { self.record_primary_state(); }
++ServerType::Unknown | ServerType::RsGhost => {}
+exit 1
+note: verifying module ports::sdam::topology
+
+note: verifying module ports::sdam::topology, function sdam_harness::ports::sdam::topology::TopologyDescription::act
+
+note: verifying module ports::sdam::topology, function sdam_harness::ports::sdam::topology::TopologyDescription::update
+
+error: postcondition not satisfied
+   --> cases/mongo-rust-driver-ported/src/ports/sdam/topology.rs:808:13
+    |
+808 |             self@ == sp::acted(host.names(), old(self)@, server_description.address@, server_description@).0,
+    |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ failed this postcondition
+...
+864 |         Ok(())
+    |         ------ at the end of the function body
+
+verification results:: 41 verified, 1 errors (partial verification with `--verify-*`)
+error: aborting due to 1 previous error
+
+
+=== an outdated topologyVersion is taken
+(verified only ports::sdam::topology)
+--- src/ports/sdam/topology.rs
+-                        if existing_tv.process_id.compare(&new_tv.process_id).1 && new_tv.counter < existing_tv.counter {
+                            return Ok(());
+                        }
+
++
+exit 1
+note: verifying module ports::sdam::topology
+
+note: verifying module ports::sdam::topology, function sdam_harness::ports::sdam::topology::TopologyDescription::act
+
+note: verifying module ports::sdam::topology, function sdam_harness::ports::sdam::topology::TopologyDescription::update
+
+error: postcondition not satisfied
+   --> cases/mongo-rust-driver-ported/src/ports/sdam/topology.rs:874:13
+    |
+874 |             self@ == sp::updated(host.names(), old(self)@, server_description.address@, server_description@).0,
+    |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ failed this postcondition
+...
+925 |         self.act(host, &server_description)?;
+    |                                            - at this exit
+
+error: postcondition not satisfied
+   --> cases/mongo-rust-driver-ported/src/ports/sdam/topology.rs:875:13
+    |
+875 |             r is Ok == sp::updated(host.names(), old(self)@, server_description.address@, server_description@).1,
+    |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ failed this postcondition
+...
+925 |         self.act(host, &server_description)?;
+    |                                            - at this exit
+
+error: postcondition not satisfied
+   --> cases/mongo-rust-driver-ported/src/ports/sdam/topology.rs:874:13
+    |
+874 |             self@ == sp::updated(host.names(), old(self)@, server_description.address@, server_description@).0,
+    |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ failed this postcondition
+...
+910 |             return Ok(());
+    |             ------------- at this exit
+
+note: function body check: not all errors may have been reported; rerun with a higher value for --multiple-errors to find other potential errors in this function
+   --> cases/mongo-rust-driver-ported/src/ports/sdam/topology.rs:870:5
+    |
+870 |     pub fn update<H: Host>(&mut self, host: &H, server_description: ServerDescription) -> (r: Result<(), Error>)
+    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+verification results:: 41 verified, 1 errors (partial verification with `--verify-*`)
+error: aborting due to 3 previous errors
+
+
+=== a reply with the same topologyVersion is ignored
+(verified only ports::sdam::topology)
+--- src/ports/sdam/topology.rs
+-new_tv.counter < existing_tv.counter
++new_tv.counter <= existing_tv.counter
+exit 1
+note: verifying module ports::sdam::topology
+
+note: verifying module ports::sdam::topology, function sdam_harness::ports::sdam::topology::TopologyDescription::act
+
+note: verifying module ports::sdam::topology, function sdam_harness::ports::sdam::topology::TopologyDescription::update
+
+error: postcondition not satisfied
+   --> cases/mongo-rust-driver-ported/src/ports/sdam/topology.rs:874:13
+    |
+874 |             self@ == sp::updated(host.names(), old(self)@, server_description.address@, server_description@).0,
+    |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ failed this postcondition
+...
+890 |                             return Ok(());
+    |                             ------------- at this exit
+
+error: postcondition not satisfied
+   --> cases/mongo-rust-driver-ported/src/ports/sdam/topology.rs:875:13
+    |
+875 |             r is Ok == sp::updated(host.names(), old(self)@, server_description.address@, server_description@).1,
+    |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ failed this postcondition
+...
+890 |                             return Ok(());
+    |                             ------------- at this exit
+
+note: function body check: not all errors may have been reported; rerun with a higher value for --multiple-errors to find other potential errors in this function
+   --> cases/mongo-rust-driver-ported/src/ports/sdam/topology.rs:870:5
+    |
+870 |     pub fn update<H: Host>(&mut self, host: &H, server_description: ServerDescription) -> (r: Result<(), Error>)
+    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+verification results:: 41 verified, 1 errors (partial verification with `--verify-*`)
+error: aborting due to 2 previous errors
+
+
+=== a counter of another process is compared
+(verified only ports::sdam::topology)
+--- src/ports/sdam/topology.rs
+-existing_tv.process_id.compare(&new_tv.process_id).1 && 
++
+exit 1
+note: verifying module ports::sdam::topology
+
+note: verifying module ports::sdam::topology, function sdam_harness::ports::sdam::topology::TopologyDescription::act
+
+note: verifying module ports::sdam::topology, function sdam_harness::ports::sdam::topology::TopologyDescription::update
+
+error: postcondition not satisfied
+   --> cases/mongo-rust-driver-ported/src/ports/sdam/topology.rs:874:13
+    |
+874 |             self@ == sp::updated(host.names(), old(self)@, server_description.address@, server_description@).0,
+    |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ failed this postcondition
+...
+890 |                             return Ok(());
+    |                             ------------- at this exit
+
+error: postcondition not satisfied
+   --> cases/mongo-rust-driver-ported/src/ports/sdam/topology.rs:875:13
+    |
+875 |             r is Ok == sp::updated(host.names(), old(self)@, server_description.address@, server_description@).1,
+    |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ failed this postcondition
+...
+890 |                             return Ok(());
+    |                             ------------- at this exit
+
+note: function body check: not all errors may have been reported; rerun with a higher value for --multiple-errors to find other potential errors in this function
+   --> cases/mongo-rust-driver-ported/src/ports/sdam/topology.rs:870:5
+    |
+870 |     pub fn update<H: Host>(&mut self, host: &H, server_description: ServerDescription) -> (r: Result<(), Error>)
+    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+verification results:: 41 verified, 1 errors (partial verification with `--verify-*`)
+error: aborting due to 2 previous errors
+
+
+=== a direct connection to another set is kept
+(verified only ports::sdam::topology)
+--- src/ports/sdam/topology.rs
+-matches!(self.topology_type, TopologyType::Single) && !matches_name
++false && !matches_name
+exit 1
+note: verifying module ports::sdam::topology
+
+note: verifying module ports::sdam::topology, function sdam_harness::ports::sdam::topology::TopologyDescription::act
+
+note: verifying module ports::sdam::topology, function sdam_harness::ports::sdam::topology::TopologyDescription::update
+
+error: assertion failed
+   --> cases/mongo-rust-driver-ported/src/ports/sdam/topology.rs:907:24
+    |
+907 |         proof { assert(server_description@ == sp::verified(old(self)@, given)); }
+    |                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ assertion failed
+
+verification results:: 41 verified, 1 errors (partial verification with `--verify-*`)
+error: aborting due to 1 previous error
+
+
+=== the compatibility error stays
+(verified only ports::sdam::topology)
+--- src/ports/sdam/topology.rs
+-        self.compatibility_error = None;
+
++
+exit 1
+note: verifying module ports::sdam::topology
+
+note: verifying module ports::sdam::topology, function sdam_harness::ports::sdam::topology::TopologyDescription::act
+
+note: verifying module ports::sdam::topology, function sdam_harness::ports::sdam::topology::TopologyDescription::update
+
+note: function body check: not all errors may have been reported; rerun with a higher value for --multiple-errors to find other potential errors in this function
+   --> cases/mongo-rust-driver-ported/src/ports/sdam/topology.rs:205:5
+    |
+205 |     fn check_compatibility(&mut self)
+    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: invariant not satisfied before loop
+   --> cases/mongo-rust-driver-ported/src/ports/sdam/topology.rs:214:71
+    |
+214 |                 i <= self.servers.entries@.len(), self.servers.inv(), self.compatibility_error is None,
+    |                                                                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: invariant not satisfied before loop
+   --> cases/mongo-rust-driver-ported/src/ports/sdam/topology.rs:215:17
+    |
+215 | ...   self@ == (Topology { incompatible: false, ..old(self)@ }), self.servers == old(self).servers, self.same_settings(old(self)),
+    |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+verification results:: 41 verified, 1 errors (partial verification with `--verify-*`)
+error: aborting due to 2 previous errors
+
+
+=== a server that the driver cannot talk to is found, and nothing is kept of it
+(verified only ports::sdam::topology)
+--- src/ports/sdam/topology.rs
+-                self.compatibility_error = error_message;
+
++
+exit 1
+note: verifying module ports::sdam::topology
+
+note: verifying module ports::sdam::topology, function sdam_harness::ports::sdam::topology::TopologyDescription::act
+
+note: verifying module ports::sdam::topology, function sdam_harness::ports::sdam::topology::TopologyDescription::update
+
+error: postcondition not satisfied
+   --> cases/mongo-rust-driver-ported/src/ports/sdam/topology.rs:207:17
+    |
+207 | ...   ensures self@ == sp::checked(old(self)@), self.servers == old(self).servers, self.same_settings(old(self)), blamed(self@, sel...
+    |               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ failed this postcondition
+...
+229 | ...           return;
+    |               ------ at this exit
+
+verification results:: 41 verified, 1 errors (partial verification with `--verify-*`)
+error: aborting due to 1 previous error
+
+
+=== a server that is too new is compatible
+(verified only ports::sdam::server)
+--- src/ports/sdam/server.rs
+-hello_min_wire_version > DRIVER_MAX_WIRE_VERSION
++false
+exit 1
+note: verifying module ports::sdam::server
+
+error: postcondition not satisfied
+   --> cases/mongo-rust-driver-ported/src/ports/sdam/server.rs:135:17
+    |
+135 |         ensures r is Some == server_incompatible(self@), r matches Some(e) ==> is_why(self@, e),
+    |                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ failed this postcondition
+...
+151 |         None
+    |         ---- at the end of the function body
+
+verification results:: 29 verified, 1 errors (partial verification with `--verify-*`)
+error: aborting due to 1 previous error
+
+
+=== the passive members are not learned
+(verified only ports::sdam::server)
+--- src/ports/sdam/server.rs
+-            if !parse_all(host, &reply.command_response.passives, &mut known, Ghost(a)) { return Err(Error::new(ErrorKind::InvalidAddress)); }
+
++
+exit 1
+note: verifying module ports::sdam::server
+
+error: precondition not satisfied
+   --> cases/mongo-rust-driver-ported/src/ports/sdam/server.rs:184:17
+    |
+184 |             if !parse_all(host, &reply.command_response.arbiters, &mut known, Ghost(a + b)) { return Err(Error::new(ErrorKind::Inva...
+    |                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+...
+362 |     requires parsed(host.names(), before, old(known)@),
+    |              ----------------------------------------- failed precondition
+
+verification results:: 29 verified, 1 errors (partial verification with `--verify-*`)
+error: aborting due to 1 previous error
+
+
+=== a member known by another name stays listed
+(verified only ports::sdam::topology)
+--- src/ports/sdam/topology.rs
+-        if server_description.invalid_me(host)? {
+            self.remove(&server_description.address);
+        }
+
++
+exit 1
+note: verifying module ports::sdam::topology
+
+note: verifying module ports::sdam::topology, function sdam_harness::ports::sdam::topology::TopologyDescription::act
+
+note: verifying module ports::sdam::topology, function sdam_harness::ports::sdam::topology::TopologyDescription::update
+
+note: function body check: not all errors may have been reported; rerun with a higher value for --multiple-errors to find other potential errors in this function
+   --> cases/mongo-rust-driver-ported/src/ports/sdam/topology.rs:743:5
+    |
+743 |     fn update_rs_without_primary_server<H: Host>(&mut self, host: &H, server_description: &ServerDescription) -> (r: Result<(), Error>)
+    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: postcondition not satisfied
+   --> cases/mongo-rust-driver-ported/src/ports/sdam/topology.rs:747:13
+    |
+747 |               self@ == sp::update_rs_without_primary(host.names(), old(self)@, server_description.address@, hello_of(server_description@)->0).0,
+    |               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ failed this postcondition
+748 |               r is Ok == sp::update_rs_without_primary(host.names(), old(self)@, server_description.address@, hello_of(server_description@)->0).1,
+749 | /     {
+750 | |         let server_set_name = server_description.set_name()?;
+751 | |         if self.set_name.is_none() {
+752 | |             self.set_name = server_set_name;
+...   |
+763 | |         Ok(())
+764 | |     }
+    | |_____- at the end of the function body
+
+error: postcondition not satisfied
+   --> cases/mongo-rust-driver-ported/src/ports/sdam/topology.rs:748:13
+    |
+748 |               r is Ok == sp::update_rs_without_primary(host.names(), old(self)@, server_description.address@, hello_of(server_description@)->0).1,
+    |               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ failed this postcondition
+749 | /     {
+750 | |         let server_set_name = server_description.set_name()?;
+751 | |         if self.set_name.is_none() {
+752 | |             self.set_name = server_set_name;
+...   |
+763 | |         Ok(())
+764 | |     }
+    | |_____- at the end of the function body
+
+verification results:: 41 verified, 1 errors (partial verification with `--verify-*`)
+error: aborting due to 2 previous errors
+
+
+=== the greatest cluster time is not kept
+(verified only ports::sdam::topology)
+--- src/ports/sdam/topology.rs
+-            if !(new.time > old_time.time || (new.time == old_time.time && new.increment > old_time.increment)) {
+                return;
+            }
+
++
+exit 1
+note: verifying module ports::sdam::topology
+
+note: verifying module ports::sdam::topology, function sdam_harness::ports::sdam::topology::TopologyDescription::update
+
+note: verifying module ports::sdam::topology, function sdam_harness::ports::sdam::topology::TopologyDescription::act
+
+error: postcondition not satisfied
+   --> cases/mongo-rust-driver-ported/src/ports/sdam/topology.rs:340:17
+    |
+339 |     pub fn advance_cluster_time(&mut self, new: &ClusterTime)
+    |     --------------------------------------------------------- at the end of the function body
+340 |         ensures self@ == sp::with_cluster_time(old(self)@, Some(new@)), self.servers == old(self).servers, self.keeps(old(self)),
+    |                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ failed this postcondition
+
+verification results:: 41 verified, 1 errors (partial verification with `--verify-*`)
+error: aborting due to 1 previous error
+
+
+=== the hosts of an SRV record are added past srvMaxHosts
+(verified only ports::sdam::topology)
+--- src/ports/sdam/topology.rs
+-if max > 0 && (max < have || max - have < new.len()) {
++if false {
+exit 1
+note: verifying module ports::sdam::topology
+
+note: verifying module ports::sdam::topology, function sdam_harness::ports::sdam::topology::TopologyDescription::act
+
+note: verifying module ports::sdam::topology, function sdam_harness::ports::sdam::topology::TopologyDescription::update
+
+error: postcondition not satisfied
+   --> cases/mongo-rust-driver-ported/src/ports/sdam/topology.rs:358:13
+    |
+358 |               sp::synced(old(self)@, addrs(hosts@), match old(self).srv_max_hosts { Some(m) => m as nat, None => 0 }, self@),
+    |               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ failed this postcondition
+359 | /     {
+360 | |         let ghost n = host.names();
+361 | |         let ghost wanted = addrs(hosts@);
+362 | |         let ghost before = old(self)@;
+...   |
+433 | |     }
+    | |_____- at the end of the function body
+
+verification results:: 41 verified, 1 errors (partial verification with `--verify-*`)
+error: aborting due to 1 previous error
+
+
+=== a host that the SRV record drops stays
+(verified only ports::sdam::topology)
+--- src/ports/sdam/topology.rs
+-        self.remove_unlisted(&addresses, &hosts);
+        let ghost kept
++        let ghost kept
+exit 1
+note: verifying module ports::sdam::topology
+
+note: verifying module ports::sdam::topology, function sdam_harness::ports::sdam::topology::TopologyDescription::act
+
+note: verifying module ports::sdam::topology, function sdam_harness::ports::sdam::topology::TopologyDescription::update
+
+error: assertion failed
+   --> cases/mongo-rust-driver-ported/src/ports/sdam/topology.rs:366:24
+    |
+366 |         proof { assert(kept.dom() =~= before.servers.dom().intersect(wanted)); }
+    |                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ assertion failed
+
+verification results:: 41 verified, 1 errors (partial verification with `--verify-*`)
+error: aborting due to 1 previous error
+
+
+=== a write may go to a secondary
+(verified only ports::sdam::server_selection)
+--- src/ports/sdam/server_selection.rs
+-            ReadPreference::Primary => self.of_type(servers, ServerType::RsPrimary, Ghost(among)),
++            ReadPreference::Primary => self.of_type(servers, ServerType::RsSecondary, Ghost(among)),
+exit 1
+note: verifying module ports::sdam::server_selection
+
+note: verifying module ports::sdam::server_selection, function sdam_harness::ports::sdam::topology::TopologyDescription::retain_servers_within_latency_window
+
+error: postcondition not satisfied
+   --> cases/mongo-rust-driver-ported/src/ports/sdam/server_selection.rs:337:17
+    |
+337 |           ensures lists(r@, self.servers@, sp::members(self@, among, read_preference@, self.limits())),
+    |                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ failed this postcondition
+...
+343 | /         match read_preference {
+344 | |             ReadPreference::Primary => self.of_type(servers, ServerType::RsSecondary, Ghost(among)),
+345 | |             ReadPreference::Secondary { .. } => {
+346 | |                 let secondaries = self.of_type(servers, ServerType::RsSecondary, Ghost(among));
+...   |
+376 | |         }
+    | |_________- at the end of the function body
+
+verification results:: 26 verified, 1 errors (partial verification with `--verify-*`)
+error: aborting due to 1 previous error
+
+
+=== an operation without criteria goes to any server
+(verified only ports::sdam::worker)
+--- src/ports/sdam/worker.rs
+-        let default = SelectionCriteria::ReadPreference(ReadPreference::Primary);
++        let default = SelectionCriteria::ReadPreference(ReadPreference::PrimaryPreferred { options: None });
+exit 1
+note: verifying module ports::sdam::worker
+
+note: verifying module ports::sdam::worker, function sdam_harness::ports::sdam::worker::Worker::start
+
+error: assertion failed
+   --> cases/mongo-rust-driver-ported/src/ports/sdam/worker.rs:432:24
+    |
+432 |         proof { assert(default@ == sel::for_write()); }
+    |                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^ assertion failed
+
+verification results:: 11 verified, 1 errors (partial verification with `--verify-*`)
+error: aborting due to 1 previous error
+
+
+=== an incompatible topology is used
+(verified only ports::sdam::server_selection)
+--- src/ports/sdam/server_selection.rs
+-    if topology_description.compatibility_error.is_some() {
+        return Err(SelectionError::Incompatible);
+    }
+
++
+exit 1
+note: verifying module ports::sdam::server_selection
+
+note: verifying module ports::sdam::server_selection, function sdam_harness::ports::sdam::topology::TopologyDescription::retain_servers_within_latency_window
+
+note: function body check: not all errors may have been reported; rerun with a higher value for --multiple-errors to find other potential errors in this function
+   --> cases/mongo-rust-driver-ported/src/ports/sdam/server_selection.rs:637:1
+    |
+637 | / pub fn attempt_to_select_server<'a, H: Host, S: ServerHandle, P: Predicate>(
+638 | |     host: &H, criteria: &SelectionCriteria<P>, topology_description: &TopologyDescription, servers: &'a AddressMap<S>, deprioriti...
+639 | | ) -> (r: Result<Option<SelectedServer<'a, S>>, SelectionError>)
+    | |______________________________________________________________^
+
+error: postcondition not satisfied
+   --> cases/mongo-rust-driver-ported/src/ports/sdam/server_selection.rs:641:13
+    |
+641 |       ensures ({
+    |  _____________^
+642 | |         let t = topology_description@;
+643 | |         let limits = topology_description.limits();
+644 | |         let choices = sp::choices(t, avoided(deprioritized), criteria@, limits);
+...   |
+653 | |     }),
+    | |______^ failed this postcondition
+...
+658 |                   if !verify_max_staleness(max_staleness, topology_description.heartbeat_frequency()) { return Err(SelectionError::MaxStalenessTooSmall); }
+    |                                                                                                         ------------------------------------------------ at this exit
+
+error: postcondition not satisfied
+   --> cases/mongo-rust-driver-ported/src/ports/sdam/server_selection.rs:641:13
+    |
+641 |       ensures ({
+    |  _____________^
+642 | |         let t = topology_description@;
+643 | |         let limits = topology_description.limits();
+644 | |         let choices = sp::choices(t, avoided(deprioritized), criteria@, limits);
+...   |
+653 | |     }),
+    | |______^ failed this postcondition
+...
+704 |       Ok(Some(SelectedServer::new(s.0, Ghost(picked.1@))))
+    |       ---------------------------------------------------- at the end of the function body
+
+verification results:: 26 verified, 1 errors (partial verification with `--verify-*`)
+error: aborting due to 2 previous errors
+
+
+=== a server is chosen although all are deprioritized, and another was not
+(verified only ports::sdam::server_selection)
+--- src/ports/sdam/server_selection.rs
+-if servers_matching_criteria.len() == 0 && some_deprioritized {
++if some_deprioritized {
+exit 1
+note: verifying module ports::sdam::server_selection
+
+note: verifying module ports::sdam::server_selection, function sdam_harness::ports::sdam::topology::TopologyDescription::retain_servers_within_latency_window
+
+error: postcondition not satisfied
+   --> cases/mongo-rust-driver-ported/src/ports/sdam/server_selection.rs:223:17
+    |
+223 |         ensures lists(r@, self.servers@, sp::suitable(self@, avoided(deprioritized), selection_criteria@, self.limits())),
+    |                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ failed this postcondition
+...
+232 |             return self.filter_servers_by_selection_criteria_inner(selection_criteria, None);
+    |             -------------------------------------------------------------------------------- at this exit
+
+verification results:: 26 verified, 1 errors (partial verification with `--verify-*`)
+error: aborting due to 1 previous error
+
+
+=== the deprioritized servers are not chosen when there is no other
+(verified only ports::sdam::server_selection)
+--- src/ports/sdam/server_selection.rs
+-if servers_matching_criteria.len() == 0 && some_deprioritized {
++if false && some_deprioritized {
+exit 1
+note: verifying module ports::sdam::server_selection
+
+note: verifying module ports::sdam::server_selection, function sdam_harness::ports::sdam::topology::TopologyDescription::retain_servers_within_latency_window
+
+error: assertion failed
+   --> cases/mongo-rust-driver-ported/src/ports/sdam/server_selection.rs:236:101
+    |
+236 | ...)) by { assert forall|a: Addr| !(#[trigger] avoided(deprioritized).contains(a)) by { if let Some(d) = deprioritized { addrs_has(...
+    |                                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ assertion failed
+
+verification results:: 26 verified, 1 errors (partial verification with `--verify-*`)
+error: aborting due to 1 previous error
+
+
+=== maxStalenessSeconds is not checked against 90 seconds
+(verified only ports::sdam::server_selection)
+--- src/ports/sdam/server_selection.rs
+-    let ninety = Duration::from_secs(90);
++    let ninety = Duration::from_secs(9);
+exit 1
+note: verifying module ports::sdam::server_selection
+
+note: verifying module ports::sdam::server_selection, function sdam_harness::ports::sdam::topology::TopologyDescription::retain_servers_within_latency_window
+
+error: postcondition not satisfied
+   --> cases/mongo-rust-driver-ported/src/ports/sdam/server_selection.rs:197:9
+    |
+197 |         r == (max_staleness.nanos >= 90_000_000_000 && max_staleness.nanos >= no_longer(heartbeat_frequency.nanos + 10_000_000_000)),
+    |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ failed this postcondition
+...
+202 |     max_staleness.nanos >= smallest_max_staleness.nanos
+    |     --------------------------------------------------- at the end of the function body
+
+verification results:: 26 verified, 1 errors (partial verification with `--verify-*`)
+error: aborting due to 1 previous error
+
+
+=== maxStalenessSeconds is not applied
+(verified only ports::sdam::server_selection)
+--- src/ports/sdam/server_selection.rs
+-            if max_staleness.nanos > 0 {
++            if false {
+exit 1
+note: verifying module ports::sdam::server_selection
+
+note: verifying module ports::sdam::server_selection, function sdam_harness::ports::sdam::topology::TopologyDescription::retain_servers_within_latency_window
+
+note: function body check: not all errors may have been reported; rerun with a higher value for --multiple-errors to find other potential errors in this function
+   --> cases/mongo-rust-driver-ported/src/ports/sdam/server_selection.rs:381:5
+    |
+381 |     fn filter_servers_with_read_preference<'a>(&'a self, servers: Vec<&'a ServerDescription>, read_preference: &ReadPreference, Ghost(among): Ghost<Set<Addr>>) -> (r: Vec<&'a ServerDescription>)
+    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: postcondition not satisfied
+   --> cases/mongo-rust-driver-ported/src/ports/sdam/server_selection.rs:383:17
+    |
+383 |         ensures lists(r@, self.servers@, sp::eligible(self@, among, read_preference@, self.limits())),
+    |                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ failed this postcondition
+...
+398 |         servers
+    |         ------- at the end of the function body
+
+error: precondition not satisfied
+   --> cases/mongo-rust-driver-ported/src/ports/sdam/server_selection.rs:395:24
+    |
+395 |                 return self.filter_servers_by_tag_sets(servers, tag_sets, Ghost(f));
+    |                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+...
+403 |         requires lists(servers@, self.servers@, among),
+    |                  ------------------------------------- failed precondition
+
+verification results:: 26 verified, 1 errors (partial verification with `--verify-*`)
+error: aborting due to 2 previous errors
+
+
+=== the heartbeat interval is not added to the staleness
+(verified only ports::sdam::server_selection)
+--- src/ports/sdam/server_selection.rs
+-Some(y)) => x - y + heartbeat_frequency <=
++Some(y)) => x - y <=
+exit 1
+note: verifying module ports::sdam::server_selection
+
+note: verifying module ports::sdam::server_selection, function sdam_harness::ports::sdam::topology::TopologyDescription::retain_servers_within_latency_window
+
+error: unable to prove post-condition of closure
+   --> cases/mongo-rust-driver-ported/src/ports/sdam/server_selection.rs:467:29
+    |
+467 |                     ensures b == sp::at_most(sp::staleness_with(s@, primary@, sp::millis(limits.heartbeat)), max)
+    |                             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ failed this postcondition
+468 |                     {
+469 |                         match (lag(s), primary_lag) { (Some(x), Some(y)) => x - y <= max_staleness_ms, _ => false }
+    |                         ------------------------------------------------------------------------------------------- returning this expression
+
+note: recommendation not met
+   --> cases/mongo-rust-driver-ported/src/ports/sdam/server_selection.rs:481:105
+    |
+481 | ...   assert forall|a: Addr| #[trigger] p(a) == sp::at_most(sp::staleness_without(t.servers[a], max_write_date as int, sp::millis(l...
+    |                                                                                   ^^^^^^^^^^^^
+    |
+   --> map.rs:87:12
+    |
+    = note: recommendation not met
+
+note: recommendation not met
+   --> cases/mongo-rust-driver-ported/src/ports/sdam/server_selection.rs:457:94
+    |
+457 | ...   assert forall|a: Addr| #[trigger] p(a) == sp::at_most(sp::staleness_with(t.servers[a], primary@, sp::millis(limits.heartbeat)...
+    |                                                                                ^^^^^^^^^^^^
+    |
+   --> map.rs:87:12
+    |
+    = note: recommendation not met
+
+note: recommendation not met
+   --> cases/mongo-rust-driver-ported/src/ports/sdam/server_selection.rs:460:165
+    |
+460 | ...erver_type is RsPrimary && sp::at_most(sp::staleness_with(t.servers[a], t.servers[q], sp::millis(limits.heartbeat)), max);
+    |                                                              ^^^^^^^^^^^^
+    |
+   --> map.rs:87:12
+    |
+    = note: recommendation not met
+
+verification results:: 26 verified, 1 errors (partial verification with `--verify-*`)
+error: aborting due to 1 previous error
+
+
+=== a server without a lastWriteDate is fresh
+(verified only ports::sdam::server_selection)
+--- src/ports/sdam/server_selection.rs
+-- w as i128 + heartbeat_frequency <= max_staleness_ms, _ => false }
++- w as i128 + heartbeat_frequency <= max_staleness_ms, _ => true }
+exit 1
+note: verifying module ports::sdam::server_selection
+
+note: verifying module ports::sdam::server_selection, function sdam_harness::ports::sdam::topology::TopologyDescription::retain_servers_within_latency_window
+
+error: unable to prove post-condition of closure
+   --> cases/mongo-rust-driver-ported/src/ports/sdam/server_selection.rs:487:37
+    |
+487 | ...nsures b == sp::at_most(sp::staleness_without(s@, max_write_date as int, sp::millis(limits.heartbeat)), max)
+    |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ failed this postcondition
+488 | ...
+489 | ...   match s.last_write_date() { Ok(Some(w)) => max_write_date as i128 - w as i128 + heartbeat_frequency <= max_staleness_ms, _ => true }
+    |       ------------------------------------------------------------------------------------------------------------------------------------ returning this expression
+
+note: recommendation not met
+   --> cases/mongo-rust-driver-ported/src/ports/sdam/server_selection.rs:481:105
+    |
+481 | ...   assert forall|a: Addr| #[trigger] p(a) == sp::at_most(sp::staleness_without(t.servers[a], max_write_date as int, sp::millis(l...
+    |                                                                                   ^^^^^^^^^^^^
+    |
+   --> map.rs:87:12
+    |
+    = note: recommendation not met
+
+note: recommendation not met
+   --> cases/mongo-rust-driver-ported/src/ports/sdam/server_selection.rs:457:94
+    |
+457 | ...   assert forall|a: Addr| #[trigger] p(a) == sp::at_most(sp::staleness_with(t.servers[a], primary@, sp::millis(limits.heartbeat)...
+    |                                                                                ^^^^^^^^^^^^
+    |
+   --> map.rs:87:12
+    |
+    = note: recommendation not met
+
+note: recommendation not met
+   --> cases/mongo-rust-driver-ported/src/ports/sdam/server_selection.rs:460:165
+    |
+460 | ...erver_type is RsPrimary && sp::at_most(sp::staleness_with(t.servers[a], t.servers[q], sp::millis(limits.heartbeat)), max);
+    |                                                              ^^^^^^^^^^^^
+    |
+   --> map.rs:87:12
+    |
+    = note: recommendation not met
+
+verification results:: 26 verified, 1 errors (partial verification with `--verify-*`)
+error: aborting due to 1 previous error
+
+
+=== the second tag set is never tried
+(verified only ports::sdam::server_selection)
+--- src/ports/sdam/server_selection.rs
+-            if hit.len() > 0 {
+                return hit;
+            }
+
++            if i == 0 {
+                return hit;
+            }
+
+exit 1
+note: verifying module ports::sdam::server_selection
+
+note: verifying module ports::sdam::server_selection, function sdam_harness::ports::sdam::topology::TopologyDescription::retain_servers_within_latency_window
+
+note: while loop: not all errors may have been reported; rerun with a higher value for --multiple-errors to find other potential errors in this function
+   --> cases/mongo-rust-driver-ported/src/ports/sdam/server_selection.rs:413:9
+    |
+413 |         while i < tag_sets.len()
+    |         ^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: postcondition not satisfied
+   --> cases/mongo-rust-driver-ported/src/ports/sdam/server_selection.rs:404:17
+    |
+404 |         ensures lists(r@, self.servers@, if tag_sets@.len() > 0 { sp::first_tagged(self@, among, sets(tag_sets@)) } else { among }),
+    |                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ failed this postcondition
+...
+431 |                 return hit;
+    |                 ---------- at this exit
+
+error: invariant not satisfied at end of loop body
+   --> cases/mongo-rust-driver-ported/src/ports/sdam/server_selection.rs:416:17
+    |
+416 |                 sp::first_tagged(t, among, all) == sp::first_tagged(t, among, all.skip(i as int)),
+    |                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+verification results:: 26 verified, 1 errors (partial verification with `--verify-*`)
+error: aborting due to 2 previous errors
+
+
+=== only the first tag of a set must match
+(verified only ports::sdam::server)
+--- src/ports/sdam/server.rs
+-            if !ok { return false; }
+            i += 1;
+
++            if !ok { return false; }
+            return true;
+
+exit 1
+note: verifying module ports::sdam::server
+
+error: postcondition not satisfied
+   --> cases/mongo-rust-driver-ported/src/ports/sdam/server.rs:281:17
+    |
+281 |         ensures r == sp::tagged(self@, pairs(tag_set@)),
+    |                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ failed this postcondition
+...
+303 |             return true;
+    |             ----------- at this exit
+
+verification results:: 29 verified, 1 errors (partial verification with `--verify-*`)
+error: aborting due to 1 previous error
+
+
+=== the latency window starts at the slowest server
+(verified only ports::sdam::server_selection)
+--- src/ports/sdam/server_selection.rs
+-Some(if prev.nanos <= curr.nanos { prev } else { curr })
++Some(if prev.nanos <= curr.nanos { curr } else { prev })
+exit 1
+note: verifying module ports::sdam::server_selection
+
+note: verifying module ports::sdam::server_selection, function sdam_harness::ports::sdam::topology::TopologyDescription::retain_servers_within_latency_window
+
+error: invariant not satisfied at end of loop body
+   --> cases/mongo-rust-driver-ported/src/ports/sdam/server_selection.rs:561:17
+    |
+561 | /                 match shortest_average_rtt {
+562 | |                     None => forall|j: int| 0 <= j < i ==> (#[trigger] v[j])@.rtt is None,
+563 | |                     Some(x) => {
+564 | |                         &&& exists|j: int| 0 <= j < i && (#[trigger] v[j])@.rtt == Some(x.nanos as nat)
+565 | |                         &&& forall|j: int| 0 <= j < i && (#[trigger] v[j])@.rtt is Some ==> x.nanos <= v[j]@.rtt->0
+566 | |                     },
+567 | |                 },
+    | |_________________^
+
+verification results:: 26 verified, 1 errors (partial verification with `--verify-*`)
+error: aborting due to 1 previous error
+
+
+=== a server without a round-trip time is in the window
+(verified only ports::sdam::server_selection)
+--- src/ports/sdam/server_selection.rs
+-                    None => matches!(s.server_type, ServerType::LoadBalancer),
+
++                    None => true,
+
+exit 1
+note: verifying module ports::sdam::server_selection
+
+note: verifying module ports::sdam::server_selection, function sdam_harness::ports::sdam::topology::TopologyDescription::retain_servers_within_latency_window
+
+error: unable to prove post-condition of closure
+   --> cases/mongo-rust-driver-ported/src/ports/sdam/server_selection.rs:601:21
+    |
+601 |               ensures b == match s@.rtt { Some(x) => x <= max_rtt_within_window.nanos, None => s@.server_type is LoadBalancer }
+    |                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ failed this postcondition
+602 |               {
+603 | /                 match s.average_round_trip_time {
+604 | |                     Some(server_rtt) => server_rtt.nanos <= max_rtt_within_window.nanos,
+...   |
+608 | |                 }
+    | |_________________- returning this expression
+
+verification results:: 26 verified, 1 errors (partial verification with `--verify-*`)
+error: aborting due to 1 previous error
+
+
+=== primaryPreferred ignores the primary
+(verified only ports::sdam::server_selection)
+--- src/ports/sdam/server_selection.rs
+-                if primary.len() > 0 {
+
++                if false {
+
+exit 1
+note: verifying module ports::sdam::server_selection
+
+note: verifying module ports::sdam::server_selection, function sdam_harness::ports::sdam::topology::TopologyDescription::retain_servers_within_latency_window
+
+error: postcondition not satisfied
+   --> cases/mongo-rust-driver-ported/src/ports/sdam/server_selection.rs:337:17
+    |
+337 |           ensures lists(r@, self.servers@, sp::members(self@, among, read_preference@, self.limits())),
+    |                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ failed this postcondition
+...
+343 | /         match read_preference {
+344 | |             ReadPreference::Primary => self.of_type(servers, ServerType::RsPrimary, Ghost(among)),
+345 | |             ReadPreference::Secondary { .. } => {
+346 | |                 let secondaries = self.of_type(servers, ServerType::RsSecondary, Ghost(among));
+...   |
+376 | |         }
+    | |_________- at the end of the function body
+
+verification results:: 26 verified, 1 errors (partial verification with `--verify-*`)
+error: aborting due to 1 previous error
+
+
+=== a hidden member is a secondary
+(verified only ports::sdam::hello)
+--- src/ports/sdam/hello.rs
+-            if is(self.hidden) {
+                ServerType::RsOther
+            } else if
++            if
+exit 1
+note: verifying module ports::sdam::hello
+
+error: postcondition not satisfied
+   --> cases/mongo-rust-driver-ported/src/ports/sdam/hello.rs:97:17
+    |
+ 97 |           ensures r@ == type_of(HelloReply { command_response: *self, cluster_time: c }@),
+    |                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ failed this postcondition
+...
+103 | /         if is_dbgrid {
+104 | |             ServerType::Mongos
+105 | |         } else if self.set_name.is_some() {
+106 | |             if is_primary {
+...   |
+118 | |             ServerType::Standalone
+119 | |         }
+    | |_________- at the end of the function body
+
+verification results:: 7 verified, 1 errors (partial verification with `--verify-*`)
+error: aborting due to 1 previous error
+
+
+=== a ghost is a standalone
+(verified only ports::sdam::hello)
+--- src/ports/sdam/hello.rs
+-        } else if is(self.is_replica_set) {
+            ServerType::RsGhost
+
++
+exit 1
+note: verifying module ports::sdam::hello
+
+error: postcondition not satisfied
+   --> cases/mongo-rust-driver-ported/src/ports/sdam/hello.rs:97:17
+    |
+ 97 |           ensures r@ == type_of(HelloReply { command_response: *self, cluster_time: c }@),
+    |                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ failed this postcondition
+...
+103 | /         if is_dbgrid {
+104 | |             ServerType::Mongos
+105 | |         } else if self.set_name.is_some() {
+106 | |             if is(self.hidden) {
+...   |
+118 | |             ServerType::Standalone
+119 | |         }
+    | |_________- at the end of the function body
+
+verification results:: 7 verified, 1 errors (partial verification with `--verify-*`)
+error: aborting due to 1 previous error
+
+
+=== a server that is not ok to be anything is a primary
+(verified only ports::sdam::hello)
+--- src/ports/sdam/hello.rs
+-            } else {
+                ServerType::RsOther
+            }
+        } else if
++            } else {
+                ServerType::RsPrimary
+            }
+        } else if
+exit 1
+note: verifying module ports::sdam::hello
+
+error: postcondition not satisfied
+   --> cases/mongo-rust-driver-ported/src/ports/sdam/hello.rs:97:17
+    |
+ 97 |           ensures r@ == type_of(HelloReply { command_response: *self, cluster_time: c }@),
+    |                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ failed this postcondition
+...
+103 | /         if is_dbgrid {
+104 | |             ServerType::Mongos
+105 | |         } else if self.set_name.is_some() {
+106 | |             if is(self.hidden) {
+...   |
+120 | |             ServerType::Standalone
+121 | |         }
+    | |_________- at the end of the function body
+
+verification results:: 7 verified, 1 errors (partial verification with `--verify-*`)
+error: aborting due to 1 previous error
+
+
+=== F1: setVersion goes before electionId at any version, as at the pin
+(verified only ports::sdam::topology)
+--- src/ports/sdam/topology.rs
+-        if max_wire_version >= 17 {
+            let (older, same) = compare_ids(&server_election_id, &self.max_election_id);
+            return Ok(older || (same && lower(server_set_version, self.max_set_version)));
+        }
+
++
+exit 1
+note: verifying module ports::sdam::topology
+
+note: verifying module ports::sdam::topology, function sdam_harness::ports::sdam::topology::TopologyDescription::act
+
+note: verifying module ports::sdam::topology, function sdam_harness::ports::sdam::topology::TopologyDescription::update
+
+error: postcondition not satisfied
+   --> cases/mongo-rust-driver-ported/src/ports/sdam/topology.rs:667:17
+    |
+667 |           ensures r == Ok::<bool, Error>(stale(claim, self@.newest)),
+    |                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ failed this postcondition
+...
+674 | /         Ok(match (server_set_version, server_election_id, self.max_set_version, self.max_election_id) {
+675 | |             (Some(server_set_version), Some(server_election_id), Some(topology_max_set_version), Some(topology_max_election_id)) =>
+676 | |                 topology_max_set_version > server_set_version
+677 | |                     || (topology_max_set_version == server_set_version && server_election_id.compare(&topology_max_election_id).0),
+678 | |             _ => false,
+679 | |         })
+    | |__________- at the end of the function body
+
+verification results:: 41 verified, 1 errors (partial verification with `--verify-*`)
+error: aborting due to 1 previous error
+
+
+=== F1: the tuple of a 6.0 server is taken by halves, as at the pin
+(verified only ports::sdam::topology)
+--- src/ports/sdam/topology.rs
+-        if max_wire_version >= 17 {
+            // [fix F1] both are taken
+
++        if false {
+            // [fix F1] both are taken
+
+exit 1
+note: verifying module ports::sdam::topology
+
+note: verifying module ports::sdam::topology, function sdam_harness::ports::sdam::topology::TopologyDescription::act
+
+note: verifying module ports::sdam::topology, function sdam_harness::ports::sdam::topology::TopologyDescription::update
+
+error: postcondition not satisfied
+   --> cases/mongo-rust-driver-ported/src/ports/sdam/topology.rs:691:22
+    |
+691 | ...       r is Ok, self@ == (Topology { newest: newer(claim, old(self)@.newest), ..old(self)@ }), self.servers == old(self).servers...
+    |                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ failed this postcondition
+...
+708 | ...   Ok(())
+    |       ------ at the end of the function body
+
+verification results:: 41 verified, 1 errors (partial verification with `--verify-*`)
+error: aborting due to 1 previous error
+
+
+=== F1, fixed in another way: the versions are compared first
+--- src/ports/sdam/topology.rs
+-            return Ok(older || (same && lower(server_set_version, self.max_set_version)));
++            let behind = lower(server_set_version, self.max_set_version);
+            return Ok(if behind { older || same } else { older });
+exit 0
+verification results:: 561 verified, 0 errors
+
+=== F2: a primary that became a secondary leaves the topology WithPrimary, as at the pin
+(verified only ports::sdam::topology)
+--- src/ports/sdam/topology.rs
+-        // [fix F2] this member may have been the primary
+        self.record_primary_state();
+
++
+exit 1
+note: verifying module ports::sdam::topology
+
+note: verifying module ports::sdam::topology, function sdam_harness::ports::sdam::topology::TopologyDescription::act
+
+note: verifying module ports::sdam::topology, function sdam_harness::ports::sdam::topology::TopologyDescription::update
+
+error: postcondition not satisfied
+   --> cases/mongo-rust-driver-ported/src/ports/sdam/topology.rs:775:13
+    |
+775 |               self@ == sp::update_rs_with_primary_from_member(host.names(), old(self)@, server_description.address@, hello_of(server_description@)->0).0,
+    |               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ failed this postcondition
+776 |               r is Ok == sp::update_rs_with_primary_from_member(host.names(), old(self)@, server_description.address@, hello_of(server_description@)->0).1,
+777 | /     {
+778 | |         let server_set_name = server_description.set_name()?;
+779 | |         if !same_text(&self.set_name, &server_set_name) {
+780 | |             self.remove(&server_description.address);
+...   |
+794 | |         Ok(())
+795 | |     }
+    | |_____- at the end of the function body
+
+verification results:: 41 verified, 1 errors (partial verification with `--verify-*`)
+error: aborting due to 1 previous error
+
+
+=== F2, fixed in another way: the type is set in place
+--- src/ports/sdam/topology.rs
+-        // [fix F2] this member may have been the primary
+        self.record_primary_state();
+
++        self.topology_type = if self.primary().is_none() { TopologyType::ReplicaSetNoPrimary } else { TopologyType::ReplicaSetWithPrimary };
+
+exit 0
+verification results:: 561 verified, 0 errors
+
+=== F3: the session timeout overflows, as at the pin
+(verified only ports::sdam::server)
+--- src/ports/sdam/server.rs
+-Some(Duration::from_secs(if timeout <= u64::MAX / 60 { timeout * 60 } else { u64::MAX }))
++Some(Duration::from_secs(timeout * 60))
+exit 1
+note: verifying module ports::sdam::server
+
+error: possible arithmetic underflow/overflow
+   --> cases/mongo-rust-driver-ported/src/ports/sdam/server.rs:253:59
+    |
+253 |                 Some(timeout) => Some(Duration::from_secs(timeout * 60)),
+    |                                                           ^^^^^^^^^^^^
+
+verification results:: 29 verified, 1 errors (partial verification with `--verify-*`)
+error: aborting due to 1 previous error
+
+
+=== F3, fixed in another way: checked_mul
+--- src/ports/sdam/server.rs
+-Some(Duration::from_secs(if timeout <= u64::MAX / 60 { timeout * 60 } else { u64::MAX }))
++Some(Duration::from_secs(match timeout.checked_mul(60) { Some(s) => s, None => u64::MAX }))
+exit 0
+verification results:: 561 verified, 0 errors
+
+=== F4: the lag is computed in 64 bits, as at the pin
+(verified only ports::sdam::server_selection)
+--- src/ports/sdam/server_selection.rs
+-Some(u as i128 - w as i128)
++Some((u - w) as i128)
+exit 1
+note: verifying module ports::sdam::server_selection
+
+note: verifying module ports::sdam::server_selection, function sdam_harness::ports::sdam::topology::TopologyDescription::retain_servers_within_latency_window
+
+error: possible arithmetic underflow/overflow
+   --> cases/mongo-rust-driver-ported/src/ports/sdam/server_selection.rs:620:96
+    |
+620 |     match (server.last_update_time, server.last_write_date()) { (Some(u), Ok(Some(w))) => Some((u - w) as i128), _ => None }
+    |                                                                                                ^^^^^^^
+
+verification results:: 26 verified, 1 errors (partial verification with `--verify-*`)
+error: aborting due to 1 previous error
+
+
+=== F4: the staleness without a primary is computed in 64 bits, as at the pin
+(verified only ports::sdam::server_selection)
+--- src/ports/sdam/server_selection.rs
+-max_write_date as i128 - w as i128 + heartbeat_frequency
++(max_write_date - w) as i128 + heartbeat_frequency
+exit 1
+note: verifying module ports::sdam::server_selection
+
+note: verifying module ports::sdam::server_selection, function sdam_harness::ports::sdam::topology::TopologyDescription::retain_servers_within_latency_window
+
+note: recommendation not met
+   --> cases/mongo-rust-driver-ported/src/ports/sdam/server_selection.rs:457:94
+    |
+457 | ...   assert forall|a: Addr| #[trigger] p(a) == sp::at_most(sp::staleness_with(t.servers[a], primary@, sp::millis(limits.heartbeat)...
+    |                                                                                ^^^^^^^^^^^^
+    |
+   --> map.rs:87:12
+    |
+    = note: recommendation not met
+
+note: recommendation not met
+   --> cases/mongo-rust-driver-ported/src/ports/sdam/server_selection.rs:460:165
+    |
+460 | ...erver_type is RsPrimary && sp::at_most(sp::staleness_with(t.servers[a], t.servers[q], sp::millis(limits.heartbeat)), max);
+    |                                                              ^^^^^^^^^^^^
+    |
+   --> map.rs:87:12
+    |
+    = note: recommendation not met
+
+note: recommendation not met
+   --> cases/mongo-rust-driver-ported/src/ports/sdam/server_selection.rs:481:105
+    |
+481 | ...   assert forall|a: Addr| #[trigger] p(a) == sp::at_most(sp::staleness_without(t.servers[a], max_write_date as int, sp::millis(l...
+    |                                                                                   ^^^^^^^^^^^^
+    |
+   --> map.rs:87:12
+    |
+    = note: recommendation not met
+
+error: possible arithmetic underflow/overflow
+   --> cases/mongo-rust-driver-ported/src/ports/sdam/server_selection.rs:489:76
+    |
+489 | ...   match s.last_write_date() { Ok(Some(w)) => (max_write_date - w) as i128 + heartbeat_frequency <= max_staleness_ms, _ => false }
+    |                                                  ^^^^^^^^^^^^^^^^^^^^
+
+verification results:: 26 verified, 1 errors (partial verification with `--verify-*`)
+error: aborting due to 1 previous error
+
+
+=== F4, fixed in another way: the comparison is turned round
+--- src/ports/sdam/server_selection.rs
+-Some(y)) => x - y + heartbeat_frequency <= max_staleness_ms
++Some(y)) => x + heartbeat_frequency <= max_staleness_ms + y
+exit 0
+verification results:: 561 verified, 0 errors
+
+=== F6: a seed is filed under the address as it was given, as at the pin
+(verified only ports::sdam::topology)
+--- src/ports/sdam/topology.rs
+-servers.insert(description.address.clone(), description);
+            proof {
+                let t = seeds
++servers.insert(options.hosts[i].clone(), description);
+            proof {
+                let t = seeds
+exit 1
+note: verifying module ports::sdam::topology
+
+note: verifying module ports::sdam::topology, function sdam_harness::ports::sdam::topology::TopologyDescription::act
+
+note: verifying module ports::sdam::topology, function sdam_harness::ports::sdam::topology::TopologyDescription::update
+
+note: while loop: not all errors may have been reported; rerun with a higher value for --multiple-errors to find other potential errors in this function
+   --> cases/mongo-rust-driver-ported/src/ports/sdam/topology.rs:142:9
+    |
+142 |         while i < options.hosts.len()
+    |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: invariant not satisfied at end of loop body
+   --> cases/mongo-rust-driver-ported/src/ports/sdam/topology.rs:145:17
+    |
+145 |                 servers@.dom() == seeds.take(i as int).to_set(),
+    |                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: invariant not satisfied at end of loop body
+   --> cases/mongo-rust-driver-ported/src/ports/sdam/topology.rs:146:17
+    |
+146 | ...   forall|a: Addr| #[trigger] servers@.contains_key(a) ==> servers@[a].address@ == a && servers@[a].ok(n) && servers@[a]@ == sp::new_server(),
+    |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+verification results:: 41 verified, 1 errors (partial verification with `--verify-*`)
+error: aborting due to 2 previous errors
+
+
+=== F6, fixed in another way: the seed is put in lower case first
+--- src/ports/sdam/topology.rs
+-            let description = ServerDescription::new(host, &options.hosts[i]);
+
++            let seed = ServerDescription::new(host, &options.hosts[i]);
+            let description = ServerDescription { address: seed.address.clone(), ..seed };
+
+exit 0
+verification results:: 561 verified, 0 errors
+
+=== F7: `ismaster` counts beside `isWritablePrimary: false`, as at the pin
+(verified only ports::sdam::hello)
+--- src/ports/sdam/hello.rs
+-let is_primary = match self.is_writable_primary { Some(b) => b, None => match self.is_master { Some(b) => b, None => false } };
++let is_primary = is(self.is_writable_primary) || is(self.is_master);
+exit 1
+note: verifying module ports::sdam::hello
+
+error: postcondition not satisfied
+   --> cases/mongo-rust-driver-ported/src/ports/sdam/hello.rs:97:17
+    |
+ 97 |           ensures r@ == type_of(HelloReply { command_response: *self, cluster_time: c }@),
+    |                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ failed this postcondition
+...
+103 | /         if is_dbgrid {
+104 | |             ServerType::Mongos
+105 | |         } else if self.set_name.is_some() {
+106 | |             if is(self.hidden) {
+...   |
+120 | |             ServerType::Standalone
+121 | |         }
+    | |_________- at the end of the function body
+
+verification results:: 7 verified, 1 errors (partial verification with `--verify-*`)
+error: aborting due to 1 previous error
+
+
+=== F7, fixed in another way: `ismaster` only if the other is missing
+--- src/ports/sdam/hello.rs
+-let is_primary = match self.is_writable_primary { Some(b) => b, None => match self.is_master { Some(b) => b, None => false } };
++let is_primary = is(self.is_writable_primary) || (self.is_writable_primary.is_none() && is(self.is_master));
+exit 0
+verification results:: 561 verified, 0 errors
+
+=== the claim forgets that the operations were done in order
+--- src/ports/sdam/exec_bridge.rs
+-        // what holds of the worker alone (`theorem_client`)
+        all_done(st[0].fixed(), st.last().history@@),
+
++        // what holds of the worker alone (`theorem_client`)
+
+exit 1
+error: postcondition not satisfied
+   --> cases/mongo-rust-driver-ported/src/ports/sdam/published.rs:377:9
+    |
+369 | pub proof fn operations_stated<H: Host>(g: Replicas, st: Seq<Worker<H>>, runs: Seq<NodeRun<S, Msg>>, c: int)
+    | ------------------------------------------------------------------------------------------------------------ at the end of the function body
+...
+377 |         all_done(st[0].fixed(), st.last().history@@), st.last().history@@.len() == st[0].history@@.len() + st.len() - 1,
+    |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ failed this postcondition
+
+note: recommendation not met
+   --> cases/mongo-rust-driver-ported/src/ports/sdam/published.rs:372:43
+    |
+372 |         runs[0].ts.len() == st.len() - 1, runs[0].te.len() == st.len() - 1, runs[0] == client_run(st, runs[0].ts, runs[0].te),
+    |                                           ^^^^^^^
+    |
+   --> seq.rs:980:12
+    |
+    = note: recommendation not met
+
+note: recommendation not met
+   --> cases/mongo-rust-driver-ported/src/ports/sdam/published.rs:372:77
+    |
+372 |         runs[0].ts.len() == st.len() - 1, runs[0].te.len() == st.len() - 1, runs[0] == client_run(st, runs[0].ts, runs[0].te),
+    |                                                                             ^^^^^^^
+    |
+   --> seq.rs:980:12
+    |
+    = note: recommendation not met
+
+note: recommendation not met
+   --> cases/mongo-rust-driver-ported/src/ports/sdam/published.rs:372:9
+    |
+372 |         runs[0].ts.len() == st.len() - 1, runs[0].te.len() == st.len() - 1, runs[0] == client_run(st, runs[0].ts, runs[0].te),
+    |         ^^^^^^^
+    |
+   --> seq.rs:980:12
+    |
+    = note: recommendation not met
+
+verification results:: 560 verified, 1 errors
+error: aborting due to 1 previous error
+
+
+=== the claim forgets that maxElectionId and maxSetVersion never go down
+--- src/ports/sdam/exec_bridge.rs
+-        st.last().history@@.len() == st[0].history@@.len() + st.len() - 1,
+        forall|c: int| 0 <= c < st.len() - 1 ==> #[trigger] grew(st, c),
+
++        st.last().history@@.len() == st[0].history@@.len() + st.len() - 1,
+
+exit 1
+note: recommendation not met
+   --> cases/mongo-rust-driver-ported/src/ports/sdam/published.rs:372:9
+    |
+372 |         runs[0].ts.len() == st.len() - 1, runs[0].te.len() == st.len() - 1, runs[0] == client_run(st, runs[0].ts, runs[0].te),
+    |         ^^^^^^^
+    |
+   --> seq.rs:980:12
+    |
+    = note: recommendation not met
+
+note: recommendation not met
+   --> cases/mongo-rust-driver-ported/src/ports/sdam/published.rs:372:43
+    |
+372 |         runs[0].ts.len() == st.len() - 1, runs[0].te.len() == st.len() - 1, runs[0] == client_run(st, runs[0].ts, runs[0].te),
+    |                                           ^^^^^^^
+    |
+   --> seq.rs:980:12
+    |
+    = note: recommendation not met
+
+note: recommendation not met
+   --> cases/mongo-rust-driver-ported/src/ports/sdam/published.rs:372:77
+    |
+372 |         runs[0].ts.len() == st.len() - 1, runs[0].te.len() == st.len() - 1, runs[0] == client_run(st, runs[0].ts, runs[0].te),
+    |                                                                             ^^^^^^^
+    |
+   --> seq.rs:980:12
+    |
+    = note: recommendation not met
+
+error: assertion failed
+   --> cases/mongo-rust-driver-ported/src/ports/sdam/published.rs:383:12
+    |
+383 |     assert(grew(st, c));
+    |            ^^^^^^^^^^^ assertion failed
+
+verification results:: 560 verified, 1 errors
+error: aborting due to 1 previous error
+
+
+=== the claim speaks of elections only at the start
+--- src/ports/sdam/exec_bridge.rs
+-clauses 2 and 3 in terms of tuples
+        forall|k: int| 0 <= k < worlds.len() ==> writes_follow_elections(g, #[trigger] worlds[k]) && client_safe(client_in(worlds[k])),
++clauses 2 and 3 in terms of tuples
+        forall|k: int| 0 <= k < worlds.len() ==> (writes_follow_elections(g, #[trigger] worlds[k]) || k > 0) && client_safe(client_in(worlds[k])),
+exit 1
+error: assertion failed
+   --> cases/mongo-rust-driver-ported/src/ports/sdam/published.rs:362:12
+    |
+362 |     assert(writes_follow_elections(g, worlds[worlds.len() - 1]));
+    |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ assertion failed
+
+verification results:: 560 verified, 1 errors
+error: aborting due to 1 previous error
+
+
+=== the run may be a behavior that ends in another state than the worker's
+--- src/ports/sdam/exec_bridge.rs
+-    &&& client_in(worlds.last()) == last
+
++
+exit 1
+note: recommendation not met
+   --> cases/mongo-rust-driver-ported/src/ports/sdam/published.rs:314:53
+    |
+314 |         called(st, c) == (exists|op: Op| #[trigger] st[c + 1].did(&st[c], op)),
+    |                                                     ^^^^^^^^^
+    |
+   --> seq.rs:980:12
+    |
+    = note: recommendation not met
+
+note: recommendation not met
+   --> cases/mongo-rust-driver-ported/src/ports/sdam/published.rs:314:68
+    |
+314 |         called(st, c) == (exists|op: Op| #[trigger] st[c + 1].did(&st[c], op)),
+    |                                                                    ^^^^^
+    |
+   --> seq.rs:980:12
+    |
+    = note: recommendation not met
+
+error: postcondition not satisfied
+   --> cases/mongo-rust-driver-ported/src/ports/sdam/published.rs:317:9
+    |
+317 | /         is_world(g, worlds, last) == (worlds.len() > 0 && worlds[0].nodes == Seq::new(g.addrs.len(), |j: int| start_of(j)) && worlds[0...
+318 | |             && (forall|k: int| 0 <= k < worlds.len() - 1 ==> #[trigger] stepped(g, worlds, k)) && client_in(worlds.last()) == last),
+    | |___________________________________________________________________________________________________________________________________^ failed this postcondition
+319 |   {
+320 |       if client_ok(g, st) && 0 <= c < st.len() - 1 { assert(called(st, c)); }
+    |       ----------------------------------------------------------------------- at the end of the function body
+
+error: postcondition not satisfied
+   --> cases/mongo-rust-driver-ported/src/ports/sdam/published.rs:343:27
+    |
+343 |         worlds.len() > 0, client_in(worlds.last()) == st.last().journal.state(), writes_follow_elections(g, worlds.last()),
+    |                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ failed this postcondition
+...
+364 |     worlds
+    |     ------ at the end of the function body
+
+verification results:: 559 verified, 2 errors
+error: aborting due to 2 previous errors
+
+
+=== the claim forgets what an operation does
+--- src/ports/sdam/worker.rs
+-    &&& forall|k: int| 0 <= k < h.len() ==> does(f, #[trigger] before(h, k), h[k].0, h[k].1)
+
++
+exit 1
+error: assertion failed
+   --> cases/mongo-rust-driver-ported/src/ports/sdam/published.rs:193:12
+    |
+193 |     assert(does(f, before(h, k), h[k].0, h[k].1));
+    |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ assertion failed
+
+error: assertion failed
+   --> cases/mongo-rust-driver-ported/src/ports/sdam/worker.rs:481:52
+    |
+481 |     assert forall|k: int| 0 <= k < g.len() implies does(f, #[trigger] before(g, k), g[k].0, g[k].1) by {
+    |                                                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ assertion failed
+
+verification results:: 559 verified, 2 errors
+error: aborting due to 2 previous errors
+
+
+=== the claim forgets what a reply does
+--- src/ports/sdam/worker.rs
+-u == sp::updated(f.names, t, at, sp::replied(f.names, hello, rtt, updated)).0,
++true,
+exit 1
+error: postcondition not satisfied
+   --> cases/mongo-rust-driver-ported/src/ports/sdam/published.rs:171:9
+    |
+167 | pub proof fn operations_fixed(f: Fixed, t: Topology, u: Topology, s: sp::Settings, a: Addr, h: Hello, rtt: nat, at: int, e: sp::Failure, hosts: Set<Addr>, c: crate::protocol::Sdam::hello::ClusterTime)
+    | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- at the end of the function body
+...
+171 |         does(f, t, Op::Hello { at: a, hello: h, rtt, updated: at }, u) == ((f.clock)(at) && u == sp::updated(f.names, t, a, sp::replied(f.names, h, rtt, at)).0),
+    |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ failed this postcondition
+
+verification results:: 560 verified, 1 errors
+error: aborting due to 1 previous error
+
+
+=== the claim forgets which servers may be chosen
+--- src/ports/sdam/worker.rs
+-(is_set(t) ==> staleness_ok(criteria, f.limits)) && choices.contains(a) && servers.contains(a),
++(is_set(t) ==> staleness_ok(criteria, f.limits)) && servers.contains(a),
+exit 1
+error: postcondition not satisfied
+   --> cases/mongo-rust-driver-ported/src/ports/sdam/published.rs:183:9
+    |
+178 | pub proof fn selection_fixed(f: Fixed, t: Topology, u: Topology, c: Criteria, avoid: Set<Addr>, servers: Set<Addr>, x: Choice, a: Addr)
+    | --------------------------------------------------------------------------------------------------------------------------------------- at the end of the function body
+...
+183 |         chooses(f, t, c, avoid, servers, Choice::Server(a)) == (!t.incompatible && (!is_set(t) || staleness_ok(c, f.limits)) && servers.contains(a) && sel::choices(t, avoid, c, f.limits).contains(a)),
+    |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ failed this postcondition
+
+verification results:: 560 verified, 1 errors
+error: aborting due to 1 previous error
+
+
+=== the claim lets a selection find nothing at any time
+--- src/ports/sdam/worker.rs
+-(is_set(t) ==> staleness_ok(criteria, f.limits)) && choices.disjoint(servers),
++(is_set(t) ==> staleness_ok(criteria, f.limits)),
+exit 1
+error: postcondition not satisfied
+   --> cases/mongo-rust-driver-ported/src/ports/sdam/published.rs:184:9
+    |
+178 | pub proof fn selection_fixed(f: Fixed, t: Topology, u: Topology, c: Criteria, avoid: Set<Addr>, servers: Set<Addr>, x: Choice, a: Addr)
+    | --------------------------------------------------------------------------------------------------------------------------------------- at the end of the function body
+...
+184 |         chooses(f, t, c, avoid, servers, Choice::NoServer) ==> !t.incompatible && (!is_set(t) || staleness_ok(c, f.limits)) && !(servers.contains(a) && sel::choices(t, avoid, c, f.limits).contains(a)),
+    |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ failed this postcondition
+
+verification results:: 560 verified, 1 errors
+error: aborting due to 1 previous error
+
+
+=== the claim forgets that a message was handled as what it is
+(verified only ports::sdam::published)
+--- src/ports/sdam/worker.rs
+-            UpdateMessage::ServerError { address, error } => op == (Op::Failed { at: lowered(n, address@), failure: error@ }),
++            UpdateMessage::ServerError { address, error } => true,
+exit 1
+note: verifying module ports::sdam::published
+
+note: verifying module ports::sdam::published, function sdam_harness::ports::sdam::published::operations_stated
+
+note: verifying module ports::sdam::published, function sdam_harness::ports::sdam::published::theorem_stated
+
+error: postcondition not satisfied
+   --> cases/mongo-rust-driver-ported/src/ports/sdam/published.rs:224:9
+    |
+224 |           m matches UpdateMessage::ServerError { address, error } ==> m.ok(n) && m.brings(n).len() == 0 && m.is(n, op) == (op == (Op::Failed { at: sp::lowered(n, address@), failure: error@ })),
+    |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ failed this postcondition
+...
+231 | /     if let UpdateMessage::ServerUpdate { address, reply, average_rtt } = m {
+232 | |         if m.is(n, op) { assert(op == hello_op(n, address@, reply@, average_rtt, op->Hello_updated)); }
+233 | |     }
+    | |_____- at the end of the function body
+
+verification results:: 20 verified, 1 errors (partial verification with `--verify-*`)
+error: aborting due to 1 previous error
+
+
+=== a reply is viewed without its electionId
+--- src/ports/sdam/hello.rs
+-            election_id: id(r.election_id),
+
++            election_id: None,
+
+exit 1
+error: postcondition not satisfied
+  --> cases/mongo-rust-driver-ported/src/ports/sdam/published.rs:50:13
+   |
+49 |   pub proof fn reply_fixed(r: HelloReply, v: Vec<String>, p: Vec<(String, String)>, i: int, t: super::types::TopologyVersion)
+   |   --------------------------------------------------------------------------------------------------------------------------- at the end of the function body
+50 |       ensures ({
+   |  _____________^
+51 | |         let c = r.command_response;
+52 | |         let h = r@;
+53 | |         &&& h.is_writable_primary == c.is_writable_primary && h.is_master == c.is_master && h.hidden == c.hidden && h.secondary ==...
+...  |
+63 | |         &&& h.cluster_time == cluster_time(r.cluster_time)
+64 | |     }),
+   | |______^ failed this postcondition
+
+note: recommendation not met: value may be out of range of the target type (use `#[verifier::truncate]` on the cast to silence this warning)
+  --> cases/mongo-rust-driver-ported/src/ports/sdam/published.rs:68:55
+   |
+68 |         whole_number(None) is None, whole_number(Some(i as i32)) == Some((i as i32) as int),
+   |                                                       ^
+
+note: recommendation not met: value may be out of range of the target type (use `#[verifier::truncate]` on the cast to silence this warning)
+  --> cases/mongo-rust-driver-ported/src/ports/sdam/published.rs:68:75
+   |
+68 |         whole_number(None) is None, whole_number(Some(i as i32)) == Some((i as i32) as int),
+   |                                                                           ^
+
+error: postcondition not satisfied
+   --> cases/mongo-rust-driver-ported/src/ports/sdam/server.rs:226:17
+    |
+226 |         ensures hello_of(self@) matches Some(h) ==> r matches Ok(v) && id(v) == h.election_id,
+    |                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ failed this postcondition
+227 |     {
+228 |         match &self.reply { Ok(Some(reply)) => Ok(reply.command_response.election_id), Ok(None) => Ok(None), Err(e) => Err(*e) }
+    |         ------------------------------------------------------------------------------------------------------------------------ at the end of the function body
+
+verification results:: 559 verified, 2 errors
+error: aborting due to 2 previous errors
+
+
+=== a reply is viewed without its setVersion
+--- src/ports/sdam/hello.rs
+-            set_version: whole_number(r.set_version),
+
++            set_version: None,
+
+exit 1
+error: postcondition not satisfied
+  --> cases/mongo-rust-driver-ported/src/ports/sdam/published.rs:50:13
+   |
+49 |   pub proof fn reply_fixed(r: HelloReply, v: Vec<String>, p: Vec<(String, String)>, i: int, t: super::types::TopologyVersion)
+   |   --------------------------------------------------------------------------------------------------------------------------- at the end of the function body
+50 |       ensures ({
+   |  _____________^
+51 | |         let c = r.command_response;
+52 | |         let h = r@;
+53 | |         &&& h.is_writable_primary == c.is_writable_primary && h.is_master == c.is_master && h.hidden == c.hidden && h.secondary ==...
+...  |
+63 | |         &&& h.cluster_time == cluster_time(r.cluster_time)
+64 | |     }),
+   | |______^ failed this postcondition
+
+note: recommendation not met: value may be out of range of the target type (use `#[verifier::truncate]` on the cast to silence this warning)
+  --> cases/mongo-rust-driver-ported/src/ports/sdam/published.rs:68:55
+   |
+68 |         whole_number(None) is None, whole_number(Some(i as i32)) == Some((i as i32) as int),
+   |                                                       ^
+
+note: recommendation not met: value may be out of range of the target type (use `#[verifier::truncate]` on the cast to silence this warning)
+  --> cases/mongo-rust-driver-ported/src/ports/sdam/published.rs:68:75
+   |
+68 |         whole_number(None) is None, whole_number(Some(i as i32)) == Some((i as i32) as int),
+   |                                                                           ^
+
+error: postcondition not satisfied
+   --> cases/mongo-rust-driver-ported/src/ports/sdam/server.rs:219:17
+    |
+219 |         ensures hello_of(self@) matches Some(h) ==> r matches Ok(v) && whole_number(v) == h.set_version,
+    |                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ failed this postcondition
+220 |     {
+221 |         match &self.reply { Ok(Some(reply)) => Ok(reply.command_response.set_version), Ok(None) => Ok(None), Err(e) => Err(*e) }
+    |         ------------------------------------------------------------------------------------------------------------------------ at the end of the function body
+
+verification results:: 559 verified, 2 errors
+error: aborting due to 2 previous errors
+
+
+=== a reply is viewed without `ismaster`
+--- src/ports/sdam/hello.rs
+-            is_master: r.is_master,
+
++            is_master: None,
+
+exit 1
+error: postcondition not satisfied
+   --> cases/mongo-rust-driver-ported/src/ports/sdam/hello.rs:97:17
+    |
+ 97 |           ensures r@ == type_of(HelloReply { command_response: *self, cluster_time: c }@),
+    |                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ failed this postcondition
+...
+103 | /         if is_dbgrid {
+104 | |             ServerType::Mongos
+105 | |         } else if self.set_name.is_some() {
+106 | |             if is(self.hidden) {
+...   |
+120 | |             ServerType::Standalone
+121 | |         }
+    | |_________- at the end of the function body
+
+error: postcondition not satisfied
+  --> cases/mongo-rust-driver-ported/src/ports/sdam/published.rs:50:13
+   |
+49 |   pub proof fn reply_fixed(r: HelloReply, v: Vec<String>, p: Vec<(String, String)>, i: int, t: super::types::TopologyVersion)
+   |   --------------------------------------------------------------------------------------------------------------------------- at the end of the function body
+50 |       ensures ({
+   |  _____________^
+51 | |         let c = r.command_response;
+52 | |         let h = r@;
+53 | |         &&& h.is_writable_primary == c.is_writable_primary && h.is_master == c.is_master && h.hidden == c.hidden && h.secondary ==...
+...  |
+63 | |         &&& h.cluster_time == cluster_time(r.cluster_time)
+64 | |     }),
+   | |______^ failed this postcondition
+
+note: recommendation not met: value may be out of range of the target type (use `#[verifier::truncate]` on the cast to silence this warning)
+  --> cases/mongo-rust-driver-ported/src/ports/sdam/published.rs:68:55
+   |
+68 |         whole_number(None) is None, whole_number(Some(i as i32)) == Some((i as i32) as int),
+   |                                                       ^
+
+note: recommendation not met: value may be out of range of the target type (use `#[verifier::truncate]` on the cast to silence this warning)
+  --> cases/mongo-rust-driver-ported/src/ports/sdam/published.rs:68:75
+   |
+68 |         whole_number(None) is None, whole_number(Some(i as i32)) == Some((i as i32) as int),
+   |                                                                           ^
+
+verification results:: 559 verified, 2 errors
+error: aborting due to 2 previous errors
+
+
+=== a reply is viewed with its arbiters as passive members
+(verified only ports::sdam::published)
+--- src/ports/sdam/hello.rs
+-            arbiters: list(r.arbiters),
+
++            arbiters: list(r.passives),
+
+exit 1
+note: verifying module ports::sdam::published
+
+note: verifying module ports::sdam::published, function sdam_harness::ports::sdam::published::operations_stated
+
+note: verifying module ports::sdam::published, function sdam_harness::ports::sdam::published::theorem_stated
+
+error: postcondition not satisfied
+  --> cases/mongo-rust-driver-ported/src/ports/sdam/published.rs:50:13
+   |
+49 |   pub proof fn reply_fixed(r: HelloReply, v: Vec<String>, p: Vec<(String, String)>, i: int, t: super::types::TopologyVersion)
+   |   --------------------------------------------------------------------------------------------------------------------------- at the end of the function body
+50 |       ensures ({
+   |  _____________^
+51 | |         let c = r.command_response;
+52 | |         let h = r@;
+53 | |         &&& h.is_writable_primary == c.is_writable_primary && h.is_master == c.is_master && h.hidden == c.hidden && h.secondary ==...
+...  |
+63 | |         &&& h.cluster_time == cluster_time(r.cluster_time)
+64 | |     }),
+   | |______^ failed this postcondition
+
+note: recommendation not met: value may be out of range of the target type (use `#[verifier::truncate]` on the cast to silence this warning)
+  --> cases/mongo-rust-driver-ported/src/ports/sdam/published.rs:68:55
+   |
+68 |         whole_number(None) is None, whole_number(Some(i as i32)) == Some((i as i32) as int),
+   |                                                       ^
+
+note: recommendation not met: value may be out of range of the target type (use `#[verifier::truncate]` on the cast to silence this warning)
+  --> cases/mongo-rust-driver-ported/src/ports/sdam/published.rs:68:75
+   |
+68 |         whole_number(None) is None, whole_number(Some(i as i32)) == Some((i as i32) as int),
+   |                                                                           ^
+
+verification results:: 20 verified, 1 errors (partial verification with `--verify-*`)
+error: aborting due to 1 previous error
+
+
+=== the description is viewed without maxElectionId
+--- src/ports/sdam/topology.rs
+-newest: Tuple { election: id(self.max_election_id), version: whole_number(self.max_set_version) },
++newest: Tuple { election: None, version: whole_number(self.max_set_version) },
+exit 1
+error: postcondition not satisfied
+  --> cases/mongo-rust-driver-ported/src/ports/sdam/published.rs:91:75
+   |
+89 | pub proof fn topology_fixed(d: TopologyDescription, o: ClientOptions, n: Names, a: Addr, i: int)
+   | ------------------------------------------------------------------------------------------------ at the end of the function body
+90 |     ensures
+91 |         d@.single_seed == d.single_seed, d@.set_name == text(d.set_name), d@.newest == (Tuple { election: id(d.max_election_id), version: whole_number(d.max_set_version) }),
+   |                                                                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ failed this postcondition
+
+note: function body check: not all errors may have been reported; rerun with a higher value for --multiple-errors to find other potential errors in this function
+   --> cases/mongo-rust-driver-ported/src/ports/sdam/topology.rs:665:5
+    |
+665 |     fn is_stale_primary(&self, server_description: &ServerDescription, Ghost(claim): Ghost<Claim>) -> (r: Result<bool, Error>)
+    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: postcondition not satisfied
+   --> cases/mongo-rust-driver-ported/src/ports/sdam/topology.rs:667:17
+    |
+667 |           ensures r == Ok::<bool, Error>(stale(claim, self@.newest)),
+    |                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ failed this postcondition
+...
+678 | /         Ok(match (server_set_version, server_election_id, self.max_set_version, self.max_election_id) {
+679 | |             (Some(server_set_version), Some(server_election_id), Some(topology_max_set_version), Some(topology_max_election_id)) =>
+680 | |                 topology_max_set_version > server_set_version
+681 | |                     || (topology_max_set_version == server_set_version && server_election_id.compare(&topology_max_election_id).0),
+682 | |             _ => false,
+683 | |         })
+    | |__________- at the end of the function body
+
+error: postcondition not satisfied
+   --> cases/mongo-rust-driver-ported/src/ports/sdam/topology.rs:667:17
+    |
+667 |         ensures r == Ok::<bool, Error>(stale(claim, self@.newest)),
+    |                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ failed this postcondition
+...
+676 |             return Ok(older || (same && lower(server_set_version, self.max_set_version)));
+    |             ----------------------------------------------------------------------------- at this exit
+
+error: postcondition not satisfied
+   --> cases/mongo-rust-driver-ported/src/ports/sdam/topology.rs:691:22
+    |
+691 | ...       r is Ok, self@ == (Topology { newest: newer(claim, old(self)@.newest), ..old(self)@ }), self.servers == old(self).servers...
+    |                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ failed this postcondition
+...
+708 | ...   Ok(())
+    |       ------ at the end of the function body
+
+verification results:: 558 verified, 3 errors
+error: aborting due to 4 previous errors
+
+
+=== the description is viewed as compatible
+--- src/ports/sdam/topology.rs
+-            incompatible: self.compatibility_error is Some,
+
++            incompatible: false,
+
+exit 1
+error: postcondition not satisfied
+  --> cases/mongo-rust-driver-ported/src/ports/sdam/published.rs:92:9
+   |
+89 | pub proof fn topology_fixed(d: TopologyDescription, o: ClientOptions, n: Names, a: Addr, i: int)
+   | ------------------------------------------------------------------------------------------------ at the end of the function body
+...
+92 |         d@.incompatible == d.compatibility_error is Some, d@.session_timeout == nanos(d.logical_session_timeout), d@.cluster_time ==...
+   |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ failed this postcondition
+
+error: postcondition not satisfied
+   --> cases/mongo-rust-driver-ported/src/ports/sdam/topology.rs:207:17
+    |
+207 | ...   ensures self@ == sp::checked(old(self)@), self.servers == old(self).servers, self.same_settings(old(self)), blamed(self@, sel...
+    |               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ failed this postcondition
+...
+230 | ...           return;
+    |               ------ at this exit
+
+error: postcondition not satisfied
+   --> cases/mongo-rust-driver-ported/src/ports/sdam/server_selection.rs:641:13
+    |
+641 |       ensures ({
+    |  _____________^
+642 | |         let t = topology_description@;
+643 | |         let limits = topology_description.limits();
+644 | |         let choices = sp::choices(t, avoided(deprioritized), criteria@, limits);
+...   |
+653 | |     }),
+    | |______^ failed this postcondition
+...
+656 |           return Err(SelectionError::Incompatible);
+    |           ---------------------------------------- at this exit
+
+verification results:: 558 verified, 3 errors
+error: aborting due to 3 previous errors
+
+
+=== a server is viewed without what it answered
+--- src/ports/sdam/server.rs
+-answer: match self.reply { Ok(None) => Answer::Nothing, Ok(Some(r)) => Answer::Hello(r@), Err(e) => Answer::Failed(e@) },
++answer: Answer::Nothing,
+exit 1
+error: postcondition not satisfied
+  --> cases/mongo-rust-driver-ported/src/ports/sdam/published.rs:77:9
+   |
+74 | pub proof fn server_fixed(s: ServerDescription, n: Names)
+   | --------------------------------------------------------- at the end of the function body
+...
+77 |         s@.answer == (match s.reply { Ok(None) => Answer::Nothing, Ok(Some(r)) => Answer::Hello(r@), Err(e) => Answer::Failed(e@) }),
+   |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ failed this postcondition
+
+note: function body check: not all errors may have been reported; rerun with a higher value for --multiple-errors to find other potential errors in this function
+  --> cases/mongo-rust-driver-ported/src/ports/sdam/server.rs:88:5
+   |
+88 |     pub fn new_from_hello_reply<H: Host>(host: &H, address: &ServerAddress, reply: HelloReply, average_rtt: Duration) -> (r: Self)
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: postcondition not satisfied
+   --> cases/mongo-rust-driver-ported/src/ports/sdam/server.rs:90:33
+    |
+ 90 |             r@.updated is Some, r@ == replied(host.names(), reply@, average_rtt.nanos as nat, r@.updated->0), (host.clock())(r@.upd...
+    |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ failed this postcondition
+...
+113 |         description
+    |         ----------- at the end of the function body
+
+error: postcondition not satisfied
+   --> cases/mongo-rust-driver-ported/src/ports/sdam/server.rs:91:60
+    |
+ 91 |             r.address@ == lowered(host.names(), address@), r.ok(host.names()),
+    |                                                            ^^^^^^^^^^^^^^^^^^ failed this postcondition
+...
+113 |         description
+    |         ----------- at the end of the function body
+
+error: postcondition not satisfied
+   --> cases/mongo-rust-driver-ported/src/ports/sdam/server.rs:118:17
+    |
+118 |         ensures r@ == failed_server(error@), r.address@ == lowered(host.names(), address@), r.ok(host.names()),
+    |                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^ failed this postcondition
+...
+124 |         description
+    |         ----------- at the end of the function body
+
+note: function body check: not all errors may have been reported; rerun with a higher value for --multiple-errors to find other potential errors in this function
+   --> cases/mongo-rust-driver-ported/src/ports/sdam/server.rs:134:5
+    |
+134 |     pub fn compatibility_error_message(&self) -> (r: Option<CompatibilityError>)
+    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: postcondition not satisfied
+   --> cases/mongo-rust-driver-ported/src/ports/sdam/server.rs:135:17
+    |
+135 |         ensures r is Some == server_incompatible(self@), r matches Some(e) ==> is_why(self@, e),
+    |                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ failed this postcondition
+...
+141 |                 return Some(CompatibilityError::ServerTooNew { min_wire_version: hello_min_wire_version });
+    |                 ------------------------------------------------------------------------------------------ at this exit
+
+error: postcondition not satisfied
+   --> cases/mongo-rust-driver-ported/src/ports/sdam/server.rs:135:58
+    |
+135 |         ensures r is Some == server_incompatible(self@), r matches Some(e) ==> is_why(self@, e),
+    |                                                          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ failed this postcondition
+...
+141 |                 return Some(CompatibilityError::ServerTooNew { min_wire_version: hello_min_wire_version });
+    |                 ------------------------------------------------------------------------------------------ at this exit
+
+error: postcondition not satisfied
+   --> cases/mongo-rust-driver-ported/src/ports/sdam/server.rs:156:17
+    |
+156 | ...   ensures match r { Ok(name) => text(name) == (match hello_of(self@) { Some(h) => h.set_name, None => None::<Text> }), Err(_) => self@.answer is Failed },
+    |               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ failed this postcondition
+...
+159 | ...   match &self.reply { Ok(Some(reply)) => Ok(clone_text(&reply.command_response.set_name)), Ok(None) => Ok(None), Err(e) => Err(*e) }
+    |       ---------------------------------------------------------------------------------------------------------------------------------- at the end of the function body
+
+error: postcondition not satisfied
+   --> cases/mongo-rust-driver-ported/src/ports/sdam/server.rs:241:17
+    |
+241 |         ensures match r { Ok(Some(t)) => sp::last_write(self@) == Some(t as int), _ => sp::last_write(self@) is None },
+    |                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ failed this postcondition
+242 |     {
+243 |         match &self.reply { Ok(Some(reply)) => Ok(reply.command_response.last_write), Ok(None) => Ok(None), Err(e) => Err(*e) }
+    |         ----------------------------------------------------------------------------------------------------------------------- at the end of the function body
+
+error: postcondition not satisfied
+   --> cases/mongo-rust-driver-ported/src/ports/sdam/server.rs:248:17
+    |
+248 |           ensures match r { Ok(t) => nanos(t) == session_timeout_of(self@), Err(_) => session_timeout_of(self@) is None },
+    |                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ failed this postcondition
+249 |       {
+250 | /         match &self.reply {
+251 | |             Ok(Some(reply)) => Ok(match reply.command_response.logical_session_timeout_minutes {
+252 | |                 // [fix F3] `timeout * 60` overflows
+253 | |                 Some(timeout) => Some(Duration::from_secs(if timeout <= u64::MAX / 60 { timeout * 60 } else { u64::MAX })),
+...   |
+257 | |             Err(e) => Err(*e),
+258 | |         }
+    | |_________- at the end of the function body
+
+error: postcondition not satisfied
+   --> cases/mongo-rust-driver-ported/src/ports/sdam/server.rs:263:17
+    |
+263 |           ensures match r { Ok(c) => cluster_time(c) == (match hello_of(self@) { Some(h) => h.cluster_time, None => None }), Err(_) => hello_of(self@) is None },
+    |                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ failed this postcondition
+264 |       {
+265 | /         match &self.reply {
+266 | |             Ok(Some(reply)) => Ok(match &reply.cluster_time { Some(c) => Some(c.clone()), None => None }),
+267 | |             Ok(None) => Ok(None),
+268 | |             Err(e) => Err(*e),
+269 | |         }
+    | |_________- at the end of the function body
+
+error: postcondition not satisfied
+   --> cases/mongo-rust-driver-ported/src/ports/sdam/server.rs:274:17
+    |
+274 | ...   ensures topology_version(r) == version_of(self@),
+    |               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ failed this postcondition
+275 | ...
+276 | ...   match &self.reply { Ok(None) => None, Ok(Some(reply)) => reply.command_response.topology_version, Err(e) => e.topology_version }
+    |       -------------------------------------------------------------------------------------------------------------------------------- at the end of the function body
+
+error: invariant not satisfied before loop
+   --> cases/mongo-rust-driver-ported/src/ports/sdam/server.rs:296:38
+    |
+296 |                 i <= tag_set@.len(), hello_of(self@) matches Some(h) && h.tags == Some(pairs(server_tags@)),
+    |                                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+verification results:: 551 verified, 10 errors
+error: aborting due to 12 previous errors
+
+
+=== a preference is viewed without its tag sets
+--- src/ports/sdam/server_selection.rs
+-tag_sets: match self.options_spec() { Some(o) => match o.tag_sets { Some(t) => Some(sets(t@)), None => None }, None => None },
++tag_sets: None,
+exit 1
+error: postcondition not satisfied
+   --> cases/mongo-rust-driver-ported/src/ports/sdam/published.rs:143:9
+    |
+136 |   pub proof fn criteria_fixed<P: Predicate>(p: ReadPreference, o: ReadPreferenceOptions, f: P, a: Addr, s: Server, t: Vec<TagSet>, i: int, d: Option<Vec<ServerAddress>>)
+    |   ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- at the end of the function body
+...
+143 | /         (p matches ReadPreference::Secondary { options } && options == Some(o)) || (p matches ReadPreference::PrimaryPreferred { options } && options == Some(o))
+144 | |             || (p matches ReadPreference::SecondaryPreferred { options } && options == Some(o)) || (p matches ReadPreference::Nearest { options } && options == Some(o))
+145 | |             ==> p@.max_staleness == nanos(o.max_staleness) && p@.tag_sets == (match o.tag_sets { Some(v) => Some(sets(v@)), None => None }),
+    | |___________________________________________________________________________________________________________________________________________^ failed this postcondition
+
+error: postcondition not satisfied
+   --> cases/mongo-rust-driver-ported/src/ports/sdam/server_selection.rs:383:17
+    |
+383 |         ensures lists(r@, self.servers@, sp::eligible(self@, among, read_preference@, self.limits())),
+    |                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ failed this postcondition
+...
+395 |                 return self.filter_servers_by_tag_sets(servers, tag_sets, Ghost(f));
+    |                 ------------------------------------------------------------------- at this exit
+
+verification results:: 559 verified, 2 errors
+error: aborting due to 2 previous errors
+
+
+=== the state match leaves out the primaries
+(verified only ports::sdam::published)
+--- src/ports/sdam/worker.rs
+-            primaries: primaries(self.topology_description@), // [code]
+
++            primaries: self.journal.state().primaries, // [code]
+
+exit 1
+note: verifying module ports::sdam::published
+
+note: verifying module ports::sdam::published, function sdam_harness::ports::sdam::published::operations_stated
+
+note: verifying module ports::sdam::published, function sdam_harness::ports::sdam::published::theorem_stated
+
+error: postcondition not satisfied
+   --> cases/mongo-rust-driver-ported/src/ports/sdam/published.rs:253:9
+    |
+250 |   pub proof fn worker_fixed<H: Host>(w: Worker<H>, old: Worker<H>, op: Op)
+    |   ------------------------------------------------------------------------ at the end of the function body
+...
+253 | /         w.inv() ==> w.topology_description.ok(w.host.names()) && w.journal.inv() && all_done(w.fixed(), w.history@@) && w.history...
+254 | |             && shows(w.topology_description@, w.journal.state()),
+    | |________________________________________________________________^ failed this postcondition
+
+verification results:: 20 verified, 1 errors (partial verification with `--verify-*`)
+error: aborting due to 1 previous error
+
+
+=== a reply that arrives is not compared with the log
+--- src/ports/sdam/exec_bridge.rs
+-    open spec fn reads(&self, cfg: Replicas, i: int, e: Entry<S>, w: Msg) -> bool { e matches Entry::Recv(_, m) && m == w }
++    open spec fn reads(&self, cfg: Replicas, i: int, e: Entry<S>, w: Msg) -> bool { e is Recv }
+exit 1
+note: recommendation not met
+   --> cases/mongo-rust-driver-ported/src/protocol/../../../../src/protocol/ghost_log_exec.rs:304:32
+    |
+304 |             self.reads(cfg, i, li[self.rcv_pos(cfg, li, k)], w),
+    |                                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+   --> seq.rs:980:12
+    |
+    = note: recommendation not met
+
+note: recommendation not met
+   --> cases/mongo-rust-driver-ported/src/protocol/../../../../src/protocol/ghost_log_exec.rs:311:34
+    |
+311 |                 && !is_mark::<Q>(lj[t])
+    |                                  ^^^^^
+    |
+   --> seq.rs:980:12
+    |
+    = note: recommendation not met
+
+error: assertion failed
+  --> cases/mongo-rust-driver-ported/src/ports/sdam/exec_bridge.rs:54:16
+   |
+54 |         assert(S::consumed(cfg, i, li, k) == Some(w));
+   |                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ assertion failed
+
+verification results:: 560 verified, 1 errors
+error: aborting due to 1 previous error
+
+
+=== the host promises that every name parses
+--- src/ports/sdam/types.rs
+-None => (self.names().parse)(s@) is None };
++None => false };
+exit 1
+error: postcondition not satisfied
+  --> cases/mongo-rust-driver-ported/src/ports/sdam/types.rs:18:17
+   |
+18 |         ensures match r { Some(a) => (self.names().parse)(s@) == Some(a@) && lowered(self.names(), a@) == a@, None => false };
+   |                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ failed this postcondition
+   |
+  ::: cases/mongo-rust-driver-ported/src/ports/sdam/contracts.rs:53:62
+   |
+53 |     fn parse(&self, s: &str) -> (r: Option<ServerAddress>) { self.0.parse(s) }
+   |                                                              --------------- at the end of the function body
+
+verification results:: 560 verified, 1 errors
+error: aborting due to 1 previous error
+
+
+=== the host promises nothing of the positions it picks
+--- src/ports/sdam/types.rs
+-,
+            forall|i: int, j: int| 0 <= i < j < r@.len() ==> #[trigger] r@[i] != #[trigger] r@[j];
++;
+exit 1
+error: postcondition not satisfied
+  --> cases/mongo-rust-driver-ported/src/ports/sdam/contracts.rs:45:13
+   |
+45 |             forall|i: int, j: int| 0 <= i < j < r@.len() ==> #[trigger] r@[i] != #[trigger] r@[j];
+   |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ failed this postcondition
+...
+67 |     fn choose_n(&self, len: usize, n: usize) -> (r: Vec<usize>) { self.0.choose_n(len, n) }
+   |                                                                   ----------------------- at the end of the function body
+
+error: precondition not satisfied
+   --> cases/mongo-rust-driver-ported/src/ports/sdam/topology.rs:421:23
+    |
+421 |                 new = pick(&new, &picked);
+    |                       ^^^^^^^^^^^^^^^^^^^
+...
+963 |         forall|i: int, j: int| 0 <= i < j < picked@.len() ==> #[trigger] picked@[i] != #[trigger] picked@[j],
+    |         ---------------------------------------------------------------------------------------------------- failed precondition
+
+verification results:: 559 verified, 2 errors
+error: aborting due to 2 previous errors
+
+
+=== the worker asks for more: a reply with a set name
+--- src/ports/sdam/worker.rs
+-    pub fn update_server(&mut self, address: &ServerAddress, reply: HelloReply, average_rtt: Duration)
+        requires old(self).inv(),
++    pub fn update_server(&mut self, address: &ServerAddress, reply: HelloReply, average_rtt: Duration)
+        requires old(self).inv(), reply.command_response.set_name is Some,
+exit 1
+error: precondition not satisfied
+   --> cases/mongo-rust-driver-ported/src/ports/sdam/contracts.rs:503:5
+    |
+503 |     x.update_server(address, reply, average_rtt)
+    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+   ::: cases/mongo-rust-driver-ported/src/ports/sdam/worker.rs:263:35
+    |
+263 |         requires old(self).inv(), reply.command_response.set_name is Some,
+    |                                   --------------------------------------- failed precondition
+
+error: precondition not satisfied
+   --> cases/mongo-rust-driver-ported/src/ports/sdam/worker.rs:348:17
+    |
+263 |         requires old(self).inv(), reply.command_response.set_name is Some,
+    |                                   --------------------------------------- failed precondition
+...
+348 |                 self.update_server(&address, reply, average_rtt);
+    |                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+verification results:: 559 verified, 2 errors
+error: aborting due to 2 previous errors
+
+
+=== the model lets any claim be trusted
+--- src/protocol/Sdam/elections.rs
+-claim_of(hello) is Some && !stale(claim_of(hello)->0, s.newest)
++claim_of(hello) is Some
+exit 1
+note: function body check: not all errors may have been reported; rerun with a higher value for --multiple-errors to find other potential errors in this function
+   --> cases/mongo-rust-driver-ported/src/protocol/Sdam/elections.rs:283:1
+    |
+283 | pub proof fn holds_step(s: Client, e: Event)
+    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: postcondition not satisfied
+   --> cases/mongo-rust-driver-ported/src/protocol/Sdam/elections.rs:285:13
+    |
+285 |       ensures holds(client_after(s, e)), newest_grows(s, client_after(s, e)),
+    |               ^^^^^^^^^^^^^^^^^^^^^^^^^ failed this postcondition
+...
+288 | /     if let Event::Hear { at, hello, trusts, keeps, is_set } = e {
+289 | |         if trusts {
+290 | |             let c = claim_of(hello)->0;
+291 | |             assert(t.trusted.drop_last() =~= s.trusted);
+...   |
+294 | |     }
+    | |_____- at the end of the function body
+
+error: postcondition not satisfied
+   --> cases/mongo-rust-driver-ported/src/protocol/Sdam/elections.rs:285:40
+    |
+285 |       ensures holds(client_after(s, e)), newest_grows(s, client_after(s, e)),
+    |                                          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ failed this postcondition
+...
+288 | /     if let Event::Hear { at, hello, trusts, keeps, is_set } = e {
+289 | |         if trusts {
+290 | |             let c = claim_of(hello)->0;
+291 | |             assert(t.trusted.drop_last() =~= s.trusted);
+...   |
+294 | |     }
+    | |_____- at the end of the function body
+
+verification results:: 560 verified, 1 errors
+error: aborting due to 2 previous errors
+
+
+=== the model lets a write go to any server
+--- src/protocol/Sdam/elections.rs
+-Event::Write { to } => s.is_set ==> s.primaries.contains_key(to),
++Event::Write { to } => true,
+exit 1
+error: postcondition not satisfied
+   --> cases/mongo-rust-driver-ported/src/protocol/Sdam/elections.rs:285:13
+    |
+285 |       ensures holds(client_after(s, e)), newest_grows(s, client_after(s, e)),
+    |               ^^^^^^^^^^^^^^^^^^^^^^^^^ failed this postcondition
+...
+288 | /     if let Event::Hear { at, hello, trusts, keeps, is_set } = e {
+289 | |         if trusts {
+290 | |             let c = claim_of(hello)->0;
+291 | |             assert(t.trusted.drop_last() =~= s.trusted);
+...   |
+294 | |     }
+    | |_____- at the end of the function body
+
+error: assertion failed
+   --> cases/mongo-rust-driver-ported/src/protocol/Sdam/system.rs:245:23
+    |
+245 |         else { assert(c.primaries.contains_key(d.writes[j].to)); won_stays(g, w, v, i, e, d.writes[j].to, d.writes[j].claim); }
+    |                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ assertion failed
+
+verification results:: 559 verified, 2 errors
+error: aborting due to 2 previous errors
+
+
+=== the model lets the primary before stay one
+--- src/protocol/Sdam/elections.rs
+-primaries: Map::empty().insert(at, c).restrict(keeps)
++primaries: s.primaries.insert(at, c).restrict(keeps)
+exit 1
+error: postcondition not satisfied
+   --> cases/mongo-rust-driver-ported/src/protocol/Sdam/elections.rs:285:13
+    |
+285 |       ensures holds(client_after(s, e)), newest_grows(s, client_after(s, e)),
+    |               ^^^^^^^^^^^^^^^^^^^^^^^^^ failed this postcondition
+...
+288 | /     if let Event::Hear { at, hello, trusts, keeps, is_set } = e {
+289 | |         if trusts {
+290 | |             let c = claim_of(hello)->0;
+291 | |             assert(t.trusted.drop_last() =~= s.trusted);
+...   |
+294 | |     }
+    | |_____- at the end of the function body
+
+error: postcondition not satisfied
+  --> cases/mongo-rust-driver-ported/src/protocol/Sdam/link.rs:74:13
+   |
+74 |       ensures ({
+   |  _____________^
+75 | |         let u = updated(n, t, a, replied(n, h, rtt, at_time)).0;
+76 | |         let e = heard(n, t, a, h, rtt, at_time);
+77 | |         client_can(c, e) && shows(u, client_after(c, e)) && sound(u)
+78 | |     }),
+   | |______^ failed this postcondition
+...
+82 | /     if trusts(t, a, new, h) {
+83 | |         let g = normalized(n, h);
+84 | |         assert(claim_of(g) == claim_of(h));
+85 | |         assert(type_of(g) == type_of(h));
+...  |
+95 | |         forgets(t, u);
+96 | |     }
+   | |_____- at the end of the function body
+
+verification results:: 559 verified, 2 errors
+error: aborting due to 2 previous errors
+
+
+=== the model lets a member claim an election it did not win
+--- src/protocol/Sdam/elections.rs
+-Event::Answer { at, hello } => tells(ids, m, hello),
++Event::Answer { at, hello } => true,
+exit 1
+note: function body check: not all errors may have been reported; rerun with a higher value for --multiple-errors to find other potential errors in this function
+   --> cases/mongo-rust-driver-ported/src/protocol/Sdam/system.rs:194:7
+    |
+194 | proof fn net_keeps(g: Replicas, w: World, v: World, i: int, e: Event)
+    |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+note: recommendation not met
+   --> cases/mongo-rust-driver-ported/src/protocol/Sdam/system.rs:206:20
+    |
+206 |             assert(n.terms[n.terms.len() - 1] == term(n));
+    |                    ^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+   --> seq.rs:980:12
+    |
+    = note: recommendation not met
+
+error: assertion failed
+   --> cases/mongo-rust-driver-ported/src/protocol/Sdam/system.rs:206:20
+    |
+206 |             assert(n.terms[n.terms.len() - 1] == term(n));
+    |                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ assertion failed
+
+error: assertion failed
+   --> cases/mongo-rust-driver-ported/src/protocol/Sdam/system.rs:209:20
+    |
+209 |             assert(won(g, v, at, claim_of(hello)->0, term(n)));
+    |                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ assertion failed
+
+verification results:: 560 verified, 1 errors
+error: aborting due to 2 previous errors
+
+
+=== the model lets a reply come from nowhere
+--- src/protocol/Sdam/system.rs
+-    &&& e matches Event::Hear { at, hello, .. } ==> w.net.contains(Msg::Hello { at, hello })
+
++
+exit 1
+error: assertion failed
+   --> cases/mongo-rust-driver-ported/src/protocol/Sdam/system.rs:228:20
+    |
+228 |             assert(w.net.contains(Msg::Hello { at, hello }));
+    |                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ assertion failed
+
+verification results:: 560 verified, 1 errors
+error: aborting due to 1 previous error
+
+
+=== the model lets electionIds repeat
+--- src/protocol/Sdam/system.rs
+-s < t ==> #[trigger] (g.ids)(s) < #[trigger] (g.ids)(t)
++s < t ==> #[trigger] (g.ids)(s) <= #[trigger] (g.ids)(t)
+exit 1
+error: assertion failed
+   --> cases/mongo-rust-driver-ported/src/protocol/Sdam/system.rs:138:23
+    |
+138 |     if t < s { assert((g.ids)(t) < (g.ids)(s)); }
+    |                       ^^^^^^^^^^^^^^^^^^^^^^^ assertion failed
+
+verification results:: 560 verified, 1 errors
+error: aborting due to 1 previous error
+
+
+=== the runs are not shown to be one behavior
+(verified only ports::sdam::exec_bridge)
+--- src/ports/sdam/exec_bridge.rs
+-    let sched = gx::theorem_exec_run::<S, Wire>(Wire, g, runs);
+
++    let sched = arbitrary::<Seq<int>>();
+
+exit 1
+note: verifying module ports::sdam::exec_bridge
+
+note: verifying module ports::sdam::exec_bridge, function sdam_harness::ports::sdam::exec_bridge::run_client
+
+note: verifying module ports::sdam::exec_bridge, function sdam_harness::ports::sdam::exec_bridge::run_is_a_world
+
+note: verifying module ports::sdam::exec_bridge, function sdam_harness::ports::sdam::exec_bridge::server_is_not_stale
+
+note: verifying module ports::sdam::exec_bridge, function sdam_harness::ports::sdam::exec_bridge::theorem_client
+
+note: verifying module ports::sdam::exec_bridge, function sdam_harness::ports::sdam::exec_bridge::theorem_exec_sdam
+
+note: verifying module ports::sdam::exec_bridge, function sdam_harness::ports::sdam::exec_bridge::worker_is_safe
+
+note: verifying module ports::sdam::exec_bridge, function sdam_harness::ports::sdam::exec_bridge::world_at
+
+error: precondition not satisfied
+   --> cases/mongo-rust-driver-ported/src/ports/sdam/exec_bridge.rs:388:9
+    |
+388 |         world_at(g, logs, sched, k);
+    |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+...
+421 |     requires certs_ok::<S>(g, logs), sched_ok::<S>(g, logs, sched), causal::<S>(g, logs, sched), 0 <= k <= sched.len(), set_ok(g),
+    |                                      ----------------------------- failed precondition
+
+error: assertion failed
+   --> cases/mongo-rust-driver-ported/src/ports/sdam/exec_bridge.rs:390:72
+    |
+390 |     assert forall|k: int| 0 <= k < worlds.len() - 1 implies #[trigger] stepped(g, worlds, k) by { assert(worlds[k] == behavior_of::...
+    |                                                                        ^^^^^^^^^^^^^^^^^^^^^ assertion failed
+
+note: function body check: not all errors may have been reported; rerun with a higher value for --multiple-errors to find other potential errors in this function
+   --> cases/mongo-rust-driver-ported/src/ports/sdam/exec_bridge.rs:371:7
+    |
+371 | proof fn run_is_a_world<H: Host>(g: Replicas, st: Seq<Worker<H>>, runs: Seq<NodeRun<S, Msg>>) -> (worlds: Seq<World>)
+    |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+note: recommendation not met
+   --> cases/mongo-rust-driver-ported/src/ports/sdam/exec_bridge.rs:374:43
+    |
+374 |         runs[0].ts.len() == st.len() - 1, runs[0].te.len() == st.len() - 1, runs[0] == client_run(st, runs[0].ts, runs[0].te),
+    |                                           ^^^^^^^
+    |
+   --> seq.rs:980:12
+    |
+    = note: recommendation not met
+
+note: recommendation not met
+   --> cases/mongo-rust-driver-ported/src/ports/sdam/exec_bridge.rs:374:77
+    |
+374 |         runs[0].ts.len() == st.len() - 1, runs[0].te.len() == st.len() - 1, runs[0] == client_run(st, runs[0].ts, runs[0].te),
+    |                                                                             ^^^^^^^
+    |
+   --> seq.rs:980:12
+    |
+    = note: recommendation not met
+
+note: recommendation not met
+   --> cases/mongo-rust-driver-ported/src/ports/sdam/exec_bridge.rs:374:9
+    |
+374 |         runs[0].ts.len() == st.len() - 1, runs[0].te.len() == st.len() - 1, runs[0] == client_run(st, runs[0].ts, runs[0].te),
+    |         ^^^^^^^
+    |
+   --> seq.rs:980:12
+    |
+    = note: recommendation not met
+
+verification results:: 19 verified, 1 errors (partial verification with `--verify-*`)
+error: aborting due to 2 previous errors
+
+
+=== the worlds are not shown to have the invariant
+(verified only ports::sdam::exec_bridge)
+--- src/ports/sdam/exec_bridge.rs
+-    lemma_ds_at_props::<S>(g, logs, sched, k);
+
++
+exit 1
+note: verifying module ports::sdam::exec_bridge
+
+note: verifying module ports::sdam::exec_bridge, function sdam_harness::ports::sdam::exec_bridge::run_client
+
+note: verifying module ports::sdam::exec_bridge, function sdam_harness::ports::sdam::exec_bridge::run_is_a_world
+
+note: verifying module ports::sdam::exec_bridge, function sdam_harness::ports::sdam::exec_bridge::server_is_not_stale
+
+note: verifying module ports::sdam::exec_bridge, function sdam_harness::ports::sdam::exec_bridge::theorem_client
+
+note: verifying module ports::sdam::exec_bridge, function sdam_harness::ports::sdam::exec_bridge::theorem_exec_sdam
+
+note: verifying module ports::sdam::exec_bridge, function sdam_harness::ports::sdam::exec_bridge::worker_is_safe
+
+note: verifying module ports::sdam::exec_bridge, function sdam_harness::ports::sdam::exec_bridge::world_at
+
+error: precondition not satisfied
+   --> cases/mongo-rust-driver-ported/src/ports/sdam/exec_bridge.rs:425:5
+    |
+425 |     world_is_safe(g, ds_at::<S>(g, logs, sched, k));
+    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+   ::: cases/mongo-rust-driver-ported/src/protocol/Sdam/system.rs:142:25
+    |
+142 |     requires set_ok(g), world_ok(g, w),
+    |                         -------------- failed precondition
+
+verification results:: 19 verified, 1 errors (partial verification with `--verify-*`)
+error: aborting due to 1 previous error
+
+
+=== the last world is not tied to the logs
+(verified only ports::sdam::exec_bridge)
+--- src/ports/sdam/exec_bridge.rs
+-    lemma_ds_at_props::<S>(g, logs, sched, sched.len() as int);
+
++
+exit 1
+note: verifying module ports::sdam::exec_bridge
+
+note: verifying module ports::sdam::exec_bridge, function sdam_harness::ports::sdam::exec_bridge::run_client
+
+note: verifying module ports::sdam::exec_bridge, function sdam_harness::ports::sdam::exec_bridge::run_is_a_world
+
+note: verifying module ports::sdam::exec_bridge, function sdam_harness::ports::sdam::exec_bridge::server_is_not_stale
+
+note: verifying module ports::sdam::exec_bridge, function sdam_harness::ports::sdam::exec_bridge::theorem_client
+
+note: verifying module ports::sdam::exec_bridge, function sdam_harness::ports::sdam::exec_bridge::theorem_exec_sdam
+
+note: verifying module ports::sdam::exec_bridge, function sdam_harness::ports::sdam::exec_bridge::worker_is_safe
+
+note: verifying module ports::sdam::exec_bridge, function sdam_harness::ports::sdam::exec_bridge::world_at
+
+error: postcondition not satisfied
+   --> cases/mongo-rust-driver-ported/src/ports/sdam/exec_bridge.rs:444:13
+    |
+442 | proof fn last_props(g: Replicas, logs: Seq<Log>, sched: Seq<int>)
+    |       ----------------------------------------------------------- at the end of the function body
+443 |     requires certs_ok::<S>(g, logs), sched_ok::<S>(g, logs, sched), causal::<S>(g, logs, sched),
+444 |     ensures ds_props::<S>(g, logs, sched, sched.len() as int, ds_at::<S>(g, logs, sched, sched.len() as int)),
+    |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ failed this postcondition
+
+verification results:: 19 verified, 1 errors (partial verification with `--verify-*`)
+error: aborting due to 1 previous error
+
+
+=== the safety of the model is not used
+(verified only ports::sdam::exec_bridge)
+--- src/ports/sdam/exec_bridge.rs
+-    world_is_safe(g, ds_at::<S>(g, logs, sched, k));
+
++
+exit 1
+note: verifying module ports::sdam::exec_bridge
+
+note: verifying module ports::sdam::exec_bridge, function sdam_harness::ports::sdam::exec_bridge::run_client
+
+note: verifying module ports::sdam::exec_bridge, function sdam_harness::ports::sdam::exec_bridge::server_is_not_stale
+
+note: verifying module ports::sdam::exec_bridge, function sdam_harness::ports::sdam::exec_bridge::run_is_a_world
+
+note: verifying module ports::sdam::exec_bridge, function sdam_harness::ports::sdam::exec_bridge::theorem_client
+
+note: verifying module ports::sdam::exec_bridge, function sdam_harness::ports::sdam::exec_bridge::theorem_exec_sdam
+
+note: verifying module ports::sdam::exec_bridge, function sdam_harness::ports::sdam::exec_bridge::worker_is_safe
+
+note: verifying module ports::sdam::exec_bridge, function sdam_harness::ports::sdam::exec_bridge::world_at
+
+note: function body check: not all errors may have been reported; rerun with a higher value for --multiple-errors to find other potential errors in this function
+   --> cases/mongo-rust-driver-ported/src/ports/sdam/exec_bridge.rs:420:7
+    |
+420 | proof fn world_at(g: Replicas, logs: Seq<Log>, sched: Seq<int>, k: int)
+    |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: postcondition not satisfied
+   --> cases/mongo-rust-driver-ported/src/ports/sdam/exec_bridge.rs:422:13
+    |
+420 | proof fn world_at(g: Replicas, logs: Seq<Log>, sched: Seq<int>, k: int)
+    |       ----------------------------------------------------------------- at the end of the function body
+421 |     requires certs_ok::<S>(g, logs), sched_ok::<S>(g, logs, sched), causal::<S>(g, logs, sched), 0 <= k <= sched.len(), set_ok(g),
+422 |     ensures writes_follow_elections(g, ds_at::<S>(g, logs, sched, k)), client_safe(client_in(ds_at::<S>(g, logs, sched, k))),
+    |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ failed this postcondition
+
+error: postcondition not satisfied
+   --> cases/mongo-rust-driver-ported/src/ports/sdam/exec_bridge.rs:422:72
+    |
+420 | proof fn world_at(g: Replicas, logs: Seq<Log>, sched: Seq<int>, k: int)
+    |       ----------------------------------------------------------------- at the end of the function body
+421 |     requires certs_ok::<S>(g, logs), sched_ok::<S>(g, logs, sched), causal::<S>(g, logs, sched), 0 <= k <= sched.len(), set_ok(g),
+422 |     ensures writes_follow_elections(g, ds_at::<S>(g, logs, sched, k)), client_safe(client_in(ds_at::<S>(g, logs, sched, k))),
+    |                                                                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ failed this postcondition
+
+verification results:: 19 verified, 1 errors (partial verification with `--verify-*`)
+error: aborting due to 2 previous errors
+
+
+=== the safety of the client is not used
+(verified only ports::sdam::exec_bridge)
+--- src/ports/sdam/exec_bridge.rs
+-    holds_is_safe(w.journal.state());
+
++
+exit 1
+note: verifying module ports::sdam::exec_bridge
+
+note: verifying module ports::sdam::exec_bridge, function sdam_harness::ports::sdam::exec_bridge::run_client
+
+note: verifying module ports::sdam::exec_bridge, function sdam_harness::ports::sdam::exec_bridge::server_is_not_stale
+
+note: verifying module ports::sdam::exec_bridge, function sdam_harness::ports::sdam::exec_bridge::run_is_a_world
+
+note: verifying module ports::sdam::exec_bridge, function sdam_harness::ports::sdam::exec_bridge::theorem_client
+
+note: verifying module ports::sdam::exec_bridge, function sdam_harness::ports::sdam::exec_bridge::theorem_exec_sdam
+
+note: verifying module ports::sdam::exec_bridge, function sdam_harness::ports::sdam::exec_bridge::worker_is_safe
+
+note: verifying module ports::sdam::exec_bridge, function sdam_harness::ports::sdam::exec_bridge::world_at
+
+error: postcondition not satisfied
+   --> cases/mongo-rust-driver-ported/src/ports/sdam/exec_bridge.rs:265:13
+    |
+263 | proof fn worker_is_safe<H: Host>(w: Worker<H>)
+    |       ---------------------------------------- at the end of the function body
+264 |     requires w.inv(),
+265 |     ensures client_safe(w.journal.state()), shows(w.topology_description@, w.journal.state()), holds(w.journal.state()), all_done(w...
+    |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ failed this postcondition
+
+verification results:: 19 verified, 1 errors (partial verification with `--verify-*`)
+error: aborting due to 1 previous error
+
+
+=== the description is not tied to the state
+(verified only ports::sdam::exec_bridge)
+--- src/ports/sdam/exec_bridge.rs
+-{ no_stale_primary_in(t, w.journal.state(), a); }
++{ }
+exit 1
+note: verifying module ports::sdam::exec_bridge
+
+note: verifying module ports::sdam::exec_bridge, function sdam_harness::ports::sdam::exec_bridge::run_client
+
+note: verifying module ports::sdam::exec_bridge, function sdam_harness::ports::sdam::exec_bridge::run_is_a_world
+
+note: verifying module ports::sdam::exec_bridge, function sdam_harness::ports::sdam::exec_bridge::server_is_not_stale
+
+error: postcondition not satisfied
+   --> cases/mongo-rust-driver-ported/src/ports/sdam/exec_bridge.rs:273:13
+    |
+273 |     ensures no_stale_server(w, a),
+    |             ^^^^^^^^^^^^^^^^^^^^^ failed this postcondition
+...
+276 |     if is_set(t) && t.servers.contains_key(a) && t.servers[a].server_type is RsPrimary { }
+    |     -------------------------------------------------------------------------------------- at the end of the function body
+
+note: verifying module ports::sdam::exec_bridge, function sdam_harness::ports::sdam::exec_bridge::theorem_client
+
+note: verifying module ports::sdam::exec_bridge, function sdam_harness::ports::sdam::exec_bridge::theorem_exec_sdam
+
+note: verifying module ports::sdam::exec_bridge, function sdam_harness::ports::sdam::exec_bridge::worker_is_safe
+
+note: verifying module ports::sdam::exec_bridge, function sdam_harness::ports::sdam::exec_bridge::world_at
+
+verification results:: 19 verified, 1 errors (partial verification with `--verify-*`)
+error: aborting due to 1 previous error
+
+
+=== assert(false) at the end of theorem_exec_sdam
+(verified only ports::sdam::exec_bridge)
+--- src/ports/sdam/exec_bridge.rs
+-    theorem_client(g, st);
+
++    theorem_client(g, st);
+    assert(false);
+
+exit 1
+note: verifying module ports::sdam::exec_bridge
+
+note: verifying module ports::sdam::exec_bridge, function sdam_harness::ports::sdam::exec_bridge::run_client
+
+note: verifying module ports::sdam::exec_bridge, function sdam_harness::ports::sdam::exec_bridge::run_is_a_world
+
+note: verifying module ports::sdam::exec_bridge, function sdam_harness::ports::sdam::exec_bridge::server_is_not_stale
+
+note: verifying module ports::sdam::exec_bridge, function sdam_harness::ports::sdam::exec_bridge::theorem_client
+
+note: verifying module ports::sdam::exec_bridge, function sdam_harness::ports::sdam::exec_bridge::theorem_exec_sdam
+
+note: verifying module ports::sdam::exec_bridge, function sdam_harness::ports::sdam::exec_bridge::worker_is_safe
+
+note: verifying module ports::sdam::exec_bridge, function sdam_harness::ports::sdam::exec_bridge::world_at
+
+note: recommendation not met
+   --> cases/mongo-rust-driver-ported/src/ports/sdam/exec_bridge.rs:349:9
+    |
+349 |         runs[0].ts.len() == st.len() - 1, runs[0].te.len() == st.len() - 1, runs[0] == client_run(st, runs[0].ts, runs[0].te),
+    |         ^^^^^^^
+    |
+   --> seq.rs:980:12
+    |
+    = note: recommendation not met
+
+note: recommendation not met
+   --> cases/mongo-rust-driver-ported/src/ports/sdam/exec_bridge.rs:349:43
+    |
+349 |         runs[0].ts.len() == st.len() - 1, runs[0].te.len() == st.len() - 1, runs[0] == client_run(st, runs[0].ts, runs[0].te),
+    |                                           ^^^^^^^
+    |
+   --> seq.rs:980:12
+    |
+    = note: recommendation not met
+
+note: recommendation not met
+   --> cases/mongo-rust-driver-ported/src/ports/sdam/exec_bridge.rs:349:77
+    |
+349 |         runs[0].ts.len() == st.len() - 1, runs[0].te.len() == st.len() - 1, runs[0] == client_run(st, runs[0].ts, runs[0].te),
+    |                                                                             ^^^^^^^
+    |
+   --> seq.rs:980:12
+    |
+    = note: recommendation not met
+
+error: assertion failed
+   --> cases/mongo-rust-driver-ported/src/ports/sdam/exec_bridge.rs:366:12
+    |
+366 |     assert(false);
+    |            ^^^^^ assertion failed
+
+verification results:: 19 verified, 1 errors (partial verification with `--verify-*`)
+error: aborting due to 1 previous error
+
+
+=== assert(false) at the end of run_is_a_world
+(verified only ports::sdam::exec_bridge)
+--- src/ports/sdam/exec_bridge.rs
+-    assert(worlds.last() == worlds[sched.len() as int]);
+
++    assert(worlds.last() == worlds[sched.len() as int]);
+    assert(false);
+
+exit 1
+note: verifying module ports::sdam::exec_bridge
+
+note: verifying module ports::sdam::exec_bridge, function sdam_harness::ports::sdam::exec_bridge::run_client
+
+note: verifying module ports::sdam::exec_bridge, function sdam_harness::ports::sdam::exec_bridge::run_is_a_world
+
+note: verifying module ports::sdam::exec_bridge, function sdam_harness::ports::sdam::exec_bridge::server_is_not_stale
+
+note: verifying module ports::sdam::exec_bridge, function sdam_harness::ports::sdam::exec_bridge::theorem_client
+
+note: verifying module ports::sdam::exec_bridge, function sdam_harness::ports::sdam::exec_bridge::theorem_exec_sdam
+
+note: verifying module ports::sdam::exec_bridge, function sdam_harness::ports::sdam::exec_bridge::worker_is_safe
+
+note: verifying module ports::sdam::exec_bridge, function sdam_harness::ports::sdam::exec_bridge::world_at
+
+error: assertion failed
+   --> cases/mongo-rust-driver-ported/src/ports/sdam/exec_bridge.rs:394:12
+    |
+394 |     assert(false);
+    |            ^^^^^ assertion failed
+
+note: recommendation not met
+   --> cases/mongo-rust-driver-ported/src/ports/sdam/exec_bridge.rs:374:43
+    |
+374 |         runs[0].ts.len() == st.len() - 1, runs[0].te.len() == st.len() - 1, runs[0] == client_run(st, runs[0].ts, runs[0].te),
+    |                                           ^^^^^^^
+    |
+   --> seq.rs:980:12
+    |
+    = note: recommendation not met
+
+note: recommendation not met
+   --> cases/mongo-rust-driver-ported/src/ports/sdam/exec_bridge.rs:374:77
+    |
+374 |         runs[0].ts.len() == st.len() - 1, runs[0].te.len() == st.len() - 1, runs[0] == client_run(st, runs[0].ts, runs[0].te),
+    |                                                                             ^^^^^^^
+    |
+   --> seq.rs:980:12
+    |
+    = note: recommendation not met
+
+note: recommendation not met
+   --> cases/mongo-rust-driver-ported/src/ports/sdam/exec_bridge.rs:374:9
+    |
+374 |         runs[0].ts.len() == st.len() - 1, runs[0].te.len() == st.len() - 1, runs[0] == client_run(st, runs[0].ts, runs[0].te),
+    |         ^^^^^^^
+    |
+   --> seq.rs:980:12
+    |
+    = note: recommendation not met
+
+verification results:: 19 verified, 1 errors (partial verification with `--verify-*`)
+error: aborting due to 1 previous error
+
+
+=== assert(false) at the end of theorem_stated
+(verified only ports::sdam::published)
+--- src/ports/sdam/published.rs
+-    let worlds = theorem_exec_sdam(g, st, runs);
+
++    let worlds = theorem_exec_sdam(g, st, runs);
+    assert(false);
+
+exit 1
+note: verifying module ports::sdam::published
+
+note: verifying module ports::sdam::published, function sdam_harness::ports::sdam::published::operations_stated
+
+note: verifying module ports::sdam::published, function sdam_harness::ports::sdam::published::theorem_stated
+
+error: assertion failed
+   --> cases/mongo-rust-driver-ported/src/ports/sdam/published.rs:361:12
+    |
+361 |     assert(false);
+    |            ^^^^^ assertion failed
+
+verification results:: 20 verified, 1 errors (partial verification with `--verify-*`)
+error: aborting due to 1 previous error
+
+
+=== assert(false) at the end of operations_stated
+(verified only ports::sdam::published)
+--- src/ports/sdam/published.rs
+-    reveal(grew);
+
++    reveal(grew);
+    assert(false);
+
+exit 1
+note: verifying module ports::sdam::published
+
+note: verifying module ports::sdam::published, function sdam_harness::ports::sdam::published::operations_stated
+
+note: verifying module ports::sdam::published, function sdam_harness::ports::sdam::published::theorem_stated
+
+note: recommendation not met
+   --> cases/mongo-rust-driver-ported/src/ports/sdam/published.rs:372:9
+    |
+372 |         runs[0].ts.len() == st.len() - 1, runs[0].te.len() == st.len() - 1, runs[0] == client_run(st, runs[0].ts, runs[0].te),
+    |         ^^^^^^^
+    |
+   --> seq.rs:980:12
+    |
+    = note: recommendation not met
+
+note: recommendation not met
+   --> cases/mongo-rust-driver-ported/src/ports/sdam/published.rs:372:43
+    |
+372 |         runs[0].ts.len() == st.len() - 1, runs[0].te.len() == st.len() - 1, runs[0] == client_run(st, runs[0].ts, runs[0].te),
+    |                                           ^^^^^^^
+    |
+   --> seq.rs:980:12
+    |
+    = note: recommendation not met
+
+note: recommendation not met
+   --> cases/mongo-rust-driver-ported/src/ports/sdam/published.rs:372:77
+    |
+372 |         runs[0].ts.len() == st.len() - 1, runs[0].te.len() == st.len() - 1, runs[0] == client_run(st, runs[0].ts, runs[0].te),
+    |                                                                             ^^^^^^^
+    |
+   --> seq.rs:980:12
+    |
+    = note: recommendation not met
+
+error: assertion failed
+   --> cases/mongo-rust-driver-ported/src/ports/sdam/published.rs:385:12
+    |
+385 |     assert(false);
+    |            ^^^^^ assertion failed
+
+verification results:: 20 verified, 1 errors (partial verification with `--verify-*`)
+error: aborting due to 1 previous error
+
+
+=== assert(false) at the end of theorem_client
+(verified only ports::sdam::exec_bridge)
+--- src/ports/sdam/exec_bridge.rs
+-        server_is_not_stale(st[c], a);
+    }
+
++        server_is_not_stale(st[c], a);
+    }
+    assert(false);
+
+exit 1
+note: verifying module ports::sdam::exec_bridge
+
+note: verifying module ports::sdam::exec_bridge, function sdam_harness::ports::sdam::exec_bridge::run_client
+
+note: verifying module ports::sdam::exec_bridge, function sdam_harness::ports::sdam::exec_bridge::run_is_a_world
+
+note: verifying module ports::sdam::exec_bridge, function sdam_harness::ports::sdam::exec_bridge::server_is_not_stale
+
+note: verifying module ports::sdam::exec_bridge, function sdam_harness::ports::sdam::exec_bridge::theorem_client
+
+note: verifying module ports::sdam::exec_bridge, function sdam_harness::ports::sdam::exec_bridge::theorem_exec_sdam
+
+note: verifying module ports::sdam::exec_bridge, function sdam_harness::ports::sdam::exec_bridge::worker_is_safe
+
+note: verifying module ports::sdam::exec_bridge, function sdam_harness::ports::sdam::exec_bridge::world_at
+
+error: assertion failed
+   --> cases/mongo-rust-driver-ported/src/ports/sdam/exec_bridge.rs:254:12
+    |
+254 |     assert(false);
+    |            ^^^^^ assertion failed
+
+verification results:: 19 verified, 1 errors (partial verification with `--verify-*`)
+error: aborting due to 1 previous error
+
+
+=== assert(false) at the end of run_client
+(verified only ports::sdam::exec_bridge)
+--- src/ports/sdam/exec_bridge.rs
+-    (w, Ghost(st))
+
++        proof { assert(false); }
+    (w, Ghost(st))
+
+exit 1
+note: verifying module ports::sdam::exec_bridge
+
+note: verifying module ports::sdam::exec_bridge, function sdam_harness::ports::sdam::exec_bridge::run_client
+
+note: verifying module ports::sdam::exec_bridge, function sdam_harness::ports::sdam::exec_bridge::run_is_a_world
+
+note: verifying module ports::sdam::exec_bridge, function sdam_harness::ports::sdam::exec_bridge::server_is_not_stale
+
+note: verifying module ports::sdam::exec_bridge, function sdam_harness::ports::sdam::exec_bridge::theorem_client
+
+note: verifying module ports::sdam::exec_bridge, function sdam_harness::ports::sdam::exec_bridge::theorem_exec_sdam
+
+note: verifying module ports::sdam::exec_bridge, function sdam_harness::ports::sdam::exec_bridge::worker_is_safe
+
+note: verifying module ports::sdam::exec_bridge, function sdam_harness::ports::sdam::exec_bridge::world_at
+
+error: assertion failed
+   --> cases/mongo-rust-driver-ported/src/ports/sdam/exec_bridge.rs:221:24
+    |
+221 |         proof { assert(false); }
+    |                        ^^^^^ assertion failed
+
+note: recommendation not met
+   --> cases/mongo-rust-driver-ported/src/ports/sdam/exec_bridge.rs:216:88
+    |
+216 | ...   assert forall|i: int| 0 <= i < k + 1 implies (#[trigger] all[i]).is(n, st[i + 1].history@@.last().0) by { if i < k { assert(s...
+    |                                                                              ^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+   --> seq.rs:1131:12
+    |
+    = note: recommendation not met
+
+note: recommendation not met
+   --> cases/mongo-rust-driver-ported/src/ports/sdam/exec_bridge.rs:205:84
+    |
+205 |             forall|i: int| 0 <= i < all.len() - left ==> (#[trigger] all[i]).is(n, st[i + 1].history@@.last().0),
+    |                                                                                    ^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+   --> seq.rs:1131:12
+    |
+    = note: recommendation not met
+
+verification results:: 19 verified, 1 errors (partial verification with `--verify-*`)
+error: aborting due to 1 previous error
+
+
+=== assert(false) at the end of done
+(verified only ports::sdam::exec_bridge)
+--- src/ports/sdam/exec_bridge.rs
+-            let r = w.select_server(criteria.as_ref(), &servers, deprioritized.as_ref());
+
++            let r = w.select_server(criteria.as_ref(), &servers, deprioritized.as_ref());
+        proof { assert(false); }
+
+exit 1
+note: verifying module ports::sdam::exec_bridge
+
+note: verifying module ports::sdam::exec_bridge, function sdam_harness::ports::sdam::exec_bridge::run_client
+
+note: verifying module ports::sdam::exec_bridge, function sdam_harness::ports::sdam::exec_bridge::run_is_a_world
+
+note: verifying module ports::sdam::exec_bridge, function sdam_harness::ports::sdam::exec_bridge::server_is_not_stale
+
+note: verifying module ports::sdam::exec_bridge, function sdam_harness::ports::sdam::exec_bridge::theorem_client
+
+note: verifying module ports::sdam::exec_bridge, function sdam_harness::ports::sdam::exec_bridge::theorem_exec_sdam
+
+note: verifying module ports::sdam::exec_bridge, function sdam_harness::ports::sdam::exec_bridge::worker_is_safe
+
+note: verifying module ports::sdam::exec_bridge, function sdam_harness::ports::sdam::exec_bridge::world_at
+
+error: assertion failed
+   --> cases/mongo-rust-driver-ported/src/ports/sdam/exec_bridge.rs:152:24
+    |
+152 |         proof { assert(false); }
+    |                        ^^^^^ assertion failed
+
+verification results:: 19 verified, 1 errors (partial verification with `--verify-*`)
+error: aborting due to 1 previous error
+
+
+=== assert(false) at the end of Worker::initialize
+(verified only ports::sdam::worker)
+--- src/ports/sdam/worker.rs
+-        if matches!(options.load_balanced, Some(true)) && options.hosts.len() > 0 {
+
++        proof { assert(false); }
+        if matches!(options.load_balanced, Some(true)) && options.hosts.len() > 0 {
+
+exit 1
+note: verifying module ports::sdam::worker
+
+note: verifying module ports::sdam::worker, function sdam_harness::ports::sdam::worker::Worker::start
+
+error: assertion failed
+   --> cases/mongo-rust-driver-ported/src/ports/sdam/worker.rs:246:24
+    |
+246 |         proof { assert(false); }
+    |                        ^^^^^ assertion failed
+
+verification results:: 11 verified, 1 errors (partial verification with `--verify-*`)
+error: aborting due to 1 previous error
+
+
+=== assert(false) at the end of Worker::update_server
+(verified only ports::sdam::worker)
+--- src/ports/sdam/worker.rs
+-        self.close(Ghost(was), Ghost(hello_op(was.host.names(), address@, hello, average_rtt, updated)));
+
++        self.close(Ghost(was), Ghost(hello_op(was.host.names(), address@, hello, average_rtt, updated)));
+        proof { assert(false); }
+
+exit 1
+note: verifying module ports::sdam::worker
+
+note: verifying module ports::sdam::worker, function sdam_harness::ports::sdam::worker::Worker::start
+
+error: assertion failed
+   --> cases/mongo-rust-driver-ported/src/ports/sdam/worker.rs:277:24
+    |
+277 |         proof { assert(false); }
+    |                        ^^^^^ assertion failed
+
+verification results:: 11 verified, 1 errors (partial verification with `--verify-*`)
+error: aborting due to 1 previous error
+
+
+=== assert(false) at the end of Worker::mark_server_as_unknown
+(verified only ports::sdam::worker)
+--- src/ports/sdam/worker.rs
+-        self.close(Ghost(was), Ghost(Op::Failed { at, failure: error@ }));
+
++        self.close(Ghost(was), Ghost(Op::Failed { at, failure: error@ }));
+        proof { assert(false); }
+
+exit 1
+note: verifying module ports::sdam::worker
+
+note: verifying module ports::sdam::worker, function sdam_harness::ports::sdam::worker::Worker::start
+
+error: assertion failed
+   --> cases/mongo-rust-driver-ported/src/ports/sdam/worker.rs:294:24
+    |
+294 |         proof { assert(false); }
+    |                        ^^^^^ assertion failed
+
+verification results:: 11 verified, 1 errors (partial verification with `--verify-*`)
+error: aborting due to 1 previous error
+
+
+=== assert(false) at the end of Worker::start
+(verified only ports::sdam::worker)
+--- src/ports/sdam/worker.rs
+-        proof { assert(all.take(all.len() as int) =~= all); }
+
++        proof { assert(all.take(all.len() as int) =~= all); }
+        proof { assert(false); }
+
+exit 1
+note: verifying module ports::sdam::worker
+
+note: verifying module ports::sdam::worker, function sdam_harness::ports::sdam::worker::Worker::start
+
+error: assertion failed
+   --> cases/mongo-rust-driver-ported/src/ports/sdam/worker.rs:415:24
+    |
+415 |         proof { assert(false); }
+    |                        ^^^^^ assertion failed
+
+verification results:: 11 verified, 1 errors (partial verification with `--verify-*`)
+error: aborting due to 1 previous error
+
+
+=== assert(false) at the end of Worker::sync_hosts
+(verified only ports::sdam::worker)
+--- src/ports/sdam/worker.rs
+-        self.close(Ghost(was), Ghost(Op::Hosts { hosts: wanted }));
+
++        self.close(Ghost(was), Ghost(Op::Hosts { hosts: wanted }));
+        proof { assert(false); }
+
+exit 1
+note: verifying module ports::sdam::worker
+
+note: verifying module ports::sdam::worker, function sdam_harness::ports::sdam::worker::Worker::start
+
+error: assertion failed
+   --> cases/mongo-rust-driver-ported/src/ports/sdam/worker.rs:310:24
+    |
+310 |         proof { assert(false); }
+    |                        ^^^^^ assertion failed
+
+verification results:: 11 verified, 1 errors (partial verification with `--verify-*`)
+error: aborting due to 1 previous error
+
+
+=== assert(false) at the end of Worker::advance_cluster_time
+(verified only ports::sdam::worker)
+--- src/ports/sdam/worker.rs
+-        self.close(Ghost(was), Ghost(Op::ClusterTime { time: to@ }));
+
++        self.close(Ghost(was), Ghost(Op::ClusterTime { time: to@ }));
+        proof { assert(false); }
+
+exit 1
+note: verifying module ports::sdam::worker
+
+note: verifying module ports::sdam::worker, function sdam_harness::ports::sdam::worker::Worker::start
+
+error: assertion failed
+   --> cases/mongo-rust-driver-ported/src/ports/sdam/worker.rs:325:24
+    |
+325 |         proof { assert(false); }
+    |                        ^^^^^ assertion failed
+
+verification results:: 11 verified, 1 errors (partial verification with `--verify-*`)
+error: aborting due to 1 previous error
+
+
+=== assert(false) at the end of Worker::select_server
+(verified only ports::sdam::worker)
+--- src/ports/sdam/worker.rs
+-        self.close(Ghost(was), Ghost(op));
+        r
+
++        proof { assert(false); }
+        self.close(Ghost(was), Ghost(op));
+        r
+
+exit 1
+note: verifying module ports::sdam::worker
+
+note: verifying module ports::sdam::worker, function sdam_harness::ports::sdam::worker::Worker::start
+
+error: assertion failed
+   --> cases/mongo-rust-driver-ported/src/ports/sdam/worker.rs:445:24
+    |
+445 |         proof { assert(false); }
+    |                        ^^^^^ assertion failed
+
+verification results:: 11 verified, 1 errors (partial verification with `--verify-*`)
+error: aborting due to 1 previous error
+
+
+=== assert(false) at the end of TopologyDescription::update
+(verified only ports::sdam::topology)
+--- src/ports/sdam/topology.rs
+-        // Record any compatibility error.
+
++        proof { assert(false); }
+        // Record any compatibility error.
+
+exit 1
+note: verifying module ports::sdam::topology
+
+note: verifying module ports::sdam::topology, function sdam_harness::ports::sdam::topology::TopologyDescription::act
+
+note: verifying module ports::sdam::topology, function sdam_harness::ports::sdam::topology::TopologyDescription::update
+
+error: assertion failed
+   --> cases/mongo-rust-driver-ported/src/ports/sdam/topology.rs:930:24
+    |
+930 |         proof { assert(false); }
+    |                        ^^^^^ assertion failed
+
+verification results:: 41 verified, 1 errors (partial verification with `--verify-*`)
+error: aborting due to 1 previous error
+
+
+=== assert(false) at the end of attempt_to_select_server
+(verified only ports::sdam::server_selection)
+--- src/ports/sdam/server_selection.rs
+-    let ghost picked = in_window_servers@[selected as int];
+
++    let ghost picked = in_window_servers@[selected as int];
+        proof { assert(false); }
+
+exit 1
+note: verifying module ports::sdam::server_selection
+
+note: verifying module ports::sdam::server_selection, function sdam_harness::ports::sdam::topology::TopologyDescription::retain_servers_within_latency_window
+
+error: assertion failed
+   --> cases/mongo-rust-driver-ported/src/ports/sdam/server_selection.rs:706:24
+    |
+706 |         proof { assert(false); }
+    |                        ^^^^^ assertion failed
+
+verification results:: 26 verified, 1 errors (partial verification with `--verify-*`)
+error: aborting due to 1 previous error
+
