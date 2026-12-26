@@ -10,7 +10,10 @@ function. It fails on a difference that has no tag in the code or no row here, a
 `scripts/sdam/diff.sh` runs both sides on random histories and compares the whole description after every step, every selection's
 candidates and every error ([verification-summary.md](verification-summary.md)).
 
-Before it compares, `port_diff.py` removes upstream's log lines.
+Before it compares, `port_diff.py` removes upstream's log lines. Tags and rows are for whole functions, not for single lines.
+
+It does not read `client.rs` and `selection_criteria.rs`. What the port has from there (`Worker::select_server`, `ReadPreference::max_staleness`, `ReadPreference::options`) is "only in the port" to it, and was
+compared by eye.
 
 ## Kinds of change
 
@@ -41,7 +44,7 @@ Before it compares, `port_diff.py` removes upstream's log lines.
 | `topology.rs: TopologyDescription::advance_cluster_time` | T3 | `ClusterTime` is ordered by its timestamp. |
 | `topology.rs: TopologyDescription::check_compatibility` | T1, T2 |  |
 | `topology.rs: TopologyDescription::heartbeat_frequency` | T1, T3 |  |
-| `topology.rs: TopologyDescription::initialize` | F6, T1, T2, T4 | `self` was `default()`; the description is built here. |
+| `topology.rs: TopologyDescription::initialize` | F6, T1, T2, T4 | `self` was `default()`; the description is built here. So upstream's `debug_assert!` that `self` is still empty has nothing left to check, and is dropped. |
 | `topology.rs: TopologyDescription::invalidate_others` | T1, T2, T6 | The loop over the other primaries in `update_rs_from_primary_server`. |
 | `topology.rs: TopologyDescription::is_replica_set` | T1 |  |
 | `topology.rs: TopologyDescription::is_stale_primary` | F1, T6 |  |
@@ -110,7 +113,7 @@ Before it compares, `port_diff.py` removes upstream's log lines.
 | `worker.rs: Worker::handle` | T6, T7 | The body of the loop. |
 | `worker.rs: Worker::initialize` | T4, T7 | With `new`. Upstream then sends an acknowledgement and starts the monitors. |
 | `worker.rs: Worker::mark_server_as_unknown` | T4, T7 | `update_topology` written out. |
-| `worker.rs: Worker::select_server` | T6, T7 | One attempt of the loop in `Client::select_server_internal` (client.rs). |
+| `worker.rs: Worker::select_server` | T6, T7 | One attempt of the loop in `Client::select_server` (client.rs:490). Upstream first asks the operation for other criteria (`op_info.override_criteria`, client.rs:526). Only an aggregation with `$out` or `$merge` has any: the primary, while a server from before 5.0 is there. That is left out, and the port is given the criteria after it. The wait for the next description, the timeout and the tracing events are left out too. |
 | `worker.rs: Worker::start` | T1, T7 | The loop, over the messages that came. Upstream adds a shutdown and the check requests, which leave the description alone. |
 | `worker.rs: Worker::sync_hosts` | T7 | `update_topology` written out. |
 | `worker.rs: Worker::update_server` | T4, T6, T7 | With the `new_from_hello_reply` that the monitor calls before it sends the message, and `update_topology` and `update` of the description. |

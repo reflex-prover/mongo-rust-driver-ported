@@ -4,7 +4,7 @@
 network that loses, delays, repeats and reorders messages. It ensures:
 
 - the run is a behavior of the [model](spec.md), and the client in it ends as the worker did (`is_world`);
-- in every state of it, writes follow elections (`writes_follow_elections`) and the client is safe (`client_safe`);
+- in every state of it, writes follow elections, as long as the client has trusted only primaries from 6.0 on (`writes_follow_elections`), and the client is safe (`client_safe`);
 - the description shows what the model's client believes, at every call (`shows`), and has no stale primary (`no_stale_server`);
 - every operation was done as the standard says, in order, and nothing else was (`all_done`). The clock's readings and the random choices that an operation used are
   those that the host gave during it.
@@ -30,6 +30,9 @@ history has all that the host said.
 
 ## What it does not say
 
+- That a client that has trusted a primary from before 6.0 never goes back to the primary of an older election. Not even after an upgrade, though the standard keeps the primaries from 6.0 on in
+  order among themselves ([property-map.md](property-map.md), the exception in clause 3b).
+- Who gets a write if its address has come to lead to another member.
 - That a server is found, a selection ends, or a check is made.
 - How long a call takes, beyond that it ends and how often it asks the host.
 - Which of the allowed servers is chosen, and which of several incompatible servers the error names.

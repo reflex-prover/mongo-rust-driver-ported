@@ -14,8 +14,8 @@ at 49d9ac24: Server Discovery and Monitoring (SDAM), Server Selection, and Polli
 | `hello.rs` | A reply to `hello`, and the type of the server that sent it | SDAM, "type" of a ServerDescription |
 | `table.rs` | `updated`: the description after one check; `initial`; `synced`: after the seed list changed | SDAM, "Updating the TopologyDescription"; Polling SRV Records |
 | `select.rs` | `choices`: the servers an operation may be given | Server Selection, "Rules for server selection" |
-| `elections.rs` | The client and a member, action by action; `client_safe`: clauses 1 to 3 for any replies | SDAM, "Using electionId and setVersion to detect stale primaries" |
-| `system.rs` | The client and the members over a network; `writes_follow_elections`: clause 3 in terms of elections | SDAM, the same; the electionId's order |
+| `elections.rs` | The client and a member, action by action; `newest_grows` and `client_safe`: clause 1, and clauses 2 and 3 by tuples, for any replies | SDAM, "Using electionId and setVersion to detect stale primaries" |
+| `system.rs` | The client and the members over a network; `writes_follow_elections`: clause 3 in terms of elections, from 6.0 on | SDAM, the same; the electionId's order |
 | `link.rs` | The table implements the client | |
 
 ## The model
@@ -34,7 +34,8 @@ at 49d9ac24: Server Discovery and Monitoring (SDAM), Server Selection, and Polli
 goes first.
 
 **What is proved of it.** `holds_is_safe`, for any replies: clause 2 (`no_stale_primary`) and clause 3 by tuples (`no_older_write`); `holds_step`: clause 1
-(`newest_grows`). `world_is_safe`, for truthful members whose electionIds grow with the term: clause 3 by elections (`writes_follow_elections`).
+(`newest_grows`). `world_is_safe`, for truthful members whose electionIds grow with the term: clause 3 by elections (`writes_follow_elections`). Clauses 2 and 3 have
+exceptions for primaries from before 6.0: [property-map.md](property-map.md), and "Primaries from before 6.0" below.
 
 ## Choices
 
@@ -59,7 +60,15 @@ goes first.
 ## Assumptions and omissions
 
 - **ElectionIds grow with the term** (`set_ok`). The standard says so of MongoDB 3.2.1 and later. It is a premise of `writes_follow_elections`, as is that every member
-  keeps the model's contract. A set with servers before 6.0 among the trusted primaries is outside `writes_follow_elections`; there clause 3 holds by tuples only.
+  keeps the model's contract.
+- **Primaries from before 6.0** (`all_modern`, `all_before`). Clause 3 compares the primary that gets a write with those that the client had trusted before, from its start on.
+  `writes_follow_elections` does so only if all of them are from 6.0 on. `no_older_write` does so if all are from 6.0 on, with electionId first, or if all are from before and each reported
+  both halves, with setVersion first. Of any other client nothing is said: one that has trusted primaries from before 6.0 and from 6.0 on, or one from before 6.0 with half a tuple. That stays
+  so when all servers have been upgraded. The standard compares by the version of the primary that reports. So while both kinds are primaries in turn there is no one order, and the client can go
+  back to the primary of an older election. [property-map.md](property-map.md) has an example.
+- **Members and addresses** (`Replicas`, `can`). For clause 3 by elections the list of members is fixed for the whole run, and each member answers only under its own address. One that joins
+  later is a member that has done nothing until then. An address that comes to lead to another member, because a DNS entry changed or a host was replaced, is outside. A write is sent to an
+  address, and the claim takes the member that gets it to be the one that answered there.
 - **How members vote and what they do with a write** is not modeled. The claim is about which server a write is sent to, not whether it is accepted or lasts.
 - **A stale primary can still get a write** if the client has not heard of the later election. That is so in the standard too.
 - **Nothing says that a server is found**, or that a selection ends. `does` says of each selection what it may give; the loop that waits
@@ -78,7 +87,8 @@ goes first.
 - **Texts of errors** are replaced by their facts: a kind, and for the compatibility error the server and its version. A selection reports two: the topology is
   incompatible, with that error, or `maxStalenessSeconds` is too small.
 - **Which operation asks for what** is the caller's. A selection for the primary is a `Write` in the claim. An aggregation with `$out` or `$merge`, or a command of the
-  user's own, goes by the read preference it is given, and is a `Read`; the standard's rules for `$out` and `$merge` are outside.
+  user's own, goes by the read preference it is given, and is a `Read`; the standard's rules for `$out` and `$merge` are outside. The driver has a part of them before the attempt that is ported: while a
+  server from before 5.0 is there, `override_criteria` (`operation/aggregate.rs`) makes such an aggregation ask for the primary. The claim starts with the criteria after that.
 - **`hedge`** is outside. So are the checks of options when a client is created, for
   example that mode `primary` has no tags.
 - **How long a call takes.** Every call ends, and how often it asks the host is bounded. Verus proves both of the port's own code, on the assumption that the functions it calls end. That

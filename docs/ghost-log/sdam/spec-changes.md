@@ -125,3 +125,16 @@ Ours, of the same kinds, each with a control:
 - **A type that nothing speaks of.** The gate fails on it.
 
 This was the last of the four rounds. What closed its gaps has not been reviewed by anyone else.
+
+## After the reviews: an independent check of the documents
+
+A check of the finished case found that the documents claimed more than the theorem says. The specification, the port and the proofs did not change; the documents did.
+
+- **Clause 3b.** The documents gave "no older election's primary" for every client. `writes_follow_elections` and `no_older_write` have conditions on the primaries that the client has trusted
+  (`all_modern`, `all_before`), and say nothing of a client that has trusted primaries from before 6.0 and from 6.0 on. A lemma on a copy, which Verus accepts, has such a client that writes to the older
+  election's primary after the newer one's. It keeps the standard's rules, and `client_safe` is true at the end. [property-map.md](property-map.md) now has the exception and this example.
+- **Addresses.** That a member answers only under its own address, and that the address leads to it for the whole run, is a premise of `writes_follow_elections` that no document named.
+- **What the caller does first.** The documents did not say that upstream may change the criteria of an aggregation before the attempt that is ported.
+
+A stronger statement would be possible: that a write goes to no older primary than any trusted since the last one from before 6.0. We tried only the part of it that speaks of the model's client and of tuples,
+on a copy, and Verus accepts it. It is not part of this case, and nothing here claims it.

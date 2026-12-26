@@ -10,8 +10,9 @@ The mongo-rust-driver case of [ReFlex](https://github.com/reflex-prover/reflex).
 - the greatest (electionId, setVersion) that the driver has seen never goes down, in the order that fits the primary's version;
 - a server below it is not held to be the primary, with one exception before MongoDB 6.0 that the standard itself makes;
 - in a replica set, an operation that asks for the primary, as the driver's writes do, is given only the server held to be the primary;
-- if every server is MongoDB 6.0 or later and tells the truth about itself, a write never goes to the primary of an earlier election than
-  one whose claim was trusted before, or than an earlier write's.
+- if every server is MongoDB 6.0 or later, tells the truth about itself and stays at its address, a write never goes to the primary of an
+  earlier election than one whose claim was trusted before, or than an earlier write's. For a client that has ever trusted a primary from
+  before 6.0 this is not claimed, not even after an upgrade. While both kinds are primaries in turn, the standard itself does not ensure it.
 
 The port carries six fixes, so this is a claim about the corrected port, not about upstream as it stands. The specification has not been
 reviewed by a person. The [property map](docs/ghost-log/sdam/property-map.md) and the
