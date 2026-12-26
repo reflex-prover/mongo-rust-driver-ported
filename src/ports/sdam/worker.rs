@@ -1,11 +1,12 @@
 //! The operations on the topology, one at a time. Adapted from the MongoDB Rust driver, and changed: `TopologyWorker` of
-//! driver/src/sdam/topology.rs, as far as it changes the topology description, and `select_server` of driver/src/client.rs, one attempt.
-//! Each operation is recorded with the description it left.
+//! driver/src/sdam/topology.rs, as far as it changes the topology description, and `select_server` of driver/src/client.rs, one attempt. An
+//! attempt is two operations, as upstream's: it takes a copy of the description, and later chooses a server by that copy. Messages may be
+//! handled in between, and other attempts may take their copies and choose. Each operation is recorded with the description it left.
 use vstd::prelude::*;
 use crate::protocol::ghost_log_core::{lemma_log_grows_refl, lemma_log_grows_trans, log_grows};
 use crate::protocol::ghost_log_handle::GHist;
 use crate::protocol::ghost_log_io::{recvd_gains, sent_same};
-use crate::protocol::Sdam::elections::{Client, Event, Msg};
+use crate::protocol::Sdam::elections::{Client, Event, Look, Msg};
 use crate::protocol::Sdam::hello::{Addr, ClusterTime as SpecClusterTime, Hello};
 use crate::protocol::Sdam::link::*;
 use crate::protocol::Sdam::select as sel;
@@ -45,8 +46,10 @@ pub enum Op {
     /// The seed list was resolved again.
     Hosts { hosts: Set<Addr> },
     ClusterTime { time: SpecClusterTime },
-    /// A server was asked for. `servers`: those that the driver has a connection pool for.
-    Select { criteria: Criteria, avoid: Set<Addr>, servers: Set<Addr>, choice: Choice },
+    /// A copy of the description was taken, to choose a server by.
+    Look,
+    /// A server was asked for, by the copy number `by`, which is `shown`. `servers`: those that the driver has a connection pool for.
+    Select { by: nat, shown: Topology, criteria: Criteria, avoid: Set<Addr>, servers: Set<Addr>, choice: Choice },
 }
 
 /// An operation that was done.
@@ -74,8 +77,24 @@ pub open spec fn does(f: Fixed, t: Topology, op: Op, said: Seq<Told>, u: Topolog
         Op::Failed { at, failure } => sp::updates(f.names, t, at, sp::failed_server(failure), u),
         Op::Hosts { hosts } => sp::synced(t, hosts, f.max_hosts, u) && sp::by_lot(t, hosts, f.max_hosts, said, u),
         Op::ClusterTime { time } => u == sp::with_cluster_time(t, Some(time)),
-        Op::Select { criteria, avoid, servers, choice } => u == t && chooses(f, t, criteria, avoid, servers, choice),
+        Op::Look => u == t,
+        Op::Select { by, shown, criteria, avoid, servers, choice } => u == t && chooses(f, shown, criteria, avoid, servers, choice),
     }
+}
+
+/// The copies that were taken, in order: each is the description as it was then.
+pub open spec fn looked(h: Seq<Done>) -> Seq<Topology>
+    decreases h.len(),
+{
+    if h.len() == 0 { seq![] } else if h.last().op is Look { looked(h.drop_last()).push(h.last().left) } else { looked(h.drop_last()) }
+}
+
+/// A selection after the operations `h` goes by a copy that was taken in them.
+pub open spec fn went_by(h: Seq<Done>, op: Op) -> bool { op matches Op::Select { by, shown, .. } ==> by < looked(h).len() && looked(h)[by as int] == shown }
+
+/// The looks in the log are these copies.
+pub open spec fn saw_all(looks: Seq<Look>, copies: Seq<Topology>) -> bool {
+    looks.len() == copies.len() && forall|i: int| 0 <= i < looks.len() ==> saw(#[trigger] looks[i], copies[i])
 }
 
 pub open spec fn chooses(f: Fixed, t: Topology, criteria: Criteria, avoid: Set<Addr>, servers: Set<Addr>, choice: Choice) -> bool {
@@ -94,8 +113,9 @@ pub open spec fn chooses(f: Fixed, t: Topology, criteria: Criteria, avoid: Set<A
 pub open spec fn event(f: Fixed, t: Topology, op: Op, u: Topology) -> Option<Event> {
     match op {
         Op::Hello { at, hello, rtt, updated } => Some(heard(f.names, t, at, hello, rtt, updated, u)),
-        Op::Select { criteria, choice, .. } => match choice {
-            Choice::Server(a) => Some(if criteria == sel::for_write() { Event::Write { to: a } } else { Event::Read { to: a } }),
+        Op::Look => Some(Event::Look),
+        Op::Select { by, criteria, choice, .. } => match choice {
+            Choice::Server(a) => Some(if criteria == sel::for_write() { Event::Write { to: a, by } } else { Event::Read { to: a } }),
             _ => None,
         },
         _ => Some(forgot(u)),
@@ -105,6 +125,7 @@ pub open spec fn event(f: Fixed, t: Topology, op: Op, u: Topology) -> Option<Eve
 pub open spec fn all_done(f: Fixed, h: Seq<Done>) -> bool {
     &&& h.len() > 0 && h[0].op is Start
     &&& forall|k: int| 0 <= k < h.len() ==> does(f, #[trigger] before(h, k), h[k].op, h[k].said, h[k].left)
+    &&& forall|k: int| 0 <= k < h.len() ==> went_by(#[trigger] h.take(k), h[k].op)
 }
 
 /// The description that operation `k` found.
@@ -123,7 +144,7 @@ pub open spec fn names_given(op: Op) -> nat {
         Op::Start { settings } => settings.hosts.len(),
         Op::Hello { hello, .. } => sp::names_in(hello),
         Op::Hosts { hosts } => hosts.len(),
-        Op::Balancer { .. } | Op::Failed { .. } | Op::ClusterTime { .. } | Op::Select { .. } => 0,
+        Op::Balancer { .. } | Op::Failed { .. } | Op::ClusterTime { .. } | Op::Look | Op::Select { .. } => 0,
     }
 }
 
@@ -204,14 +225,16 @@ impl<H: Host> Worker<H> {
             newest: self.topology_description@.newest, // [code]
             primaries: primaries(self.topology_description@), // [code]
             trusted: self.journal.state().trusted, // [replay]
+            looks: self.journal.state().looks, // [replay]
             writes: self.journal.state().writes, // [replay]
         }
     }
 
-    /// StateMatch: the state read off the code is the state that the log replays to. Two parts of it are the log's alone, because the
-    /// driver keeps neither:
+    /// StateMatch: the state read off the code is the state that the log replays to. Three parts of it are the log's alone, because the
+    /// worker keeps none of them:
     /// - `trusted`: every claim that was believed. when: always. relation: the greatest of them is `newest`, which the code has.
-    /// - `writes`: every operation that asked for the primary and got a server. when: always. relation: each got one that was in `primaries` then.
+    /// - `looks`: what each copy of the description that was taken shows. when: always. relation: `saw_all`, on the history. The copies are with the operations.
+    /// - `writes`: every operation that asked for the primary and got a server. when: always. relation: each got one that was in the `primaries` of its look.
     pub open spec fn state_match(&self) -> bool { self.state() == self.journal.state() }
 
     pub open spec fn inv(&self) -> bool {
@@ -221,13 +244,20 @@ impl<H: Host> Worker<H> {
         &&& self.state_match()
         &&& all_done(self.fixed(), self.history@@)
         &&& self.history@@.last().left == self.topology_description@
+        &&& saw_all(self.journal.state().looks, looked(self.history@@))
+    }
+
+    /// `d` is the copy number `by`.
+    pub open spec fn gave(&self, d: &TopologyDescription, by: nat) -> bool {
+        &&& by < looked(self.history@@).len() && looked(self.history@@)[by as int] == d@
+        &&& d.filed() && sound(d@) && d.limits() == self.topology_description.limits()
     }
 
     /// The operation `op` was done, whole, and nothing else.
     pub open spec fn did(&self, old: &Self, op: Op) -> bool {
         &&& self.inv() && asked_more(&old.host, &self.host) && self.fixed() == old.fixed() && self.journal.consts() == old.journal.consts()
         &&& self.history@@ == old.history@@.push(Done { op, said: said(&old.host, &self.host), left: self.topology_description@ })
-        &&& does(old.fixed(), old.topology_description@, op, said(&old.host, &self.host), self.topology_description@)
+        &&& does(old.fixed(), old.topology_description@, op, said(&old.host, &self.host), self.topology_description@) && went_by(old.history@@, op)
         &&& self.host.questions() <= old.host.questions() + sp::most_questions(old.topology_description@, names_given(op))
         &&& match event(old.fixed(), old.topology_description@, op, self.topology_description@) {
             Some(e) => self.journal.did(old.journal, e),
@@ -242,7 +272,7 @@ impl<H: Host> Worker<H> {
             was.inv(), asked_more(&was.host, &old(self).host), old(self).fixed() == was.fixed(), old(self).history == was.history,
             old(self).topology_description.ok(was.host.names()), sound(old(self).topology_description@), old(self).journal.inv(), old(self).state_match(),
             old(self).journal.consts() == was.journal.consts(),
-            does(was.fixed(), was.topology_description@, op, said(&was.host, &old(self).host), old(self).topology_description@),
+            does(was.fixed(), was.topology_description@, op, said(&was.host, &old(self).host), old(self).topology_description@), went_by(was.history@@, op),
             old(self).host.questions() <= was.host.questions() + sp::most_questions(was.topology_description@, names_given(op)),
             !(op is Start),
             match event(was.fixed(), was.topology_description@, op, old(self).topology_description@) {
@@ -255,6 +285,7 @@ impl<H: Host> Worker<H> {
             let done = Done { op, said: said(&was.host, &self.host), left: self.topology_description@ };
             self.history.borrow_mut().push(done);
             lemma_longer(self.fixed(), was.history@@, done);
+            one_look_more(was.history@@, done);
         }
     }
 
@@ -280,6 +311,8 @@ impl<H: Host> Worker<H> {
         proof {
             assert(r.journal.received@@ =~= Seq::<Msg>::empty() && r.journal.sent@@ =~= Seq::<Msg>::empty());
             assert(before(r.history@@, 0) == nowhere());
+            one_look_more(seq![], first);
+            assert(seq![].push(first) =~= seq![first]);
             one_said(first);
             assert(r.host.told() =~= given.told() + all_said(r.history@@));
             assert(seq![first].drop_last() =~= seq![]);
@@ -477,32 +510,49 @@ impl<H: Host> Worker<H> {
         proof { assert(all.take(all.len() as int) =~= all); }
     }
 
-    /// One attempt of `select_server`. Without criteria the operation asks for the primary: that is how a write comes.
+    /// `TopologyWatcher::observe_latest`: a copy of the description, for an operation to choose a server by.
     // [port, T6] [port, T7]
-    pub fn select_server<'a, S: ServerHandle, P: Predicate>(&mut self, criteria: Option<&SelectionCriteria<P>>, servers: &'a AddressMap<S>, deprioritized: Option<&Vec<ServerAddress>>) -> (r: Result<Option<SelectedServer<'a, S>>, SelectionError>)
-        requires old(self).inv(), servers.inv(),
+    pub fn observe_latest(&mut self) -> (r: TopologyDescription)
+        requires old(self).inv(),
+        ensures
+            self.inv(), log_grows(old(self).journal.log@@, self.journal.log@@), self.did(old(self), Op::Look),
+            r@ == self.topology_description@, self.gave(&r, looked(old(self).history@@).len()), self.topology_description == old(self).topology_description,
+    {
+        let ghost was = *self;
+        let r = self.topology_description.clone();
+        self.journal.note(Ghost(Event::Look));
+        proof { assert(said(&was.host, &self.host) =~= seq![]); }
+        self.close(Ghost(was), Ghost(Op::Look));
+        r
+    }
+
+    /// One attempt of `select_server`, by the copy `state` that the operation took before. It reads nothing else of the worker's. Without
+    /// criteria the operation asks for the primary: that is how a write comes.
+    // [port, T6] [port, T7]
+    pub fn select_server<'a, S: ServerHandle, P: Predicate>(&mut self, state: &TopologyDescription, Ghost(by): Ghost<nat>, criteria: Option<&SelectionCriteria<P>>, servers: &'a AddressMap<S>, deprioritized: Option<&Vec<ServerAddress>>) -> (r: Result<Option<SelectedServer<'a, S>>, SelectionError>)
+        requires old(self).inv(), old(self).gave(state, by), servers.inv(),
         ensures
             self.inv(), log_grows(old(self).journal.log@@, self.journal.log@@), self.topology_description == old(self).topology_description,
             self.did(old(self), Op::Select {
-                criteria: match criteria { Some(c) => c@, None => sel::for_write() }, avoid: avoided(deprioritized), servers: servers@.dom(), choice: choice_of(r),
+                by, shown: state@, criteria: match criteria { Some(c) => c@, None => sel::for_write() }, avoid: avoided(deprioritized), servers: servers@.dom(), choice: choice_of(r),
             }),
             r matches Ok(Some(s)) ==> servers@.contains_key(s.address@) && servers@[s.address@] == *s.server,
     {
         let ghost was = *self;
-        let ghost t = self.topology_description@;
+        let ghost t = state@;
         let default = SelectionCriteria::ReadPreference(ReadPreference::Primary);
         let used = match criteria { Some(c) => c, None => &default };
         proof { assert(default@ == sel::for_write()); }
-        let r = attempt_to_select_server(&mut self.host, used, &self.topology_description, servers, deprioritized);
-        let ghost op = Op::Select { criteria: used@, avoid: avoided(deprioritized), servers: servers@.dom(), choice: choice_of(r) };
+        let r = attempt_to_select_server(&mut self.host, used, state, servers, deprioritized);
+        let ghost op = Op::Select { by, shown: t, criteria: used@, avoid: avoided(deprioritized), servers: servers@.dom(), choice: choice_of(r) };
         proof {
-            assert(does(was.fixed(), t, op, said(&was.host, &self.host), t));
+            assert(does(was.fixed(), was.topology_description@, op, said(&was.host, &self.host), was.topology_description@));
             lemma_log_grows_refl(was.journal.log@@);
         }
         if let Ok(Some(selected)) = &r {
             let ghost a = selected.address@;
-            let ghost e = if used@ == sel::for_write() { Event::Write { to: a } } else { Event::Read { to: a } };
-            proof { if used@ == sel::for_write() { write_is_allowed(t, avoided(deprioritized), was.fixed().limits, a, was.journal.state()); } }
+            let ghost e = if used@ == sel::for_write() { Event::Write { to: a, by } } else { Event::Read { to: a } };
+            proof { if used@ == sel::for_write() { write_is_allowed(t, avoided(deprioritized), was.fixed().limits, a, was.journal.state(), by); } }
             self.journal.hand_out(Ghost(e));
         }
         self.close(Ghost(was), Ghost(op));
@@ -584,13 +634,33 @@ pub proof fn one_more_asked<H: Host>(a: Worker<H>, b: Worker<H>, op: Op)
 }
 
 proof fn lemma_longer(f: Fixed, h: Seq<Done>, d: Done)
-    requires all_done(f, h), does(f, h.last().left, d.op, d.said, d.left),
+    requires all_done(f, h), does(f, h.last().left, d.op, d.said, d.left), went_by(h, d.op),
     ensures all_done(f, h.push(d)),
 {
     let g = h.push(d);
     assert forall|k: int| 0 <= k < g.len() implies does(f, #[trigger] before(g, k), g[k].op, g[k].said, g[k].left) by {
         if k < h.len() { assert(before(g, k) == before(h, k)); assert(g[k] == h[k]); }
     }
+    assert forall|k: int| 0 <= k < g.len() implies went_by(#[trigger] g.take(k), g[k].op) by {
+        if k < h.len() { assert(g.take(k) =~= h.take(k)); assert(g[k] == h[k]); } else { assert(g.take(k) =~= h); }
+    }
+}
+
+/// The copies after one operation more.
+pub proof fn one_look_more(h: Seq<Done>, d: Done)
+    ensures looked(h.push(d)) == if d.op is Look { looked(h).push(d.left) } else { looked(h) }, looked(h).is_prefix_of(looked(h.push(d))),
+{
+    assert(h.push(d).drop_last() =~= h);
+}
+
+/// A copy that was given stays that copy.
+pub proof fn still_gave<H: Host>(a: Worker<H>, b: Worker<H>, op: Op, d: TopologyDescription, by: nat)
+    requires b.did(&a, op), a.gave(&d, by),
+    ensures b.gave(&d, by),
+{
+    one_look_more(a.history@@, b.history@@.last());
+    assert(b.history@@ =~= a.history@@.push(b.history@@.last()));
+    assert(b.fixed().limits == a.fixed().limits);
 }
 
 } // verus!

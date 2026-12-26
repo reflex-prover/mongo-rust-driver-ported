@@ -111,8 +111,12 @@ pub open spec fn world_ok(g: Replicas, w: World) -> bool {
     &&& forall|at: Addr, hello: Hello| #[trigger] w.net.contains(Msg::Hello { at, hello }) && claim_of(hello) is Some ==> won_by(g, w, at, claim_of(hello)->0)
     &&& forall|k: int| 0 <= k < client_in(w).trusted.len() ==> backed(g, w, #[trigger] client_in(w).trusted[k])
     &&& forall|a: Addr| #[trigger] client_in(w).primaries.contains_key(a) ==> won_by(g, w, a, client_in(w).primaries[a])
+    &&& forall|i: int| 0 <= i < client_in(w).looks.len() ==> look_won(g, w, #[trigger] client_in(w).looks[i])
     &&& forall|i: int| 0 <= i < client_in(w).writes.len() ==> won_by(g, w, (#[trigger] client_in(w).writes[i]).to, client_in(w).writes[i].claim)
 }
+
+/// The primaries that a look saw had won their elections.
+pub open spec fn look_won(g: Replicas, w: World, l: Look) -> bool { forall|a: Addr| #[trigger] l.primaries.contains_key(a) ==> won_by(g, w, a, l.primaries[a]) }
 
 /// Later elections have greater electionIds: "the electionId is guaranteed monotonic without relying on any clock synchronization" (from
 /// MongoDB 3.2.1 on).
@@ -121,13 +125,14 @@ pub open spec fn set_ok(g: Replicas) -> bool {
 }
 
 /// What a write tells about elections, in a set of servers from 6.0 on: it went to a member that won the election of some term, no claim
-/// trusted before was of a later term, and no earlier write went to the winner of a later one.
+/// that had been trusted when its operation looked was of a later term, and no write whose operation had heard no more when it looked (so
+/// none whose operation looked before) went to the winner of a later one.
 pub open spec fn writes_follow_elections(g: Replicas, w: World) -> bool {
     let c = client_in(w);
     forall|j: int| 0 <= j < c.writes.len() && all_modern(c.trusted.take((#[trigger] c.writes[j]).heard as int)) ==> exists|t: nat| {
         &&& #[trigger] won(g, w, c.writes[j].to, c.writes[j].claim, t)
         &&& forall|k: int, s: nat| 0 <= k < c.writes[j].heard && (#[trigger] c.trusted[k]).tuple.election == Some(#[trigger] (g.ids)(s)) ==> s <= t
-        &&& forall|i: int, s: nat| 0 <= i <= j && #[trigger] won(g, w, c.writes[i].to, c.writes[i].claim, s) ==> s <= t
+        &&& forall|i: int, s: nat| 0 <= i < c.writes.len() && c.writes[i].heard <= c.writes[j].heard && #[trigger] won(g, w, c.writes[i].to, c.writes[i].claim, s) ==> s <= t
     }
 }
 
@@ -147,18 +152,19 @@ pub proof fn world_is_safe(g: Replicas, w: World)
     assert forall|j: int| 0 <= j < c.writes.len() && all_modern(c.trusted.take((#[trigger] c.writes[j]).heard as int)) implies exists|t: nat| {
         &&& #[trigger] won(g, w, c.writes[j].to, c.writes[j].claim, t)
         &&& forall|k: int, s: nat| 0 <= k < c.writes[j].heard && (#[trigger] c.trusted[k]).tuple.election == Some(#[trigger] (g.ids)(s)) ==> s <= t
-        &&& forall|i: int, s: nat| 0 <= i <= j && #[trigger] won(g, w, c.writes[i].to, c.writes[i].claim, s) ==> s <= t
+        &&& forall|i: int, s: nat| 0 <= i < c.writes.len() && c.writes[i].heard <= c.writes[j].heard && #[trigger] won(g, w, c.writes[i].to, c.writes[i].claim, s) ==> s <= t
     } by {
         let x = c.writes[j];
+        assert(by_look(c, j));
         assert(won_by(g, w, x.to, x.claim));
         let t = choose|t: nat| #[trigger] won(g, w, x.to, x.claim, t);
         assert forall|k: int, s: nat| 0 <= k < x.heard && (#[trigger] c.trusted[k]).tuple.election == Some(#[trigger] (g.ids)(s)) implies s <= t by {
             assert(!below(true, x.claim.tuple, c.trusted[k].tuple));
             ids_order(g, s, t);
         }
-        assert forall|i: int, s: nat| 0 <= i <= j && #[trigger] won(g, w, c.writes[i].to, c.writes[i].claim, s) implies s <= t by {
+        assert forall|i: int, s: nat| 0 <= i < c.writes.len() && c.writes[i].heard <= x.heard && #[trigger] won(g, w, c.writes[i].to, c.writes[i].claim, s) implies s <= t by {
             let k = c.writes[i].heard - 1;
-            assert(c.writes[i].heard <= x.heard);
+            assert(by_look(c, i));
             assert(c.trusted[k] == c.writes[i].claim);
             assert(c.trusted[k].tuple.election == Some((g.ids)(s)));
         }
@@ -211,6 +217,14 @@ proof fn net_keeps(g: Replicas, w: World, v: World, i: int, e: Event)
     }
 }
 
+proof fn look_stays(g: Replicas, w: World, v: World, i: int, e: Event, l: Look)
+    requires world_ok(g, w), world_step(g, w, v, i, e), look_won(g, w, l),
+    ensures look_won(g, v, l),
+{
+    hide(won_by);
+    assert forall|a: Addr| #[trigger] l.primaries.contains_key(a) implies won_by(g, v, a, l.primaries[a]) by { won_stays(g, w, v, i, e, a, l.primaries[a]); }
+}
+
 /// What the client learned and did in the step is backed by an election, as everything before was.
 proof fn client_keeps(g: Replicas, w: World, v: World, i: int, e: Event)
     requires world_ok(g, w), world_step(g, w, v, i, e), i == 0,
@@ -218,6 +232,7 @@ proof fn client_keeps(g: Replicas, w: World, v: World, i: int, e: Event)
         forall|k: int| 0 <= k < client_in(v).trusted.len() ==> backed(g, v, #[trigger] client_in(v).trusted[k]),
         forall|a: Addr| #[trigger] client_in(v).primaries.contains_key(a) ==> won_by(g, v, a, client_in(v).primaries[a]),
         forall|j: int| 0 <= j < client_in(v).writes.len() ==> won_by(g, v, (#[trigger] client_in(v).writes[j]).to, client_in(v).writes[j].claim),
+        forall|j: int| 0 <= j < client_in(v).looks.len() ==> look_won(g, v, #[trigger] client_in(v).looks[j]),
 {
     hide(won_by);
     let c = client_in(w);
@@ -242,7 +257,16 @@ proof fn client_keeps(g: Replicas, w: World, v: World, i: int, e: Event)
     }
     assert forall|j: int| 0 <= j < d.writes.len() implies won_by(g, v, (#[trigger] d.writes[j]).to, d.writes[j].claim) by {
         if j < c.writes.len() { assert(d.writes[j] == c.writes[j]); won_stays(g, w, v, i, e, c.writes[j].to, c.writes[j].claim); }
-        else { assert(c.primaries.contains_key(d.writes[j].to)); won_stays(g, w, v, i, e, d.writes[j].to, d.writes[j].claim); }
+        else {
+            let l = c.looks[d.writes[j].by as int];
+            assert(look_won(g, w, l) && l.primaries.contains_key(d.writes[j].to));
+            won_stays(g, w, v, i, e, d.writes[j].to, d.writes[j].claim);
+        }
+    }
+    assert forall|j: int| 0 <= j < d.looks.len() implies look_won(g, v, #[trigger] d.looks[j]) by {
+        if j < c.looks.len() { assert(d.looks[j] == c.looks[j]); }
+        else { assert(look_won(g, w, d.looks[j])) by { assert(d.looks[j].primaries == c.primaries); } }
+        look_stays(g, w, v, i, e, d.looks[j]);
     }
 }
 
@@ -253,6 +277,7 @@ proof fn client_stays(g: Replicas, w: World, v: World, i: int, e: Event)
         forall|k: int| 0 <= k < client_in(v).trusted.len() ==> backed(g, v, #[trigger] client_in(v).trusted[k]),
         forall|a: Addr| #[trigger] client_in(v).primaries.contains_key(a) ==> won_by(g, v, a, client_in(v).primaries[a]),
         forall|j: int| 0 <= j < client_in(v).writes.len() ==> won_by(g, v, (#[trigger] client_in(v).writes[j]).to, client_in(v).writes[j].claim),
+        forall|j: int| 0 <= j < client_in(v).looks.len() ==> look_won(g, v, #[trigger] client_in(v).looks[j]),
 {
     hide(won_by);
     let c = client_in(w);
@@ -263,6 +288,7 @@ proof fn client_stays(g: Replicas, w: World, v: World, i: int, e: Event)
     }
     assert forall|a: Addr| #[trigger] c.primaries.contains_key(a) implies won_by(g, v, a, c.primaries[a]) by { won_stays(g, w, v, i, e, a, c.primaries[a]); }
     assert forall|j: int| 0 <= j < c.writes.len() implies won_by(g, v, (#[trigger] c.writes[j]).to, c.writes[j].claim) by { won_stays(g, w, v, i, e, c.writes[j].to, c.writes[j].claim); }
+    assert forall|j: int| 0 <= j < c.looks.len() implies look_won(g, v, #[trigger] c.looks[j]) by { look_stays(g, w, v, i, e, c.looks[j]); }
 }
 
 proof fn nodes_keep(g: Replicas, w: World, v: World, i: int, e: Event)

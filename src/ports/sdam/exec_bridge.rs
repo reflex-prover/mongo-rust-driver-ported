@@ -14,7 +14,7 @@ use crate::protocol::Sdam::system::*;
 use crate::protocol::Sdam::table::{hello_of, Names, Told};
 use super::journal::*;
 use super::server_selection::{Predicate, SelectionCriteria, ServerHandle};
-use super::topology::ClientOptions;
+use super::topology::{ClientOptions, TopologyDescription};
 use super::types::{addrs, asked_more, said, AddressMap, Host, ServerAddress};
 use super::worker::*;
 
@@ -104,27 +104,41 @@ proof fn kept<H: Host>(g: Replicas, st: Seq<Worker<H>>, c: int)
     }
 }
 
-/// What reaches the worker: a message on its channel, or an operation that needs a server.
+/// What reaches the client: a message on the worker's channel, or an operation that needs a server. An operation takes a copy of the
+/// description (`Look`), and later chooses by the copy number `by` (`Select`). Messages and other operations may come in between, a copy
+/// may be used again or never, and later copies may be used first.
 pub enum Input<S: ServerHandle, P: Predicate> {
     Message(UpdateMessage),
-    Select { criteria: Option<SelectionCriteria<P>>, servers: AddressMap<S>, deprioritized: Option<Vec<ServerAddress>> },
+    Look,
+    Select { by: usize, criteria: Option<SelectionCriteria<P>>, servers: AddressMap<S>, deprioritized: Option<Vec<ServerAddress>> },
 }
 
 impl<S: ServerHandle, P: Predicate> Input<S, P> {
     pub open spec fn ok(&self, n: Names) -> bool {
-        match self { Input::Message(m) => m.ok(n), Input::Select { servers, .. } => servers.inv() }
+        match self { Input::Message(m) => m.ok(n), Input::Look => true, Input::Select { servers, .. } => servers.inv() }
     }
 
     /// `op` is this input, done.
     pub open spec fn is(&self, n: Names, op: Op) -> bool {
         match self {
             Input::Message(m) => m.is(n, op),
-            Input::Select { criteria, servers, deprioritized } => op matches Op::Select { criteria: c, avoid, servers: pools, choice }
-                && c == asked(*criteria)
+            Input::Look => op is Look,
+            Input::Select { by, criteria, servers, deprioritized } => op matches Op::Select { by: b, shown, criteria: c, avoid, servers: pools, choice }
+                && b == by && c == asked(*criteria)
                 && avoid == shunned(*deprioritized) && pools == servers@.dom(),
         }
     }
 }
+
+/// How many copies were taken.
+pub open spec fn copies<S: ServerHandle, P: Predicate>(inputs: Seq<Input<S, P>>) -> nat
+    decreases inputs.len(),
+{
+    if inputs.len() == 0 { 0 } else { copies(inputs.drop_last()) + if inputs.last() is Look { 1nat } else { 0 } }
+}
+
+/// The caller can only choose by a copy that it has taken.
+pub open spec fn has_copy<S: ServerHandle, P: Predicate>(inputs: Seq<Input<S, P>>, i: int) -> bool { inputs[i] matches Input::Select { by, .. } ==> by < copies(inputs.take(i)) }
 
 /// The criteria of an operation. Without any it asks for the primary.
 pub open spec fn asked<P: Predicate>(c: Option<SelectionCriteria<P>>) -> Criteria { match c { Some(c) => c@, None => for_write() } }
@@ -146,15 +160,33 @@ proof fn one_done<H: Host>(a: Worker<H>, b: Worker<H>, op: Op)
     assert(b.host.told() =~= a.host.told() + said(&a.host, &b.host));
 }
 
-/// One input: a message is handled, and an operation is given a server or none.
-fn done<H: Host, S: ServerHandle, P: Predicate>(w: &mut Worker<H>, input: Input<S, P>)
-    requires old(w).inv(), input.ok(old(w).host.names()),
+/// The copies that the operations hold are those that the worker gave them.
+pub open spec fn all_held<H: Host>(w: Worker<H>, held: Seq<TopologyDescription>) -> bool {
+    &&& looked(w.history@@).len() == held.len()
+    &&& forall|i: int| 0 <= i < held.len() ==> w.gave(&#[trigger] held[i], i as nat)
+}
+
+/// They stay so in the next operation.
+proof fn still_held<H: Host>(a: Worker<H>, b: Worker<H>, op: Op, held: Seq<TopologyDescription>)
+    requires b.did(&a, op), all_held(a, held),
+    ensures !(op is Look) ==> all_held(b, held), forall|d: TopologyDescription| op is Look && #[trigger] b.gave(&d, held.len()) ==> all_held(b, held.push(d)),
+{
+    hide(Worker::inv); hide(does); hide(event); hide(Worker::fixed); hide(went_by);
+    one_look_more(a.history@@, b.history@@.last());
+    assert(b.history@@ =~= a.history@@.push(b.history@@.last()));
+    assert forall|i: int| 0 <= i < held.len() implies b.gave(&#[trigger] held[i], i as nat) by { still_gave(a, b, op, held[i], i as nat); }
+}
+
+/// One input: a message is handled, an operation takes a copy, or it is given a server or none.
+fn done<H: Host, S: ServerHandle, P: Predicate>(w: &mut Worker<H>, held: &mut Vec<TopologyDescription>, input: Input<S, P>)
+    requires old(w).inv(), input.ok(old(w).host.names()), all_held(*old(w), old(held)@), input matches Input::Select { by, .. } ==> by < old(held)@.len(),
     ensures
+        all_held(*w, held@), held@.len() == old(held)@.len() + if input is Look { 1nat } else { 0 },
         w.inv(), asked_more(&old(w).host, &w.host), w.fixed() == old(w).fixed(), call(*old(w), *w), input.is(w.host.names(), w.history@@.last().op),
         w.host.told() == old(w).host.told() + w.history@@.last().said, w.history@@.drop_last() == old(w).history@@, w.history@@.len() == old(w).history@@.len() + 1,
         w.host.questions() + all_questions(old(w).history@@) <= old(w).host.questions() + all_questions(w.history@@),
 {
-    hide(Worker::did); hide(Worker::inv);
+    hide(Worker::did); hide(Worker::inv); hide(Worker::gave); hide(all_held);
     let ghost n = w.host.names();
     let ghost was = *w;
     match input {
@@ -164,17 +196,36 @@ fn done<H: Host, S: ServerHandle, P: Predicate>(w: &mut Worker<H>, input: Input<
             proof {
                 let op = choose|op: Op| #[trigger] m0.is(n, op) && w.did(&was, op);
                 one_done(was, *w, op);
+                still_held(was, *w, op, held@);
             }
         }
-        Input::Select { criteria, servers, deprioritized } => {
-            let r = w.select_server(criteria.as_ref(), &servers, deprioritized.as_ref());
+        Input::Look => {
+            proof { all_are_held(*w, held@); }
+            let ghost before = held@;
+            let state = w.observe_latest();
+            held.push(state);
             proof {
-                let op = Op::Select { criteria: asked(criteria), avoid: shunned(deprioritized), servers: servers@.dom(), choice: choice_of(r) };
+                one_done(was, *w, Op::Look);
+                still_held(was, *w, Op::Look, before);
+            }
+        }
+        Input::Select { by, criteria, servers, deprioritized } => {
+            proof { all_are_held(*w, held@); }
+            let r = w.select_server(&held[by], Ghost(by as nat), criteria.as_ref(), &servers, deprioritized.as_ref());
+            proof {
+                let op = Op::Select { by: by as nat, shown: held@[by as int]@, criteria: asked(criteria), avoid: shunned(deprioritized), servers: servers@.dom(), choice: choice_of(r) };
                 assert(w.did(&was, op));
                 one_done(was, *w, op);
+                still_held(was, *w, op, held@);
             }
         }
     }
+}
+
+proof fn all_are_held<H: Host>(w: Worker<H>, held: Seq<TopologyDescription>)
+    requires all_held(w, held),
+    ensures looked(w.history@@).len() == held.len(), forall|i: int| 0 <= i < held.len() ==> w.gave(&#[trigger] held[i], i as nat),
+{
 }
 
 proof fn one_worker<H: Host>(g: Replicas, w: Worker<H>)
@@ -191,13 +242,22 @@ proof fn one_more<H: Host>(g: Replicas, st: Seq<Worker<H>>, w: Worker<H>)
     assert forall|c: int| 0 <= c < t.len() - 1 implies #[trigger] called(t, c) by { if c < st.len() - 1 { assert(called(st, c)); } }
 }
 
+/// None is held at the start.
+proof fn none_held<H: Host>(n: Names, o: &ClientOptions, w: Worker<H>)
+    requires opened(n, o, w.history@@),
+    ensures all_held(w, seq![]),
+{
+    let h = w.history@@;
+    reveal_with_fuel(looked, 3);
+}
+
 /// The client, run: it starts, and does whatever comes, in order. `st` is the worker before each call and after the last. So `client_ok`
 /// is what the code does and no premise, and nothing that came was dropped. All that the host said is in the history, at the operation
 /// during which it said it, and the host was asked no more often than the operations are allowed to.
 #[verifier::spinoff_prover]
 pub fn run_client<H: Host, S: ServerHandle, P: Predicate>(host: H, options: &ClientOptions, inputs: Vec<Input<S, P>>, Ghost(g): Ghost<Replicas>)
     -> (r: (Worker<H>, Ghost<Seq<Worker<H>>>))
-    requires forall|i: int| 0 <= i < inputs@.len() ==> (#[trigger] inputs@[i]).ok(host.names()),
+    requires forall|i: int| 0 <= i < inputs@.len() ==> (#[trigger] inputs@[i]).ok(host.names()), forall|i: int| 0 <= i < inputs@.len() ==> #[trigger] has_copy(inputs@, i),
     ensures
         client_ok(g, r.1@), r.1@.last() == r.0, r.1@.len() == inputs@.len() + 1,
         opened(host.names(), options, r.1@[0].history@@), r.0.fixed() == fixed_of(&host, options),
@@ -208,6 +268,7 @@ pub fn run_client<H: Host, S: ServerHandle, P: Predicate>(host: H, options: &Cli
     hide(call);
     hide(client_ok);
     hide(Input::is);
+    hide(all_held);
     let mut inputs = inputs;
     let ghost all = inputs@;
     let ghost n = host.names();
@@ -216,14 +277,21 @@ pub fn run_client<H: Host, S: ServerHandle, P: Predicate>(host: H, options: &Cli
     let mut w = Worker::initialize(host, options, Ghost(Consts { set: g, me: 0 }));
     let ghost mut st = seq![w];
     let ghost first = w;
-    proof { one_worker(g, w); }
+    let mut held: Vec<TopologyDescription> = Vec::new();
+    proof {
+        one_worker(g, w);
+        none_held(n, options, w);
+        assert(held@ =~= seq![]);
+        assert(all.take(0) =~= seq![]);
+    }
     let mut left = inputs.len();
     inputs.reverse();
     while left > 0
         invariant
             left == inputs@.len(), left <= all.len(), w.host.names() == n, w.inv(), client_ok(g, st), st.last() == w, st.len() == all.len() - left + 1, st[0] == first,
             w.fixed() == first.fixed(), w.host.told() == t0 + all_said(w.history@@), w.host.questions() <= q0 + all_questions(w.history@@),
-            forall|i: int| 0 <= i < all.len() ==> (#[trigger] all[i]).ok(n),
+            forall|i: int| 0 <= i < all.len() ==> (#[trigger] all[i]).ok(n), forall|i: int| 0 <= i < all.len() ==> #[trigger] has_copy(all, i),
+            all_held(w, held@), held@.len() == copies(all.take(all.len() - left)),
             forall|i: int| 0 <= i < left ==> #[trigger] inputs@[i] == all[all.len() - 1 - i],
             forall|i: int| 0 <= i < all.len() - left ==> (#[trigger] all[i]).is(n, st[i + 1].history@@.last().op),
         decreases left,
@@ -231,10 +299,11 @@ pub fn run_client<H: Host, S: ServerHandle, P: Predicate>(host: H, options: &Cli
         let ghost before = st;
         let ghost k = all.len() - left;
         if let Some(input) = inputs.pop() {
-            proof { assert(input == all[k]); }
+            proof { assert(input == all[k] && has_copy(all, k)); }
             let ghost w0 = w;
-            done(&mut w, input);
+            done(&mut w, &mut held, input);
             proof {
+                assert(all.take(k + 1).drop_last() =~= all.take(k) && all.take(k + 1).last() == input);
                 assert(w.host.told() =~= t0 + all_said(w.history@@));
                 one_more(g, before, w);
                 st = before.push(w);

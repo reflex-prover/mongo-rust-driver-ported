@@ -3,7 +3,7 @@
 //! strengthened there.
 use vstd::prelude::*;
 // The port's names one by one, never `*`: a name that the port adds then cannot stand here for one of the language's or of std's.
-use super::exec_bridge::{client_ok, run_client, Input};
+use super::exec_bridge::{client_ok, copies, has_copy, run_client, Input};
 use super::hello::{pairs, whole_number, HelloCommandResponse, HelloReply, ServerType};
 use super::journal::Journal;
 use super::server::{CompatibilityError, ServerDescription, DRIVER_MAX_WIRE_VERSION, DRIVER_MIN_WIRE_VERSION};
@@ -15,7 +15,7 @@ use super::topology::{heartbeat, ClientOptions, TopologyDescription, DEFAULT_HEA
 use super::types::{
     addrs, asked_more, cluster_time, id, nanos, said, text, topology_version, AddressMap, ClusterTime, Duration, Error, ErrorKind, Host, ObjectId, ServerAddress, TopologyVersion, DEFAULT_PORT,
 };
-use super::worker::{all_questions, all_said, choice_of, fixed_of, hello_op, opened, replies, Op, UpdateMessage, Worker};
+use super::worker::{all_questions, all_said, choice_of, fixed_of, hello_op, looked, one_look_more, opened, replies, Op, UpdateMessage, Worker};
 use crate::protocol::ghost_log_core::log_grows;
 use crate::protocol::ghost_log_io::{recvd_gains, sent_same};
 use crate::protocol::Sdam::elections::{client_can, client_start, Event, Msg};
@@ -553,6 +553,15 @@ pub fn server_description_clone(x: &ServerDescription) -> (r: ServerDescription)
 
 // ---- topology.rs ----
 
+pub fn topology_description_clone(x: &TopologyDescription) -> (r: TopologyDescription)
+    requires x.servers.inv(),
+    ensures
+        r@ == x@, r.local_threshold == x.local_threshold, r.heartbeat_freq == x.heartbeat_freq, r.srv_max_hosts == x.srv_max_hosts, r.servers.inv(),
+        forall|n: Names| #[trigger] x.ok(n) ==> r.ok(n), x.filed() ==> r.filed(),
+{
+    x.clone()
+}
+
 pub fn topology_description_initialize<H: Host>(host: &mut H, options: &ClientOptions) -> (r: TopologyDescription)
     ensures r@ == sp::initial(host.names(), options@), r.ok(host.names()),
         host.names() == old(host).names(), host.told() == old(host).told(), host.questions() <= old(host).questions() + options.hosts@.len(),
@@ -736,29 +745,46 @@ pub fn worker_start<H: Host>(x: &mut Worker<H>, messages: Vec<UpdateMessage>)
     x.start(messages)
 }
 
-pub fn worker_select_server<'a, H: Host, S: ServerHandle, P: Predicate>(x: &mut Worker<H>, criteria: Option<&SelectionCriteria<P>>, servers: &'a AddressMap<S>, deprioritized: Option<&Vec<ServerAddress>>) -> (r: Result<Option<SelectedServer<'a, S>>, SelectionError>)
-    requires old(x).inv(), servers.inv(),
+pub fn worker_observe_latest<H: Host>(x: &mut Worker<H>) -> (r: TopologyDescription)
+    requires old(x).inv(),
+    ensures
+        r@ == x.topology_description@, x.topology_description == old(x).topology_description, x.did(old(x), Op::Look),
+        looked(x.history@@) == looked(old(x).history@@).push(r@), r.filed(), sound(r@), r.limits() == x.topology_description.limits(),
+{
+    let r = x.observe_latest();
+    proof { one_look_more(old(x).history@@, x.history@@.last()); }
+    r
+}
+
+/// It asks of the copy only that the worker made it, however long ago.
+pub fn worker_select_server<'a, H: Host, S: ServerHandle, P: Predicate>(x: &mut Worker<H>, state: &TopologyDescription, Ghost(by): Ghost<nat>, criteria: Option<&SelectionCriteria<P>>, servers: &'a AddressMap<S>, deprioritized: Option<&Vec<ServerAddress>>) -> (r: Result<Option<SelectedServer<'a, S>>, SelectionError>)
+    requires
+        old(x).inv(), servers.inv(), by < looked(old(x).history@@).len(), looked(old(x).history@@)[by as int] == state@,
+        state.filed(), sound(state@), state.limits() == old(x).topology_description.limits(),
     ensures
         x.topology_description == old(x).topology_description,
         x.did(old(x), Op::Select {
-            criteria: match criteria { Some(c) => c@, None => sel::for_write() }, avoid: avoided(deprioritized), servers: servers@.dom(), choice: choice_of(r),
+            by, shown: state@, criteria: match criteria { Some(c) => c@, None => sel::for_write() }, avoid: avoided(deprioritized), servers: servers@.dom(), choice: choice_of(r),
         }),
         r matches Ok(Some(s)) ==> servers@.contains_key(s.address@) && servers@[s.address@] == *s.server,
 {
-    x.select_server(criteria, servers, deprioritized)
+    x.select_server(state, Ghost(by), criteria, servers, deprioritized)
 }
 
 // ---- exec_bridge.rs ----
 
 pub fn run_client_says<H: Host, S: ServerHandle, P: Predicate>(host: H, options: &ClientOptions, inputs: Vec<Input<S, P>>, Ghost(g): Ghost<Replicas>)
     -> (r: (Worker<H>, Ghost<Seq<Worker<H>>>))
-    requires forall|i: int| 0 <= i < inputs@.len() ==> (#[trigger] inputs@[i]).ok(host.names()),
+    requires
+        forall|i: int| 0 <= i < inputs@.len() ==> (#[trigger] inputs@[i]).ok(host.names()),
+        forall|i: int| #![trigger inputs@[i]] 0 <= i < inputs@.len() ==> (inputs@[i] matches Input::Select { by, .. } ==> by < copies(inputs@.take(i))),
     ensures
         client_ok(g, r.1@), r.1@.last() == r.0, r.1@.len() == inputs@.len() + 1,
         opened(host.names(), options, r.1@[0].history@@), r.0.fixed() == fixed_of(&host, options),
         forall|i: int| 0 <= i < inputs@.len() ==> (#[trigger] inputs@[i]).is(host.names(), r.1@[i + 1].history@@.last().op),
         r.0.host.told() == host.told() + all_said(r.0.history@@), r.0.host.questions() <= host.questions() + all_questions(r.0.history@@),
 {
+    proof { assert forall|i: int| 0 <= i < inputs@.len() implies #[trigger] has_copy(inputs@, i) by { let input = inputs@[i]; } }
     run_client(host, options, inputs, Ghost(g))
 }
 

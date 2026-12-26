@@ -3,7 +3,7 @@
 //! that tie the standard's table to the model.
 use vstd::prelude::*;
 // The port's names one by one, never `*`: a name that the port adds then cannot stand here for one of the language's or of std's.
-use super::exec_bridge::{asked, called, carries, client_ok, client_run, grew, is_world, members_ok, no_stale_server, shunned, stepped, theorem_client, theorem_exec_sdam, Input, Wire};
+use super::exec_bridge::{asked, called, carries, client_ok, copies, has_copy, client_run, grew, is_world, members_ok, no_stale_server, shunned, stepped, theorem_client, theorem_exec_sdam, Input, Wire};
 use super::hello::{list, pairs, texts, whole_number, HelloCommandResponse, HelloReply, ServerType};
 use super::journal::{gained, rx, tx, Journal, Log};
 use super::server::{blame, CompatibilityError, ServerDescription};
@@ -16,7 +16,8 @@ use super::types::{
     ObjectId, ServerAddress,
 };
 use super::worker::{
-    all_done, all_questions, all_said, before, choice_of, chooses, does, event, fixed_of, hello_op, names_given, opened, replies, Choice, Done, Fixed, Op, UpdateMessage, Worker,
+    all_done, all_questions, all_said, before, choice_of, chooses, does, event, fixed_of, hello_op, looked, names_given, opened, replies, saw_all, went_by, Choice, Done, Fixed, Op, UpdateMessage,
+    Worker,
 };
 use crate::protocol::ghost_log_compose::{node_cert_from, ComposeProtocol};
 use crate::protocol::ghost_log_core::{log_grows, replay, Entry};
@@ -172,7 +173,7 @@ proof fn selections_typed<'a, T: ServerHandle, P: Predicate>(
 proof fn worker_typed<H: Host, T: ServerHandle, P: Predicate>(
     w: Worker<H>, m: UpdateMessage, i: Input<T, P>, j: Journal, host: H, t: TopologyDescription, history: Tracked<GHist<Done>>, time: ClusterTime, address: ServerAddress, reply: HelloReply,
     duration: Duration, hosts: Vec<ServerAddress>, error: Error, criteria: Option<SelectionCriteria<P>>, servers: AddressMap<T>, avoid: Option<Vec<ServerAddress>>, log: Tracked<GLog<S>>,
-    crossed: Tracked<GHist<Msg>>, record: Tracked<IoRec<Msg>>,
+    crossed: Tracked<GHist<Msg>>, record: Tracked<IoRec<Msg>>, position: usize,
 )
     ensures
         Is(w.host, host).same(), Is(w.topology_description, t).same(), Is(w.journal, j).same(), Is(w.history, history).same(),
@@ -184,7 +185,8 @@ proof fn worker_typed<H: Host, T: ServerHandle, P: Predicate>(
         },
         match i {
             Input::Message(x) => Is(x, m).same(),
-            Input::Select { criteria: c, servers: s, deprioritized } => Is(c, criteria).same() && Is(s, servers).same() && Is(deprioritized, avoid).same(),
+            Input::Look => true,
+            Input::Select { by, criteria: c, servers: s, deprioritized } => Is(by, position).same() && Is(c, criteria).same() && Is(s, servers).same() && Is(deprioritized, avoid).same(),
         },
         Is(j.log, log).same(), Is(j.received, crossed).same(), Is(j.sent, crossed).same(), Is(j.input, record).same(), Is(j.output, record).same(),
 {
@@ -202,7 +204,8 @@ proof fn records_typed(
             Op::Start { settings: y } => Is(y, settings).same(), Op::Balancer { at } => Is(at, a).same(),
             Op::Hello { at, hello, rtt, updated } => Is(at, a).same() && Is(hello, h).same() && Is(rtt, n).same() && Is(updated, i).same(),
             Op::Failed { at, failure } => Is(at, a).same() && Is(failure, x).same(), Op::Hosts { hosts } => Is(hosts, s).same(), Op::ClusterTime { time: y } => Is(y, time).same(),
-            Op::Select { criteria: y, avoid, servers, choice } => Is(y, criteria).same() && Is(avoid, s).same() && Is(servers, s).same() && Is(choice, c).same(),
+            Op::Look => true,
+            Op::Select { by, shown, criteria: y, avoid, servers, choice } => Is(by, n).same() && Is(shown, t).same() && Is(y, criteria).same() && Is(avoid, s).same() && Is(servers, s).same() && Is(choice, c).same(),
         },
 {
 }
@@ -385,7 +388,8 @@ pub proof fn operations_fixed(f: Fixed, t: Topology, op: Op, said: Seq<sp::Told>
             Op::Failed { at, failure } => sp::updates(f.names, t, at, sp::failed_server(failure), u),
             Op::Hosts { hosts } => sp::synced(t, hosts, f.max_hosts, u) && sp::by_lot(t, hosts, f.max_hosts, said, u),
             Op::ClusterTime { time } => u == sp::with_cluster_time(t, Some(time)),
-            Op::Select { criteria, avoid, servers, choice } => u == t && chooses(f, t, criteria, avoid, servers, choice),
+            Op::Look => u == t,
+            Op::Select { by, shown, criteria, avoid, servers, choice } => u == t && chooses(f, shown, criteria, avoid, servers, choice),
         }),
 {
 }
@@ -404,7 +408,8 @@ pub proof fn selection_fixed(f: Fixed, t: Topology, c: Criteria, avoid: Set<Addr
 /// The record of the operations: it begins with the start, and each follows from what the one before left. What the host said is in it, in order.
 pub proof fn history_fixed(f: Fixed, h: Seq<Done>, k: int, d: Done)
     ensures
-        all_done(f, h) == (h.len() > 0 && h[0].op is Start && forall|k: int| 0 <= k < h.len() ==> does(f, #[trigger] before(h, k), h[k].op, h[k].said, h[k].left)),
+        all_done(f, h) == (h.len() > 0 && h[0].op is Start && (forall|k: int| 0 <= k < h.len() ==> does(f, #[trigger] before(h, k), h[k].op, h[k].said, h[k].left))
+            && forall|k: int| 0 <= k < h.len() ==> went_by(#[trigger] h.take(k), h[k].op)),
         before(h, k) == (if k > 0 { h[k - 1].left } else {
             Topology {
                 topology_type: sp::TopologyType::Unknown, single_seed: false, set_name: None, newest: Tuple { election: None, version: None }, servers: Map::empty(),
@@ -414,12 +419,24 @@ pub proof fn history_fixed(f: Fixed, h: Seq<Done>, k: int, d: Done)
         all_said(seq![]) == Seq::<sp::Told>::empty(), all_said(h.push(d)) == all_said(h) + d.said,
         names_given(d.op) == (match d.op {
             Op::Start { settings } => settings.hosts.len(), Op::Hello { at, hello, rtt, updated } => sp::names_in(hello), Op::Hosts { hosts } => hosts.len(),
-            Op::Balancer { .. } | Op::Failed { .. } | Op::ClusterTime { .. } | Op::Select { .. } => 0,
+            Op::Balancer { .. } | Op::Failed { .. } | Op::ClusterTime { .. } | Op::Look | Op::Select { .. } => 0,
         }),
         all_questions(seq![]) == 0, all_questions(h.push(d)) == all_questions(h) + sp::most_questions(before(h, h.len() as int), names_given(d.op)),
 {
     assert(h.push(d).drop_last() =~= h);
     assert(before(h.push(d), h.len() as int) == before(h, h.len() as int));
+}
+
+/// The copies of the description: each is what the description was when it was taken, in order, and a selection names one of them. What the
+/// log has of them is whether it was a replica set, and its primaries.
+pub proof fn copies_fixed(h: Seq<Done>, d: Done, op: Op, looks: Seq<Look>, s: Seq<Topology>, i: int)
+    ensures
+        looked(seq![]) == Seq::<Topology>::empty(), looked(h.push(d)) == (if d.op is Look { looked(h).push(d.left) } else { looked(h) }),
+        went_by(h, op) == (match op { Op::Select { by, shown, criteria, avoid, servers, choice } => by < looked(h).len() && looked(h)[by as int] == shown, _ => true }),
+        saw_all(looks, s) ==> looks.len() == s.len(),
+        saw_all(looks, s) && 0 <= i < s.len() ==> looks[i].is_set == is_set(s[i]) && looks[i].primaries == primaries(s[i]),
+{
+    assert(h.push(d).drop_last() =~= h);
 }
 
 /// The action of the model that each operation is.
@@ -428,8 +445,9 @@ pub proof fn events_fixed(f: Fixed, t: Topology, op: Op, u: Topology, n: Names, 
         event(f, t, op, u) == (match op {
             Op::Hello { at, hello, rtt, updated } => Some(heard(f.names, t, at, hello, rtt, updated, u)),
             Op::Start { .. } | Op::Balancer { .. } | Op::Failed { .. } | Op::Hosts { .. } | Op::ClusterTime { .. } => Some(forgot(u)),
-            Op::Select { criteria, avoid, servers, choice } => match choice {
-                Choice::Server(a) => if criteria == Criteria::Prefers(sel::Preference { mode: Mode::Primary, tag_sets: None, max_staleness: None }) { Some(Event::Write { to: a }) } else { Some(Event::Read { to: a }) },
+            Op::Look => Some(Event::Look),
+            Op::Select { by, shown, criteria, avoid, servers, choice } => match choice {
+                Choice::Server(a) => if criteria == Criteria::Prefers(sel::Preference { mode: Mode::Primary, tag_sets: None, max_staleness: None }) { Some(Event::Write { to: a, by }) } else { Some(Event::Read { to: a }) },
                 Choice::NoServer | Choice::Incompatible(_) | Choice::MaxStalenessTooSmall => None,
             },
         }),
@@ -459,14 +477,19 @@ pub proof fn messages_fixed(n: Names, m: UpdateMessage, op: Op, ms: Seq<UpdateMe
 }
 
 /// What an input of the run is as an operation: what was asked for is what is recorded.
-pub proof fn inputs_fixed<T: ServerHandle, P: Predicate>(n: Names, i: Input<T, P>, op: Op)
+pub proof fn inputs_fixed<T: ServerHandle, P: Predicate>(n: Names, i: Input<T, P>, op: Op, all: Seq<Input<T, P>>, k: int)
     ensures
         i.is(n, op) == (match i {
             Input::Message(m) => m.is(n, op),
-            Input::Select { criteria, servers, deprioritized } => op is Select && op->criteria == asked(criteria) && op->avoid == shunned(deprioritized) && op->servers == servers@.dom(),
+            Input::Look => op is Look,
+            Input::Select { by, criteria, servers, deprioritized } => op is Select && op->by == by && op->criteria == asked(criteria) && op->avoid == shunned(deprioritized) && op->servers == servers@.dom(),
         }),
-        i.ok(n) == (match i { Input::Message(m) => m.ok(n), Input::Select { criteria, servers, deprioritized } => servers.inv() }),
+        i.ok(n) == (match i { Input::Message(m) => m.ok(n), Input::Look => true, Input::Select { by, criteria, servers, deprioritized } => servers.inv() }),
+        // the copies that there are at an input: one for each `Look` before it
+        copies(Seq::<Input<T, P>>::empty()) == 0, copies(all.push(i)) == (if i is Look { copies(all) + 1 } else { copies(all) }),
+        has_copy(all, k) == (all[k] is Select ==> all[k]->by < copies(all.take(k))),
 {
+    assert(all.push(i).drop_last() =~= all);
 }
 
 /// How the worker starts, and what it is configured with.
@@ -488,16 +511,16 @@ pub proof fn worker_fixed<H: Host>(w: Worker<H>, old: Worker<H>, op: Op)
         w.fixed() == (Fixed { names: w.host.names(), limits: w.topology_description.limits(), max_hosts: match w.topology_description.srv_max_hosts { Some(m) => m as nat, None => 0 } }),
         w.state() == (Client {
             is_set: is_set(w.topology_description@), newest: w.topology_description@.newest, primaries: primaries(w.topology_description@), trusted: w.journal.state().trusted,
-            writes: w.journal.state().writes,
+            looks: w.journal.state().looks, writes: w.journal.state().writes,
         }),
         w.inv() == (w.topology_description.ok(w.host.names()) && sound(w.topology_description@) && w.journal.inv() && w.state() == w.journal.state()
-            && all_done(w.fixed(), w.history@@) && w.history@@.last().left == w.topology_description@),
+            && all_done(w.fixed(), w.history@@) && w.history@@.last().left == w.topology_description@ && saw_all(w.journal.state().looks, looked(w.history@@))),
         w.inv() ==> shows(w.topology_description@, w.journal.state()),
         shows(w.topology_description@, w.journal.state()) == (w.journal.state().is_set == is_set(w.topology_description@) && w.journal.state().newest == w.topology_description@.newest
             && w.journal.state().primaries == primaries(w.topology_description@)),
         w.did(&old, op) == (w.inv() && asked_more(&old.host, &w.host) && w.fixed() == old.fixed() && w.journal.consts() == old.journal.consts()
             && w.history@@ == old.history@@.push(Done { op, said: said(&old.host, &w.host), left: w.topology_description@ })
-            && does(old.fixed(), old.topology_description@, op, said(&old.host, &w.host), w.topology_description@)
+            && does(old.fixed(), old.topology_description@, op, said(&old.host, &w.host), w.topology_description@) && went_by(old.history@@, op)
             && w.host.questions() <= old.host.questions() + sp::most_questions(old.topology_description@, names_given(op))
             && match event(old.fixed(), old.topology_description@, op, w.topology_description@) { Some(e) => w.journal.did(old.journal, e), None => w.journal == old.journal }),
 {

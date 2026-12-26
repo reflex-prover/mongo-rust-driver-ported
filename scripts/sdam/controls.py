@@ -8,7 +8,7 @@ A case is (label, edits, how). An edit is (path under src/, old text, new text);
   "release" verify the whole case as it is compiled for a release, without debug assertions
   "gate"   the change verifies, and a gate of check.sh must stop it (gates.py)
 What Verus must report for each is in expected.json."""
-from wrong_ports import ROUND_1, ROUND_2, ROUND_3, ROUND_4
+from wrong_ports import COPIES, ROUND_1, ROUND_2, ROUND_3, ROUND_4
 
 P = "ports/sdam/"
 M = "protocol/Sdam/"
@@ -52,7 +52,7 @@ CASES = [
     ("a reply changes the description, and nothing is recorded", [(W, HEAR, "")], None),
     ("a server is handed out for an operation with no record", [(W, "            self.journal.hand_out(Ghost(e));\n", "")], None),
     ("a write is recorded as sent to another server", [
-        (W, "            let ghost e = if used@ == sel::for_write() { Event::Write { to: a } } else", "            let ghost e = if used@ == sel::for_write() { Event::Write { to: arbitrary() } } else")], None),
+        (W, "            let ghost e = if used@ == sel::for_write() { Event::Write { to: a, by } } else", "            let ghost e = if used@ == sel::for_write() { Event::Write { to: arbitrary(), by } } else")], None),
     ("a write is recorded as a read", [(W, "let ghost e = if used@ == sel::for_write() {", "let ghost e = if false {")], None),
     ("the log says a reply came in, and nothing crossed", [(J, CROSS_IN, "if false {} else")], None),
     ("the log says an operation went out, and nothing crossed", [(J, CROSS_OUT, "if false {} else")], None),
@@ -71,6 +71,7 @@ CASES = [
     ("a failed check is recorded as nothing", [
         (W, "        self.journal.note(Ghost(forgot(self.topology_description@)));\n        self.close(Ghost(was), Ghost(Op::Failed { at, failure: error@ }));\n",
          "        self.close(Ghost(was), Ghost(Op::Failed { at, failure: error@ }));\n")], None),
+    ("a copy of the description is taken with no record", [(W, "        self.journal.note(Ghost(Event::Look));\n", "")], None),
     ("an operation is done and is not in the history", [(W, "            self.history.borrow_mut().push(done);\n", "")], None),
     ("the history leaves out what the host said", [(W, "let done = Done { op, said: said(&was.host, &self.host),", "let done = Done { op, said: seq![],")], None),
     # ---- the worker: every message is handled, once and in order ----
@@ -177,6 +178,10 @@ CASES = [
     ("the run may be a behavior that ends in another state than the worker's", [(X, "    &&& client_in(worlds.last()) == last\n", "")], "whole"),
     ("the claim forgets what an operation does", [
         (W, "    &&& forall|k: int| 0 <= k < h.len() ==> does(f, #[trigger] before(h, k), h[k].op, h[k].said, h[k].left)\n", "")], "whole"),
+    ("the claim forgets that a selection goes by a copy that was taken", [(W, "    &&& forall|k: int| 0 <= k < h.len() ==> went_by(#[trigger] h.take(k), h[k].op)\n", "")], "whole"),
+    ("the claim forgets which copy a selection goes by", [(W, "by < looked(h).len() && looked(h)[by as int] == shown }", "by < looked(h).len() }")], "whole"),
+    ("the looks in the log need not show the copies", [
+        (W, "    looks.len() == copies.len() && forall|i: int| 0 <= i < looks.len() ==> saw(#[trigger] looks[i], copies[i])\n", "    looks.len() == copies.len()\n")], "whole"),
     ("the claim forgets what a reply does", [
         (W, "sp::updates(f.names, t, at, sp::replied(f.names, hello, rtt, updated), u),", "true,")], "whole"),
     ("the claim forgets which servers may be chosen", [
@@ -226,7 +231,15 @@ CASES = [
         (V, "    fn increment_operation_count(&self);\n", "    fn increment_operation_count(&self);\n    fn is_full(&self) -> bool { false }\n")], "gate"),
     # ---- the model ----
     ("the model lets any claim be trusted", [(M + "elections.rs", "claim_of(hello) is Some && !stale(claim_of(hello)->0, s.newest)", "claim_of(hello) is Some")], "whole"),
-    ("the model lets a write go to any server", [(M + "elections.rs", "Event::Write { to } => s.is_set ==> s.primaries.contains_key(to),", "Event::Write { to } => true,")], "whole"),
+    ("the model lets a write go to any server", [(M + "elections.rs", "Event::Write { to, by } => by < s.looks.len() && (s.looks[by as int].is_set ==> s.looks[by as int].primaries.contains_key(to)),", "Event::Write { to, by } => by < s.looks.len(),")], "whole"),
+    ("the model lets a write go only to the primary held when it is sent", [
+        (M + "elections.rs", "Event::Write { to, by } => by < s.looks.len() && (s.looks[by as int].is_set ==> s.looks[by as int].primaries.contains_key(to)),", "Event::Write { to, by } => by < s.looks.len() && (s.is_set ==> s.primaries.contains_key(to)),")], "whole"),
+    ("the model lets a write go by no look", [
+        (M + "elections.rs", "Event::Write { to, by } => by < s.looks.len() && (s.looks", "Event::Write { to, by } => (s.looks")], "whole"),
+    ("a look of the model does not see the primaries", [(M + "elections.rs", "Look { is_set: s.is_set, primaries: s.primaries, heard", "Look { is_set: s.is_set, primaries: Map::empty(), heard")], "whole"),
+    ("a look of the model counts no claims", [(M + "elections.rs", "primaries: s.primaries, heard: s.trusted.len() }", "primaries: s.primaries, heard: 0 }")], "whole"),
+    ("the example of a late write has the write go to the later primary", [(M + "elections.rs", "run[6].writes[1].to == a &&", "run[6].writes[1].to == b &&")], "whole"),
+    ("assert(false) at the end of late_write", [(M + "elections.rs", "    assert(s6.trusted =~= seq![claim_of(ha)->0, claim_of(hb)->0]);\n", "    assert(s6.trusted =~= seq![claim_of(ha)->0, claim_of(hb)->0]);\n    assert(false);\n")], "whole"),
     ("the model lets the primary before stay one", [(M + "elections.rs", "primaries: Map::empty().insert(at, c).restrict(keeps)", "primaries: s.primaries.insert(at, c).restrict(keeps)")], "whole"),
     ("the model lets a member claim an election it did not win", [(M + "elections.rs", "Event::Answer { at, hello } => tells(ids, m, hello),", "Event::Answer { at, hello } => true,")], "whole"),
     ("the model lets a reply come from nowhere", [(M + "system.rs", "    &&& e matches Event::Hear { at, hello, .. } ==> w.net.contains(Msg::Hello { at, hello })\n", "")], "whole"),
@@ -251,15 +264,16 @@ CASES = [
     (f"assert(false) at the end of {name}", [(P + file, old, old + FALSE if after else FALSE + old)], None)
     for name, file, old, after in [
         ("run_client", "exec_bridge.rs", "    (w, Ghost(st))\n", False),
-        ("done", "exec_bridge.rs", "            let r = w.select_server(criteria.as_ref(), &servers, deprioritized.as_ref());\n", True),
+        ("done", "exec_bridge.rs", "            let r = w.select_server(&held[by], Ghost(by as nat), criteria.as_ref(), &servers, deprioritized.as_ref());\n", True),
         ("Worker::initialize", "worker.rs", "        if matches!(options.load_balanced, Some(true)) && options.hosts.len() > 0 {\n", False),
         ("Worker::update_server", "worker.rs", "        self.close(Ghost(was), Ghost(hello_op(was.host.names(), address@, hello, average_rtt, updated)));\n", True),
         ("Worker::mark_server_as_unknown", "worker.rs", "        self.close(Ghost(was), Ghost(Op::Failed { at, failure: error@ }));\n", True),
         ("Worker::start", "worker.rs", "        proof { assert(all.take(all.len() as int) =~= all); }\n", True),
         ("Worker::sync_hosts", "worker.rs", "        self.close(Ghost(was), Ghost(Op::Hosts { hosts: wanted }));\n", True),
         ("Worker::advance_cluster_time", "worker.rs", "        self.close(Ghost(was), Ghost(Op::ClusterTime { time: to@ }));\n", True),
+        ("Worker::observe_latest", "worker.rs", "        self.close(Ghost(was), Ghost(Op::Look));\n", True),
         ("Worker::select_server", "worker.rs", "        self.close(Ghost(was), Ghost(op));\n        r\n", False),
         ("TopologyDescription::update", "topology.rs", "        // Record any compatibility error.\n", False),
         ("attempt_to_select_server", "server_selection.rs", "    let ghost picked = in_window_servers@[selected as int];\n", True),
     ]
-] + ROUND_1 + ROUND_2 + ROUND_3 + ROUND_4
+] + ROUND_1 + ROUND_2 + ROUND_3 + ROUND_4 + COPIES

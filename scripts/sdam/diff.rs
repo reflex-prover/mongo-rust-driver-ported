@@ -376,7 +376,7 @@ fn message(s: &Step) -> UpdateMessage {
 }
 
 #[derive(Default)]
-struct Counts { steps: u64, selections: u64, nonempty: u64, random: u64, blames: u64, seen: BTreeMap<String, u64>, fixes: BTreeMap<&'static str, u64> }
+struct Counts { steps: u64, selections: u64, late: u64, behind: u64, nonempty: u64, random: u64, blames: u64, seen: BTreeMap<String, u64>, fixes: BTreeMap<&'static str, u64> }
 
 fn history(r: &mut Rng, n: &mut Counts) {
     let o = options(r);
@@ -390,6 +390,8 @@ fn history(r: &mut Rng, n: &mut Counts) {
         return;
     }
     let steady = r.one_in(2);
+    // the copies of the description that operations have taken and not used yet, the port's and the driver's, and how many steps ago
+    let mut held: Vec<(TopologyDescription, Upstream, u64)> = Vec::new();
     for _ in 0..r.below(16) + 4 {
         let s = step(r, steady);
         if let Step::Hello { now, .. } = &s { p.host.now.set(*now); }
@@ -427,17 +429,25 @@ fn history(r: &mut Rng, n: &mut Counts) {
         for s in d.servers.values() { *n.seen.entry(s.server_type.clone()).or_default() += 1; }
         if d.incompatible.is_some() { *n.seen.entry("incompatible".into()).or_default() += 1; }
 
-        select(r, n, &o, &mut p, &u);
+        // each operation takes its copy and chooses by it, now or some steps later, as `Client::select_server` may beside the worker
+        held.push((p.observe_latest(), u.clone(), n.steps));
+        while let Some(i) = (0..held.len()).find(|_| r.one_in(2)) {
+            let (copy, theirs, since) = held.swap_remove(i);
+            if since < n.steps { n.late += 1; }
+            if describe(&copy) != d { n.behind += 1; }
+            select(r, n, &o, &mut p, &copy, &theirs);
+        }
     }
 }
 
-fn select(r: &mut Rng, n: &mut Counts, o: &Options, p: &mut Worker<Surroundings>, u: &Upstream) {
+/// One attempt by the copy `d`. The port's worker may have gone on since; `u` is the driver's description as it was then.
+fn select(r: &mut Rng, n: &mut Counts, o: &Options, p: &mut Worker<Surroundings>, d: &TopologyDescription, u: &Upstream) {
+    assert_eq!(describe(d), u.describe(), "a copy changed");
     let c = selection(r);
     let avoid: Option<Vec<Address>> = some(r, 2, |r| (0..r.below(3)).map(|_| up::parse(&r.pick(&HOSTS)).unwrap()).collect());
     let theirs = avoid.as_ref().map(|v| v.iter().map(address).collect::<Vec<_>>());
     let (window, said) = u.select(&c, avoid.as_ref());
     let k = criteria(&c);
-    let d = &p.topology_description;
     let found = d.filter_servers_by_selection_criteria(&k, theirs.as_ref());
     let mine: BTreeSet<String> = d.retain_servers_within_latency_window(found, Ghost::assume_new()).iter().map(|s| name(&s.address)).collect();
     assert_eq!(mine, window, "{o:?}\n{c:?} {avoid:?}\n{:?}", describe(d));
@@ -446,7 +456,7 @@ fn select(r: &mut Rng, n: &mut Counts, o: &Options, p: &mut Worker<Surroundings>
     let counts: BTreeMap<String, u32> = pools.entries.iter().map(|(_, q)| (q.at.clone(), q.count.get())).collect();
     let usable = window.iter().filter(|a| counts.contains_key(*a)).count();
     let k = match &c { Criteria::Prefers { mode: 0, .. } if r.one_in(2) => None, _ => Some(&k) };
-    match p.select_server(k, &pools, theirs.as_ref()) {
+    match p.select_server(d, Ghost::assume_new(), k, &pools, theirs.as_ref()) {
         Err(SelectionError::Incompatible(e)) => assert_eq!(said, format!("Incompatible: {}", blame(&e))),
         Err(SelectionError::MaxStalenessTooSmall) => assert_eq!(said, "MaxStalenessTooSmall"),
         Ok(None) => assert!(said == "NoServer" && usable == 0),
@@ -495,9 +505,10 @@ fn main() {
     let mut n = Counts::default();
     // a history that the driver's own random choice of hosts ends early leaves the others as they are
     for i in 0..cases { history(&mut Rng::of(seed, i), &mut n); }
-    println!("{cases} histories: {} steps, {} selections, {} of them with a server, {} ended by a random choice of hosts, {} by the choice of the server to blame", n.steps, n.selections, n.nonempty, n.random, n.blames);
+    println!("{cases} histories: {} steps, {} selections, {} of them with a server, {} after more steps, {} by a copy that was no longer the description, {} ended by a random choice of hosts, {} by the choice of the server to blame", n.steps, n.selections, n.nonempty, n.late, n.behind, n.random, n.blames);
     println!("seen: {:?}", n.seen);
     println!("ended by a fix: {:?}", n.fixes);
+    assert!(n.behind > 0, "every copy was the newest");
     for f in ["F1", "F2", "F6", "F7"] { assert!(n.fixes.contains_key(f), "{f} never showed up"); }
     for t in ["Single", "ReplicaSetNoPrimary", "ReplicaSetWithPrimary", "Sharded", "LoadBalanced", "Unknown", "Standalone", "Mongos", "RSPrimary", "RSSecondary", "RSArbiter", "RSOther", "RSGhost", "LoadBalancer", "incompatible"] {
         assert!(n.seen.contains_key(t), "{t} never showed up");

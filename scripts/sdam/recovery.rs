@@ -1,6 +1,6 @@
 //! What the unmodified driver does with a failed check, an outdated reply, a server that comes back, and each finding of
 //! docs/ghost-log/sdam/findings.md. Nothing here uses the port.
-use mongodb::reflex_access::{parse, server_type, Address, Criteria, Description, Hello, Options, Step, Upstream};
+use mongodb::reflex_access::{parse, server_type, two_operations, Address, Criteria, Description, Hello, Options, Step, Upstream};
 use std::panic::catch_unwind;
 
 const PRIMARY: Criteria = Criteria::Prefers { mode: 0, tag_sets: None, max_staleness_millis: None, options: false };
@@ -72,6 +72,16 @@ fn incompatible() {
     assert_eq!(chosen(&u), ["tcp a 27017"]);
 }
 
+/// An operation goes by the copy of the description that it took. Meanwhile the client has heard of the primary of a later election, and
+/// another operation has been given that one. The first still gets the primary of the earlier election. No finding: the standard has it so.
+fn late_selection() {
+    let (a, b) = (at("127.0.0.1:1"), at("127.0.0.1:2"));
+    let hosts = "127.0.0.1:1,127.0.0.1:2";
+    let o = Options { hosts: vec![a.clone(), b.clone()], set_name: Some("rs".into()), heartbeat_millis: Some(3_600_000), ..Default::default() };
+    let given = two_operations(&o, (&a, &primary(hosts, id(1), 1)), (&b, &primary(hosts, id(2), 1)));
+    assert_eq!(given, ["tcp 127.0.0.1 2", "tcp 127.0.0.1 1"]);
+}
+
 // ---- findings
 
 /// A set of version 6.0: setVersion does not grow with elections (a reconfiguration can be rolled back). The driver keeps the old primary.
@@ -139,10 +149,11 @@ fn quiet<T>(f: impl FnOnce() -> T + std::panic::UnwindSafe) -> std::thread::Resu
 }
 
 fn main() {
-    let all: [(&str, fn()); 13] = [
+    let all: [(&str, fn()); 14] = [
         ("a check fails, and the server comes back", failed_check), ("a replaced primary comes back", old_primary_comes_back),
         ("a reply or an error older than the last", outdated_reply_or_error), ("a host name that does not parse", name_that_does_not_parse),
         ("a reply of a server that was removed", not_a_known_server), ("a server too old, then not", incompatible),
+        ("an operation that chooses by an older copy of the description", late_selection),
         ("F1", f1), ("F2", f2), ("F3", f3), ("F4", f4), ("F5", f5), ("F6", f6), ("F7", f7),
     ];
     for (name, f) in all { f(); println!("the driver, {}: {name}: as described", if cfg!(debug_assertions) { "debug" } else { "release" }); }

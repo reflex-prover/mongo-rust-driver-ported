@@ -229,9 +229,13 @@ pub proof fn starts(n: Names, o: Settings)
     assert(Map::<Addr, Claim>::empty().restrict(primaries(t).dom()) =~= Map::empty());
 }
 
-pub proof fn write_is_allowed(t: Topology, avoid: Set<Addr>, limits: Limits, a: Addr, c: Client)
-    requires shows(t, c), choices(t, avoid, for_write(), limits).contains(a),
-    ensures client_can(c, Event::Write { to: a }),
+/// The description `t` is what the look saw.
+pub open spec fn saw(l: Look, t: Topology) -> bool { l.is_set == is_set(t) && l.primaries == primaries(t) }
+
+/// `t` is the copy that the operation took when it looked.
+pub proof fn write_is_allowed(t: Topology, avoid: Set<Addr>, limits: Limits, a: Addr, c: Client, by: nat)
+    requires by < c.looks.len(), saw(c.looks[by as int], t), choices(t, avoid, for_write(), limits).contains(a),
+    ensures client_can(c, Event::Write { to: a, by }),
 {
     writes_go_to_the_primary(t, avoid, limits, a);
     if is_set(t) { assert(primaries(t).contains_key(a)); }

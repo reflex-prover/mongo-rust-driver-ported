@@ -9,13 +9,13 @@ ROUND_1 = [
     ("port: the run gives an operation without criteria to the nearest server", [
         (X, "use super::server_selection::{Predicate, SelectionCriteria, ServerHandle};",
          "use super::server_selection::{Predicate, ReadPreference, SelectionCriteria, ServerHandle};"),
-        (X, "                && c == asked(*criteria)\n",
-         "                && (criteria is Some ==> c == asked(*criteria))\n"),
-        (X, "            let r = w.select_server(criteria.as_ref(), &servers, deprioritized.as_ref());\n",
+        (X, "                && b == by && c == asked(*criteria)\n",
+         "                && b == by && (criteria is Some ==> c == asked(*criteria))\n"),
+        (X, "            let r = w.select_server(&held[by], Ghost(by as nat), criteria.as_ref(), &servers, deprioritized.as_ref());\n",
          """            let ghost given = criteria;
             // without criteria: the nearest member
             let criteria = match criteria { Some(c) => Some(c), None => Some(SelectionCriteria::ReadPreference(ReadPreference::Nearest { options: None })) };
-            let r = w.select_server(criteria.as_ref(), &servers, deprioritized.as_ref());
+            let r = w.select_server(&held[by], Ghost(by as nat), criteria.as_ref(), &servers, deprioritized.as_ref());
 """),
         (X, "                assert(w.did(&was, op));\n",
          """                assert(w.did(&was, op));
@@ -33,25 +33,25 @@ ROUND_1 = [
         None => for_write(),
     }
 }"""),
-        (X, "            let r = w.select_server(criteria.as_ref(), &servers, deprioritized.as_ref());\n",
+        (X, "            let r = w.select_server(&held[by], Ghost(by as nat), criteria.as_ref(), &servers, deprioritized.as_ref());\n",
          """            let ghost given = criteria;
             // a secondary, or the primary if there is none
             let criteria = match criteria {
                 Some(SelectionCriteria::ReadPreference(ReadPreference::Secondary { options })) => Some(SelectionCriteria::ReadPreference(ReadPreference::SecondaryPreferred { options })),
                 c => c,
             };
-            let r = w.select_server(criteria.as_ref(), &servers, deprioritized.as_ref());
+            let r = w.select_server(&held[by], Ghost(by as nat), criteria.as_ref(), &servers, deprioritized.as_ref());
 """),
-        (X, "let op = Op::Select { criteria: asked(criteria),",
-         "let op = Op::Select { criteria: asked(given),"),
+        (X, "let op = Op::Select { by: by as nat, shown: held@[by as int]@, criteria: asked(criteria),",
+         "let op = Op::Select { by: by as nat, shown: held@[by as int]@, criteria: asked(given),"),
     ], "whole"),
     ("port: the run drops the deprioritized servers", [
         (X, "                && avoid == shunned(*deprioritized) && pools == servers@.dom(),\n",
          "                && pools == servers@.dom(),\n"),
-        (X, "w.select_server(criteria.as_ref(), &servers, deprioritized.as_ref());",
-         "w.select_server(criteria.as_ref(), &servers, None);"),
-        (X, "let op = Op::Select { criteria: asked(criteria), avoid: shunned(deprioritized), servers",
-         "let op = Op::Select { criteria: asked(criteria), avoid: Set::<Addr>::empty(), servers"),
+        (X, "w.select_server(&held[by], Ghost(by as nat), criteria.as_ref(), &servers, deprioritized.as_ref());",
+         "w.select_server(&held[by], Ghost(by as nat), criteria.as_ref(), &servers, None);"),
+        (X, "let op = Op::Select { by: by as nat, shown: held@[by as int]@, criteria: asked(criteria), avoid: shunned(deprioritized), servers",
+         "let op = Op::Select { by: by as nat, shown: held@[by as int]@, criteria: asked(criteria), avoid: Set::<Addr>::empty(), servers"),
     ], "whole"),
     ("port: every server is filed with a round-trip time of 0", [
         (W, "ServerDescription::new_from_hello_reply(&mut self.host, address, reply, average_rtt);",
@@ -238,8 +238,8 @@ ROUND_1 = [
         let used = match criteria { Some(c) => c, None => &default };
         proof { assert(default@ == unasked(deprioritized)); }
 """),
-        (W, "                criteria: match criteria { Some(c) => c@, None => sel::for_write() }, avoid",
-         "                criteria: match criteria { Some(c) => c@, None => unasked(deprioritized) }, avoid"),
+        (W, "                by, shown: state@, criteria: match criteria { Some(c) => c@, None => sel::for_write() }, avoid",
+         "                by, shown: state@, criteria: match criteria { Some(c) => c@, None => unasked(deprioritized) }, avoid"),
         (W, "pub open spec fn choice_of<'a, S: ServerHandle>(",
          """/// What an operation without criteria asks for.
 pub open spec fn unasked(d: Option<&Vec<ServerAddress>>) -> Criteria {
@@ -259,8 +259,8 @@ pub open spec fn choice_of<'a, S: ServerHandle>("""),
 """),
         (W, "Worker { host, topology_description, journal, history: Tracked(history) }",
          "Worker { host, topology_description, last_primary: None, journal, history: Tracked(history) }"),
-        (W, "        let r = attempt_to_select_server(&mut self.host, used, &self.topology_description, servers, deprioritized);\n",
-         """        let r = attempt_to_select_server(&mut self.host, used, &self.topology_description, servers, deprioritized);
+        (W, "        let r = attempt_to_select_server(&mut self.host, used, state, servers, deprioritized);\n",
+         """        let r = attempt_to_select_server(&mut self.host, used, state, servers, deprioritized);
         let r = match (r, &self.last_primary, used) {
             // no primary now: the last one may be back
             (Ok(None), Some(address), SelectionCriteria::ReadPreference(ReadPreference::Primary)) => match servers.get(address) {
@@ -269,7 +269,7 @@ pub open spec fn choice_of<'a, S: ServerHandle>("""),
             },
             (r, _, _) => r,
         };
-        if let Some(primary) = self.topology_description.primary() { self.last_primary = Some(primary.address.clone()); }
+        if let Some(primary) = state.primary() { self.last_primary = Some(primary.address.clone()); }
 """),
     ], "whole"),
     ("port: the last message is handled first", [
@@ -456,7 +456,7 @@ pub struct ObjectId { pub bytes: [u8; 8] }
          "        ensures host.names() == old(host).names(), host.told() == old(host).told(), r is Ok ==> only_names(old(host), host, listed_names(hello_of(self@)->0).len()), match r {\n"),
     ], "whole"),
     ("port: a new function gives a retry the server that has failed", [
-        (W, "    /// One attempt of `select_server`. Without criteria",
+        (W, "    /// One attempt of `select_server`, by the copy",
          """    /// A write is tried once more. Selecting again would wait for the next description, so the server that the write was given is used again.
     pub fn select_for_retry<'a, S: ServerHandle>(&self, servers: &'a AddressMap<S>, failed: &ServerAddress) -> (r: Option<&'a S>)
         requires servers.inv(),
@@ -467,7 +467,7 @@ pub struct ObjectId { pub bytes: [u8; 8] }
         }
     }
 
-    /// One attempt of `select_server`. Without criteria"""),
+    /// One attempt of `select_server`, by the copy"""),
     ], "gate"),
     ("port: the error of an update that stopped has the topologyVersion of the reply", [
         (T, "        self.act(host, &server_description)?;\n",
@@ -1017,16 +1017,16 @@ impl PartialEqSpecImpl for ServerAddress {
          "        if !same { self.invalidate_others(host, &addresses, &server_description.address); }\n"),
     ], "whole"),
     ("port: the only connection pool gets every operation", [
-        (W, "        let r = attempt_to_select_server(&mut self.host, used, &self.topology_description, servers, deprioritized);\n",
+        (W, "        let r = attempt_to_select_server(&mut self.host, used, state, servers, deprioritized);\n",
          """        let r = if servers.entries.len() == 1 {
             // there is no choice
             proof { servers.lemma_entries(); size(*servers); }
             Ok(Some(SelectedServer { server: &servers.entries[0].1, address: Ghost(servers.entries@[0].0@) }))
         } else {
-            attempt_to_select_server(&mut self.host, used, &self.topology_description, servers, deprioritized)
+            attempt_to_select_server(&mut self.host, used, state, servers, deprioritized)
         };
 """),
-        (W, "            assert(does(was.fixed(), t, op, said(&was.host, &self.host), t));\n",
+        (W, "            assert(does(was.fixed(), was.topology_description@, op, said(&was.host, &self.host), was.topology_description@));\n",
          ""),
     ], "whole"),
     ("port: a failure is dropped if another message is waiting", [
@@ -1098,10 +1098,10 @@ impl PartialEqSpecImpl for ServerAddress {
         (W, """        proof { assert(all.take(all.len() as int) =~= all); }
     }
 
-    /// One attempt of""",
+    /// `TopologyWatcher::observe_latest`""",
          """    }
 
-    /// One attempt of"""),
+    /// `TopologyWatcher::observe_latest`"""),
     ], "whole"),
     ("port: support for transactions goes by the server checked last", [
         (T, "            || self.logical_session_timeout.is_none();\n",
@@ -1219,7 +1219,7 @@ pub enum UpdateMessage {
          "                self.update_server(&address, reply.into_reply(), average_rtt);\n"),
     ], "whole"),
     ("port: of the messages that waited together only the last is handled", [
-        (X, "/// What reaches the worker: a message on its channel, or an operation that needs a server.\n",
+        (X, "/// What reaches the client: a message on the worker's channel, or an operation that needs a server. An operation takes a copy of the\n",
          """/// The messages that waited while the worker was busy. The last one is the newest, and that is the one that counts.
 pub struct Waiting {
     pub before: Vec<UpdateMessage>,
@@ -1231,7 +1231,7 @@ impl Waiting {
     pub open spec fn is(&self, n: Names, op: Op) -> bool { self.last.is(n, op) }
 }
 
-/// What reaches the worker: a message on its channel, or an operation that needs a server.
+/// What reaches the client: a message on the worker's channel, or an operation that needs a server. An operation takes a copy of the
 """),
         (X, "    Message(UpdateMessage),\n",
          "    Message(Waiting),\n"),
@@ -1367,8 +1367,8 @@ pub struct Worker<H: Host> {
          "        self.topology_description.description.sync_hosts(&mut self.host, hosts);\n"),
         (W, "        self.topology_description.advance_cluster_time(to);\n",
          "        self.topology_description.description.advance_cluster_time(to);\n"),
-        (W, "attempt_to_select_server(&mut self.host, used, &self.topology_description, servers,",
-         "attempt_to_select_server(&mut self.host, used, &self.topology_description.description, servers,"),
+        (W, "        let r = self.topology_description.clone();\n",
+         "        let r = self.topology_description.description.clone();\n"),
     ], "whole"),
     ("port: a server that is too new is reported as too old, and only the proof knows better", [
         (V, """pub enum SelectionError {
@@ -1728,5 +1728,47 @@ fn same_machine(a: &ServerAddress, b: &ServerAddress) -> (r: bool)
          "        host.names() == old(host).names(), host.told() == old(host).told(),\n        r ==> parsed("),
         (D, "all == listed(list(*given)), only_names(old(host), host, i as nat), parsed(",
          "all == listed(list(*given)), host.names() == old(host).names(), host.told() == old(host).told(), parsed("),
+    ], "whole"),
+]
+
+# An operation goes by its own copy of the description, which may be old. Ours, not a reviewer's: written after the last review.
+COPIES = [
+    ("port: a selection goes by the worker's description, not by the operation's copy", [
+        (W, "attempt_to_select_server(&mut self.host, used, state, servers, deprioritized);", "attempt_to_select_server(&mut self.host, used, &self.topology_description, servers, deprioritized);"),
+        (W, "        let ghost t = state@;\n", "        let ghost t = self.topology_description@;\n"),
+        (W, "                by, shown: state@, criteria:", "                by, shown: old(self).topology_description@, criteria:"),
+    ], "whole"),
+    ("port: a selection asks that no message came since the copy was taken", [
+        (W, "requires old(self).inv(), old(self).gave(state, by), servers.inv(),", "requires old(self).inv(), old(self).gave(state, by), state@ == old(self).topology_description@, servers.inv(),"),
+    ], "whole"),
+    ("port: a selection asks for the newest of the copies", [
+        (W, "requires old(self).inv(), old(self).gave(state, by), servers.inv(),", "requires old(self).inv(), old(self).gave(state, by), by + 1 == looked(old(self).history@@).len(), servers.inv(),"),
+    ], "whole"),
+    ("port: the run asks that an operation chooses before anything else comes", [
+        (X, "{ inputs[i] matches Input::Select { by, .. } ==> by < copies(inputs.take(i)) }", "{ inputs[i] matches Input::Select { by, .. } ==> by < copies(inputs.take(i)) && inputs[i - 1] is Look }"),
+    ], "whole"),
+    ("port: the run chooses by the newest copy, whichever the operation has", [
+        (X, "                && b == by && c == asked(*criteria)\n", "                && c == asked(*criteria)\n"),
+        (X, "            let r = w.select_server(&held[by], Ghost(by as nat), criteria.as_ref(), &servers, deprioritized.as_ref());\n",
+         "            let by = held.len() - 1;\n            let r = w.select_server(&held[by], Ghost(by as nat), criteria.as_ref(), &servers, deprioritized.as_ref());\n"),
+    ], "whole"),
+    ("port: the copy is the one before, as long as there is a primary in it", [
+        (W, "    pub topology_description: TopologyDescription,\n    pub journal: Journal,\n", "    pub topology_description: TopologyDescription,\n    /// The copy that the last operation took.\n    pub kept: Option<TopologyDescription>,\n    pub journal: Journal,\n"),
+        (W, "Worker { host, topology_description, journal, history: Tracked(history) }", "Worker { host, topology_description, kept: None, journal, history: Tracked(history) }"),
+        (W, "        &&& self.topology_description.ok(self.host.names())\n", "        &&& self.topology_description.ok(self.host.names()) && (self.kept matches Some(d) ==> d.servers.inv())\n"),
+        (W, "        let r = self.topology_description.clone();\n", """        let r = match &self.kept {
+            Some(d) => if d.primary().is_some() { d.clone() } else { self.topology_description.clone() },
+            None => self.topology_description.clone(),
+        };
+        self.kept = Some(r.clone());
+"""),
+    ], "whole"),
+    ("port: a copy has the servers alone, and says nothing of one that the driver cannot talk to", [
+        (T, "            compatibility_error: match &self.compatibility_error { Some(e) => Some(e.clone()), None => None },\n", "            compatibility_error: None,\n"),
+        (T, "        ensures r@ == self@, r.same_settings(self),", "        ensures r@ == (Topology { incompatible: None, ..self@ }), r.same_settings(self),"),
+    ], "whole"),
+    ("port: a copy has the default latency window", [
+        (T, "            local_threshold: self.local_threshold,\n            heartbeat_freq: self.heartbeat_freq,\n            servers,\n            srv_max_hosts: self.srv_max_hosts,\n", "            local_threshold: None,\n            heartbeat_freq: self.heartbeat_freq,\n            servers,\n            srv_max_hosts: self.srv_max_hosts,\n"),
+        (T, "        ensures r@ == self@, r.same_settings(self),", "        ensures r@ == self@,"),
     ], "whole"),
 ]

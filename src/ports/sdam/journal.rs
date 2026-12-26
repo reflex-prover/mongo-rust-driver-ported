@@ -96,9 +96,9 @@ impl Journal {
         ensures self.did(*old(self), e),
     { self.record_action(Ghost(e)); }
 
-    /// Something happened inside the driver. Nothing crosses.
+    /// Something happened inside the driver, or an operation looked. Nothing crosses.
     pub(super) fn note(&mut self, Ghost(e): Ghost<Event>)
-        requires old(self).inv(), client_can(old(self).state(), e), e is Forget,
+        requires old(self).inv(), client_can(old(self).state(), e), e is Forget || e is Look,
         ensures self.did(*old(self), e), self.received@@ == old(self).received@@, self.sent@@ == old(self).sent@@,
     {
         self.record_action(Ghost(e));

@@ -1,6 +1,8 @@
 //! The model. Members of a replica set win elections, one term after another, and answer `hello` with the electionId of the
 //! election they won and the version of their configuration. Replies may arrive late, twice or never. The client remembers the
-//! newest (electionId, setVersion) it trusted, holds at most one server to be the primary, and sends writes only there.
+//! newest (electionId, setVersion) it trusted, and holds at most one server to be the primary. An operation looks at what the client
+//! believes, and is sent later, by what it saw then: a write only to the server that was held to be the primary. Meanwhile the client
+//! may have heard more, and other operations may have looked and been sent.
 //! Source: SDAM, "Using electionId and setVersion to detect stale primaries".
 use vstd::prelude::*;
 use super::hello::*;
@@ -66,9 +68,18 @@ pub open spec fn claim_of(h: Hello) -> Option<Claim> {
 
 // ---- the client ----
 
-/// A write that was sent to `to`, held to be the primary by its claim. `heard`: how many claims had been trusted before.
+/// What an operation saw when it looked: whether the deployment was known to be a replica set, and the servers held to be the primary.
+/// `heard`: how many claims had been trusted before.
+pub struct Look {
+    pub is_set: bool,
+    pub primaries: Map<Addr, Claim>,
+    pub heard: nat,
+}
+
+/// A write that was sent to `to`, by the look number `by`. That look held `to` to be the primary, by `claim`, and had `heard` claims before it.
 pub struct Write {
     pub to: Addr,
+    pub by: nat,
     pub claim: Claim,
     pub heard: nat,
 }
@@ -82,14 +93,16 @@ pub struct Client {
     pub primaries: Map<Addr, Claim>,
     /// Every claim that was trusted, in order.
     pub trusted: Seq<Claim>,
-    /// The writes to the replica set, in order.
+    /// Every look of an operation, in order.
+    pub looks: Seq<Look>,
+    /// The writes to the replica set, in the order in which they were sent.
     pub writes: Seq<Write>,
 }
 
 pub open spec fn nothing() -> Tuple { Tuple { election: None, version: None } }
 
 pub open spec fn client_start() -> Client {
-    Client { is_set: false, newest: nothing(), primaries: Map::empty(), trusted: Seq::empty(), writes: Seq::empty() }
+    Client { is_set: false, newest: nothing(), primaries: Map::empty(), trusted: Seq::empty(), looks: Seq::empty(), writes: Seq::empty() }
 }
 
 // ---- a member ----
@@ -113,8 +126,10 @@ pub enum Event {
     Hear { at: Addr, hello: Hello, trusts: bool, keeps: Set<Addr>, is_set: bool },
     /// The client learns something else: a check failed, or the list of servers changed.
     Forget { keeps: Set<Addr>, is_set: bool },
-    /// The client sends a write.
-    Write { to: Addr },
+    /// An operation looks at what the client believes, to choose a server by it.
+    Look,
+    /// The client sends a write, by what the look number `by` saw. Anything may have happened since.
+    Write { to: Addr, by: nat },
     /// The client sends a read. Reads are not restricted.
     Read { to: Addr },
     /// A member wins an election, in a term after every election it won before.
@@ -143,11 +158,15 @@ pub open spec fn client_can(s: Client, e: Event) -> bool {
             &&& trusts ==> is_set && claim_of(hello) is Some && !stale(claim_of(hello)->0, s.newest)
         },
         Event::Forget { keeps, is_set } => s.is_set ==> is_set,
-        Event::Write { to } => s.is_set ==> s.primaries.contains_key(to),
+        Event::Look => true,
+        Event::Write { to, by } => by < s.looks.len() && (s.looks[by as int].is_set ==> s.looks[by as int].primaries.contains_key(to)),
         Event::Read { to } => true,
         _ => false,
     }
 }
+
+/// What there is to see now.
+pub open spec fn look_of(s: Client) -> Look { Look { is_set: s.is_set, primaries: s.primaries, heard: s.trusted.len() } }
 
 pub open spec fn client_after(s: Client, e: Event) -> Client {
     match e {
@@ -159,16 +178,18 @@ pub open spec fn client_after(s: Client, e: Event) -> Client {
             Client { is_set, primaries: s.primaries.restrict(keeps), ..s }
         },
         Event::Forget { keeps, is_set } => Client { is_set, primaries: s.primaries.restrict(keeps), ..s },
-        Event::Write { to } => if s.is_set {
-            Client { writes: s.writes.push(Write { to, claim: s.primaries[to], heard: s.trusted.len() }), ..s }
-        } else { s },
+        Event::Look => Client { looks: s.looks.push(look_of(s)), ..s },
+        Event::Write { to, by } => {
+            let l = s.looks[by as int];
+            if l.is_set { Client { writes: s.writes.push(Write { to, by, claim: l.primaries[to], heard: l.heard }), ..s } } else { s }
+        },
         _ => s,
     }
 }
 
 pub open spec fn client_sends(e: Event) -> Seq<Msg> {
     match e {
-        Event::Write { to } => seq![Msg::Write { to }],
+        Event::Write { to, by } => seq![Msg::Write { to }],
         Event::Read { to } => seq![Msg::Read { to }],
         _ => seq![],
     }
@@ -231,8 +252,28 @@ pub open spec fn holds(s: Client) -> bool {
     &&& in_order(s.trusted)
     &&& forall|a: Addr| #[trigger] s.primaries.contains_key(a) ==> s.is_set && s.trusted.len() > 0 && s.primaries[a] == s.trusted.last()
     &&& forall|a: Addr, b: Addr| #[trigger] s.primaries.contains_key(a) && #[trigger] s.primaries.contains_key(b) ==> a == b
-    &&& forall|i: int| 0 <= i < s.writes.len() ==> 0 < (#[trigger] s.writes[i]).heard <= s.trusted.len() && s.writes[i].claim == s.trusted[s.writes[i].heard - 1]
-    &&& forall|i: int, j: int| 0 <= i <= j < s.writes.len() ==> (#[trigger] s.writes[i]).heard <= (#[trigger] s.writes[j]).heard
+    &&& forall|i: int| 0 <= i < s.looks.len() ==> look_ok(s, #[trigger] s.looks[i])
+    &&& forall|i: int| 0 <= i < s.writes.len() ==> #[trigger] by_look(s, i)
+    &&& looks_in_order(s)
+}
+
+/// What a look saw was so when it looked.
+pub open spec fn look_ok(s: Client, l: Look) -> bool {
+    &&& l.heard <= s.trusted.len()
+    &&& forall|a: Addr| #[trigger] l.primaries.contains_key(a) ==> l.is_set && l.heard > 0 && l.primaries[a] == s.trusted[l.heard - 1]
+}
+
+/// Write `i` went to a server that its look held to be the primary, by the last claim that had been trusted then.
+pub open spec fn by_look(s: Client, i: int) -> bool {
+    let w = s.writes[i];
+    let l = s.looks[w.by as int];
+    &&& w.by < s.looks.len() && l.is_set && l.primaries.contains_key(w.to) && w.claim == l.primaries[w.to] && w.heard == l.heard
+    &&& 0 < w.heard <= s.trusted.len() && w.claim == s.trusted[w.heard - 1]
+}
+
+/// A later look had heard at least as much.
+pub open spec fn looks_in_order(s: Client) -> bool {
+    forall|i: int, j: int| 0 <= i <= j < s.looks.len() ==> (#[trigger] s.looks[i]).heard <= (#[trigger] s.looks[j]).heard
 }
 
 /// Clause 1: one step. The newest tuple does not go down, in the order of the primary that changed it.
@@ -253,8 +294,9 @@ pub open spec fn no_stale_primary(s: Client) -> bool {
     }
 }
 
-/// Clause 3: a write went to the server held to be the primary by the last claim trusted, and none that had been trusted before was
-/// newer. The order is the one all of them share; in a mixed set there is none.
+/// Clause 3: a write went to the server held to be the primary when its operation looked, by the last claim trusted until then, and none
+/// that had been trusted until then was newer. The order is the one all of them share; in a mixed set there is none. Of a claim trusted
+/// between the look and the write this says nothing: the write may then go to an older election's primary.
 pub open spec fn no_older_write(s: Client) -> bool {
     forall|i: int, k: int| 0 <= i < s.writes.len() && 0 <= k < (#[trigger] s.writes[i]).heard ==> {
         let w = s.writes[i];
@@ -264,7 +306,10 @@ pub open spec fn no_older_write(s: Client) -> bool {
     }
 }
 
-pub open spec fn client_safe(s: Client) -> bool { no_stale_primary(s) && no_older_write(s) }
+/// Every write went by a look, to the server that was held to be the primary then.
+pub open spec fn writes_by_looks(s: Client) -> bool { looks_in_order(s) && forall|i: int| 0 <= i < s.writes.len() ==> #[trigger] by_look(s, i) }
+
+pub open spec fn client_safe(s: Client) -> bool { no_stale_primary(s) && no_older_write(s) && writes_by_looks(s) }
 
 pub proof fn holds_at_start()
     ensures holds(client_start()),
@@ -291,6 +336,12 @@ pub proof fn holds_step(s: Client, e: Event)
             assert(t.trusted.drop_last() =~= s.trusted);
             assert(s.trusted.is_prefix_of(t.trusted));
         }
+    }
+    assert forall|i: int| 0 <= i < t.looks.len() implies look_ok(t, #[trigger] t.looks[i]) by {
+        if i < s.looks.len() { assert(look_ok(s, s.looks[i])); }
+    }
+    assert forall|i: int| 0 <= i < t.writes.len() implies #[trigger] by_look(t, i) by {
+        if i < s.writes.len() { assert(by_look(s, i)); } else { assert(look_ok(s, s.looks[t.writes[i].by as int])); }
     }
 }
 
@@ -370,6 +421,7 @@ pub proof fn holds_is_safe(s: Client)
         &&& all_before(before) ==> !below(false, w.claim.tuple, s.trusted[k].tuple)
     }) by {
         let w = s.writes[i];
+        assert(by_look(s, i));
         let cs = s.trusted.take(w.heard as int);
         if all_modern(cs) || all_before(cs) {
             in_order_before(s.trusted, w.heard as int);
@@ -380,6 +432,54 @@ pub proof fn holds_is_safe(s: Client)
             assert(cs[cs.len() - 1] == cs.last());
         }
     }
+}
+
+/// What clause 3 leaves open, as a run. An operation looks while A is held to be the primary. The client then trusts B, the primary of a
+/// later election, and another operation looks and writes to B. After that the first one writes, by what it saw: to A. All servers are from
+/// 6.0 on, every reply was true when it was given, and the client has done nothing that it may not.
+pub proof fn late_write(a: Addr, b: Addr, ha: Hello, hb: Hello, all: Set<Addr>) -> (run: Seq<Client>)
+    requires
+        a != b, all.contains(a), all.contains(b), claim_of(ha) is Some, claim_of(hb) is Some, claim_of(ha)->0.modern, claim_of(hb)->0.modern,
+        older_election(claim_of(ha)->0.tuple.election, claim_of(hb)->0.tuple.election),
+    ensures ({
+        let events = late_events(a, b, ha, hb, all);
+        &&& run.len() == 7 && run[0] == client_start()
+        &&& forall|k: int| 0 <= k < 6 ==> client_can(#[trigger] run[k], events[k]) && run[k + 1] == client_after(run[k], events[k])
+        &&& run[6].trusted == seq![claim_of(ha)->0, claim_of(hb)->0]
+        // first the write to B, then the one to A, whose operation had heard of A only
+        &&& run[6].writes.len() == 2 && run[6].writes[0].to == b && run[6].writes[1].to == a && run[6].writes[1].heard == 1
+        &&& client_safe(run[6])
+    }),
+{
+    let events = late_events(a, b, ha, hb, all);
+    let s1 = client_after(client_start(), events[0]);
+    let s2 = client_after(s1, events[1]);
+    let s3 = client_after(s2, events[2]);
+    let s4 = client_after(s3, events[3]);
+    let s5 = client_after(s4, events[4]);
+    let s6 = client_after(s5, events[5]);
+    holds_at_start();
+    holds_step(client_start(), events[0]);
+    assert(s1.primaries.contains_key(a));
+    holds_step(s1, events[1]);
+    assert(s2.looks[0].primaries == s1.primaries);
+    holds_step(s2, events[2]);
+    assert(s3.primaries.contains_key(b));
+    holds_step(s3, events[3]);
+    assert(s4.looks[1].primaries == s3.primaries && s4.looks[0] == s2.looks[0]);
+    holds_step(s4, events[4]);
+    holds_step(s5, events[5]);
+    holds_is_safe(s6);
+    assert(s6.trusted =~= seq![claim_of(ha)->0, claim_of(hb)->0]);
+    seq![client_start(), s1, s2, s3, s4, s5, s6]
+}
+
+pub open spec fn late_events(a: Addr, b: Addr, ha: Hello, hb: Hello, all: Set<Addr>) -> Seq<Event> {
+    seq![
+        Event::Hear { at: a, hello: ha, trusts: true, keeps: all, is_set: true }, Event::Look,
+        Event::Hear { at: b, hello: hb, trusts: true, keeps: all, is_set: true }, Event::Look, Event::Write { to: b, by: 1 },
+        Event::Write { to: a, by: 0 },
+    ]
 }
 
 } // verus!

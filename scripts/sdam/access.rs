@@ -17,6 +17,7 @@ use super::{
         topology::{server_selection::attempt_to_select_server, TopologyDescription},
     },
     ServerInfo,
+    Topology,
 };
 
 #[derive(Clone, Debug, PartialEq)]
@@ -218,16 +219,48 @@ pub fn server_type(h: &Hello) -> String { reply(&Address::Unix("x".into()), h).c
 #[derive(Clone)]
 pub struct Upstream(TopologyDescription);
 
+fn client_options(o: &Options) -> ClientOptions {
+    let mut options = ClientOptions::default();
+    options.hosts = o.hosts.iter().map(to).collect();
+    options.direct_connection = o.direct;
+    options.load_balanced = o.balanced;
+    options.repl_set_name = o.set_name.clone();
+    options.local_threshold = o.threshold_millis.map(Duration::from_millis);
+    options.heartbeat_freq = o.heartbeat_millis.map(Duration::from_millis);
+    options.srv_max_hosts = o.max_hosts;
+    options
+}
+
+/// Two operations that ask for the primary, on the driver's own `Topology`: its worker, its channel and its pools. The first takes its copy
+/// of the state after the reply `old`, the second after the reply `new`, each as `Client::select_server` does. Then the second chooses its
+/// server, and after it the first. The servers they got, in this order. (Nobody is at the addresses: once each monitor has found that out,
+/// it waits for the heartbeat interval, which has to be long.)
+pub fn two_operations(o: &Options, old: (&Address, &Hello), new: (&Address, &Hello)) -> [String; 2] {
+    let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+    runtime.block_on(tokio::time::timeout(Duration::from_secs(60), async {
+        let topology = Topology::new(client_options(o)).unwrap();
+        let look = || topology.watcher().clone().observe_latest();
+        while look().description.servers.len() < o.hosts.len() || look().description.servers.values().any(|s| s.reply.is_ok()) {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        let heard = |(at, hello): (&Address, &Hello)| ServerDescription::new_from_hello_reply(to(at), reply(at, hello), Duration::from_millis(1));
+        assert!(topology.updater().update(heard(old)).await);
+        let first = look();
+        assert!(topology.updater().update(heard(new)).await);
+        let second = look();
+        let given = [second, first].map(|state| {
+            let criteria = SelectionCriteria::ReadPreference(ReadPreference::Primary);
+            let server = attempt_to_select_server(&criteria, &state.description, &state.servers(), None).unwrap().expect("a server");
+            address_name(&from(&server.address))
+        });
+        topology.shutdown().await;
+        given
+    })).expect("in time")
+}
+
 impl Upstream {
     pub fn new(o: &Options) -> Self {
-        let mut options = ClientOptions::default();
-        options.hosts = o.hosts.iter().map(to).collect();
-        options.direct_connection = o.direct;
-        options.load_balanced = o.balanced;
-        options.repl_set_name = o.set_name.clone();
-        options.local_threshold = o.threshold_millis.map(Duration::from_millis);
-        options.heartbeat_freq = o.heartbeat_millis.map(Duration::from_millis);
-        options.srv_max_hosts = o.max_hosts;
+        let options = client_options(o);
         let mut d = TopologyDescription::default();
         d.initialize(&options);
         // what `TopologyWorker::initialize` does next

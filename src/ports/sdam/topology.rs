@@ -186,6 +186,61 @@ impl TopologyDescription {
         r
     }
 
+    /// `clone`.
+    // [port, T6]
+    pub fn clone(&self) -> (r: Self)
+        requires self.servers.inv(),
+        ensures r@ == self@, r.same_settings(self), forall|n: Names| #[trigger] self.ok(n) ==> r.ok(n), self.filed() ==> r.filed(), r.servers.inv(),
+    {
+        let mut entries: Vec<(ServerAddress, ServerDescription)> = Vec::new();
+        let mut i: usize = 0;
+        while i < self.servers.entries.len()
+            invariant
+                i <= self.servers.entries@.len(), entries@.len() == i,
+                forall|j: int| 0 <= j < i ==> (#[trigger] entries@[j]).0@ == self.servers.entries@[j].0@ && entries@[j].1@ == self.servers.entries@[j].1@
+                    && entries@[j].1.address@ == self.servers.entries@[j].1.address@,
+            decreases self.servers.entries@.len() - i,
+        {
+            let entry = &self.servers.entries[i];
+            entries.push((entry.0.clone(), entry.1.clone()));
+            i += 1;
+        }
+        let servers = AddressMap { entries };
+        proof {
+            assert(servers.inv()) by {
+                assert forall|j: int, k: int| 0 <= j < i && 0 <= k < i && (#[trigger] servers.entries@[j]).0@ == (#[trigger] servers.entries@[k]).0@ implies j == k by {
+                    assert(self.servers.entries@[j].0@ == self.servers.entries@[k].0@);
+                }
+            }
+            self.servers.lemma_entries();
+            servers.lemma_entries();
+            assert forall|a: Addr| #[trigger] servers@.contains_key(a) <==> self.servers@.contains_key(a) by {
+                if servers@.contains_key(a) { let j = choose|j: int| 0 <= j < servers.entries@.len() && (#[trigger] servers.entries@[j]).0@ == a; assert(self.servers.entries@[j].0@ == a); }
+                if self.servers@.contains_key(a) { let j = choose|j: int| 0 <= j < i && (#[trigger] self.servers.entries@[j]).0@ == a; assert(servers.entries@[j].0@ == a); }
+            }
+            assert forall|a: Addr| #[trigger] servers@.contains_key(a) implies servers@[a]@ == self.servers@[a]@ && servers@[a].address@ == self.servers@[a].address@ by {
+                let j = choose|j: int| 0 <= j < servers.entries@.len() && (#[trigger] servers.entries@[j]).0@ == a;
+                assert(self.servers.entries@[j].0@ == a);
+            }
+            assert(views(servers@) =~= views(self.servers@));
+        }
+        TopologyDescription {
+            single_seed: self.single_seed,
+            topology_type: self.topology_type,
+            set_name: clone_text(&self.set_name),
+            max_set_version: self.max_set_version,
+            max_election_id: self.max_election_id,
+            compatibility_error: match &self.compatibility_error { Some(e) => Some(e.clone()), None => None },
+            logical_session_timeout: self.logical_session_timeout,
+            transaction_support_status: self.transaction_support_status,
+            cluster_time: match &self.cluster_time { Some(t) => Some(t.clone()), None => None },
+            local_threshold: self.local_threshold,
+            heartbeat_freq: self.heartbeat_freq,
+            servers,
+            srv_max_hosts: self.srv_max_hosts,
+        }
+    }
+
     // [port, T1]
     pub fn is_replica_set(&self) -> (r: bool)
         ensures r == (self@.topology_type is ReplicaSetWithPrimary || self@.topology_type is ReplicaSetNoPrimary),
