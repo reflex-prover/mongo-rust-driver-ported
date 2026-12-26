@@ -3,6 +3,9 @@
 # with overflow checks and without. The Verus port has no part in it.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
+# diff.sh and recovery.sh build the same copy of the driver, from different commits: one at a time
+exec 9> third_party/.mongo-access.in-use
+flock 9
 scripts/fetch_sdam.sh
 export CARGO_TARGET_DIR=${CARGO_TARGET_DIR:-$PWD/scripts/sdam/target}
 for from in mongo mongo-head; do

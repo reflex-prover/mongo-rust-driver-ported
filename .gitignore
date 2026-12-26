@@ -3,6 +3,7 @@ third_party/mongo/
 third_party/mongo-head/
 # scripts/sdam/upstream.sh
 third_party/mongo-access/
+third_party/.mongo-access.in-use
 third_party/specifications/
 # cargo output of the differential test and the recovery witnesses
 scripts/sdam/target/

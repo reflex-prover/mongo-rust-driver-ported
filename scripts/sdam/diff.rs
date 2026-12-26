@@ -23,6 +23,13 @@ use port::worker::{UpdateMessage, Worker};
 
 struct Rng(u64);
 impl Rng {
+    /// Well mixed from two numbers (splitmix64).
+    fn of(seed: u64, i: u64) -> Rng {
+        let mut z = seed.wrapping_add(i.wrapping_add(1).wrapping_mul(0x9E3779B97F4A7C15));
+        z = (z ^ (z >> 30)).wrapping_mul(0xBF58476D1CE4E5B9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94D049BB133111EB);
+        Rng((z ^ (z >> 31)) | 1)
+    }
     fn next(&mut self) -> u64 {
         self.0 ^= self.0 << 13;
         self.0 ^= self.0 >> 7;
@@ -461,12 +468,13 @@ fn host_contract(r: &mut Rng) {
 fn number(name: &str, default: u64) -> u64 { std::env::var(name).ok().map_or(default, |s| s.parse().unwrap()) }
 
 fn main() {
-    let mut r = Rng(number("SDAM_SEED", 1).wrapping_mul(0x9E3779B97F4A7C15) | 1);
-    host_contract(&mut r);
+    let seed = number("SDAM_SEED", 1);
+    host_contract(&mut Rng::of(seed, u64::MAX - 1));
     spec_tests::run();
     let cases = number("SDAM_CASES", 20_000);
     let mut n = Counts::default();
-    for _ in 0..cases { history(&mut r, &mut n); }
+    // a history that the driver's own random choice of hosts ends early leaves the others as they are
+    for i in 0..cases { history(&mut Rng::of(seed, i), &mut n); }
     println!("{cases} histories: {} steps, {} selections, {} of them with a server, {} ended by a random choice of hosts", n.steps, n.selections, n.nonempty, n.random);
     println!("seen: {:?}", n.seen);
     println!("ended by a fix: {:?}", n.fixes);

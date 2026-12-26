@@ -2,6 +2,9 @@
 set -euo pipefail
 source "$(dirname "$0")/reflex.sh"
 cd "$CASE"
+# diff.sh and recovery.sh build the same copy of the driver, from different commits: one at a time
+exec 9> third_party/.mongo-access.in-use
+flock 9
 scripts/fetch_sdam.sh
 scripts/sdam/upstream.sh
 : "${VERUS_BIN:?Set VERUS_BIN to the Verus release binary}"
