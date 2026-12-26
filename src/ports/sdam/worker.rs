@@ -168,6 +168,7 @@ impl<H: Host> Worker<H> {
     }
 
     /// The end of every operation: the action it is, and the operation itself, are recorded.
+    // [port, T8]
     fn close(&mut self, Ghost(was): Ghost<Self>, Ghost(op): Ghost<Op>)
         requires
             was.inv(), old(self).host == was.host, old(self).fixed() == was.fixed(), old(self).journal == was.journal, old(self).history == was.history,
@@ -190,7 +191,8 @@ impl<H: Host> Worker<H> {
     }
 
     /// `initialize`.
-    pub fn start(host: H, options: &ClientOptions, Ghost(c): Ghost<Consts>) -> (r: Self)
+    // [port, T4] [port, T7]
+    pub fn initialize(host: H, options: &ClientOptions, Ghost(c): Ghost<Consts>) -> (r: Self)
         ensures
             r.inv(), r.host == host, r.journal.consts() == c,
             r.history@@.len() >= 1, r.history@@[0].0 == (Op::Start { settings: options@ }), r.history@@.len() <= 2,
@@ -226,7 +228,8 @@ impl<H: Host> Worker<H> {
     }
 
     /// `update_server` with the description that a monitor makes of a reply.
-    pub fn server_update(&mut self, address: &ServerAddress, reply: HelloReply, average_rtt: Duration)
+    // [port, T4] [port, T6] [port, T7]
+    pub fn update_server(&mut self, address: &ServerAddress, reply: HelloReply, average_rtt: Duration)
         requires old(self).inv(),
         ensures exists|updated: int| self.did(old(self), #[trigger] hello_op(old(self).host.names(), address@, reply@, average_rtt, updated)),
     {
@@ -241,6 +244,7 @@ impl<H: Host> Worker<H> {
     }
 
     /// `mark_server_as_unknown`.
+    // [port, T4] [port, T7]
     pub fn mark_server_as_unknown(&mut self, address: &ServerAddress, error: Error)
         requires old(self).inv(),
         ensures self.did(old(self), Op::Failed { at: lowered(old(self).host.names(), address@), failure: error@ }),
@@ -254,6 +258,7 @@ impl<H: Host> Worker<H> {
     }
 
     /// `sync_hosts`.
+    // [port, T7]
     pub fn sync_hosts(&mut self, hosts: Vec<ServerAddress>)
         requires old(self).inv(), UpdateMessage::SyncHosts(hosts).ok(old(self).host.names()),
         ensures self.did(old(self), Op::Hosts { hosts: addrs(hosts@) }),
@@ -266,6 +271,7 @@ impl<H: Host> Worker<H> {
     }
 
     /// `advance_cluster_time`.
+    // [port, T7]
     pub fn advance_cluster_time(&mut self, to: &ClusterTime)
         requires old(self).inv(),
         ensures self.did(old(self), Op::ClusterTime { time: to@ }),
@@ -277,6 +283,7 @@ impl<H: Host> Worker<H> {
     }
 
     /// The body of the loop in `start`: one message.
+    // [port, T6] [port, T7]
     pub fn handle(&mut self, message: UpdateMessage)
         requires old(self).inv(), message.ok(old(self).host.names()),
         ensures exists|op: Op| #[trigger] message.is(old(self).host.names(), op) && self.did(old(self), op),
@@ -293,7 +300,7 @@ impl<H: Host> Worker<H> {
                 proof { assert(m.is(n, Op::Hosts { hosts: addrs(hosts@) })); }
             }
             UpdateMessage::ServerUpdate { address, reply, average_rtt } => {
-                self.server_update(&address, reply, average_rtt);
+                self.update_server(&address, reply, average_rtt);
                 proof {
                     let updated = choose|updated: int| self.did(old(self), #[trigger] hello_op(n, address@, reply@, average_rtt, updated));
                     assert(m.is(n, hello_op(n, address@, reply@, average_rtt, updated)));
@@ -307,7 +314,8 @@ impl<H: Host> Worker<H> {
     }
 
     /// The loop in `start`, over the messages that arrive: each is handled, in order, and none is dropped.
-    pub fn run(&mut self, messages: Vec<UpdateMessage>)
+    // [port, T1] [port, T7]
+    pub fn start(&mut self, messages: Vec<UpdateMessage>)
         requires old(self).inv(), forall|i: int| 0 <= i < messages@.len() ==> (#[trigger] messages@[i]).ok(old(self).host.names()),
         ensures
             self.inv(), self.host == old(self).host, self.fixed() == old(self).fixed(),
@@ -348,6 +356,7 @@ impl<H: Host> Worker<H> {
     }
 
     /// One attempt of `select_server`. No criteria: the operation is a write, or a read with the default read preference.
+    // [port, T6] [port, T7]
     pub fn select_server<'a, S: ServerHandle, P: Predicate>(&mut self, criteria: Option<&SelectionCriteria<P>>, servers: &'a AddressMap<S>, deprioritized: Option<&Vec<ServerAddress>>) -> (r: Result<Option<SelectedServer<'a, S>>, SelectionError>)
         requires old(self).inv(), servers.inv(),
         ensures

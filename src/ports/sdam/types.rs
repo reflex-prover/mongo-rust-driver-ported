@@ -1,4 +1,4 @@
-//! What the port takes from elsewhere: the host, and plain versions of the std and bson types that upstream uses.
+//! What the port takes from elsewhere: the host, and plain versions of the std and bson types that upstream uses. [port, T2] [port, T3]
 use vstd::prelude::*;
 use crate::protocol::Sdam::hello::{Addr, ClusterTime as SpecClusterTime, Id, Text, TopologyVersion as SpecTopologyVersion};
 use crate::protocol::Sdam::table::{lowered, Cause, Failure, Names};

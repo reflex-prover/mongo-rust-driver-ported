@@ -92,6 +92,7 @@ impl HelloReply {
 }
 
 impl HelloCommandResponse {
+    // [port, T1]
     pub fn server_type(&self, Ghost(c): Ghost<Option<ClusterTime>>) -> (r: ServerType)
         ensures r@ == type_of(HelloReply { command_response: *self, cluster_time: c }@),
     {
@@ -121,6 +122,7 @@ impl HelloCommandResponse {
     }
 }
 
+// [port, T6]
 fn clone_texts(v: &Option<Vec<String>>) -> (r: Option<Vec<String>>)
     ensures list(r) == list(*v),
 {
@@ -142,6 +144,7 @@ fn clone_texts(v: &Option<Vec<String>>) -> (r: Option<Vec<String>>)
     }
 }
 
+// [port, T6]
 pub fn clone_pairs(v: &Vec<(String, String)>) -> (r: Vec<(String, String)>)
     ensures pairs(r@) == pairs(v@),
 {
@@ -159,6 +162,7 @@ pub fn clone_pairs(v: &Vec<(String, String)>) -> (r: Vec<(String, String)>)
 }
 
 impl HelloReply {
+    // [port, T6]
     pub fn clone(&self) -> (r: HelloReply)
         ensures r@ == self@,
     {
@@ -181,6 +185,7 @@ impl HelloReply {
 }
 
 /// `flag == Some(true)`.
+// [port, T1]
 fn is(flag: Option<bool>) -> (r: bool)
     ensures r == (flag == Some(true)),
 {

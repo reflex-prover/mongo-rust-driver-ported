@@ -84,7 +84,7 @@ fn monitoring() {
             // errors of operations are not in the port (spec.md, "Assumptions and omissions")
             if t["phases"].as_array().unwrap().iter().any(|p| p.get("applicationErrors").is_some()) { skipped += 1; continue; }
             let o = options(t["uri"].as_str().unwrap());
-            let mut p = Worker::start(Surroundings { now: Cell::new(0), random: Cell::new(1) }, &client_options(&o), Ghost::assume_new());
+            let mut p = Worker::initialize(Surroundings { now: Cell::new(0), random: Cell::new(1) }, &client_options(&o), Ghost::assume_new());
             let mut u = Upstream::new(&o);
             for phase in t["phases"].as_array().unwrap() {
                 for r in phase["responses"].as_array().map_or(&[][..], |v| v) {

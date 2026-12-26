@@ -360,7 +360,7 @@ struct Counts { steps: u64, selections: u64, nonempty: u64, random: u64, seen: B
 fn history(r: &mut Rng, n: &mut Counts) {
     let o = options(r);
     let host = Surroundings { now: Cell::new(0), random: Cell::new(r.next() | 1) };
-    let mut p = Worker::start(host, &client_options(&o), Ghost::assume_new());
+    let mut p = Worker::initialize(host, &client_options(&o), Ghost::assume_new());
     let mut u = Upstream::new(&o);
     let mut d = u.describe();
     if describe(&p.topology_description) != d {

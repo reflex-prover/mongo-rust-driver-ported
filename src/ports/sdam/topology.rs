@@ -110,6 +110,7 @@ impl TopologyDescription {
     }
 
     /// `initialize` on `TopologyDescription::default()`.
+    // [port, T1] [port, T2] [port, T4]
     pub fn initialize<H: Host>(host: &H, options: &ClientOptions) -> (r: Self)
         ensures r@ == sp::initial(host.names(), options@), r.ok(host.names()),
             r.local_threshold == options.local_threshold, r.heartbeat_freq == options.heartbeat_freq, r.srv_max_hosts == options.srv_max_hosts,
@@ -182,6 +183,7 @@ impl TopologyDescription {
         r
     }
 
+    // [port, T1]
     pub fn is_replica_set(&self) -> (r: bool)
         ensures r == (self@.topology_type is ReplicaSetWithPrimary || self@.topology_type is ReplicaSetNoPrimary),
     {
@@ -189,12 +191,14 @@ impl TopologyDescription {
     }
 
     /// `heartbeat_frequency`.
+    // [port, T1] [port, T3]
     pub fn heartbeat_frequency(&self) -> (r: Duration)
         ensures r.nanos == heartbeat(self.heartbeat_freq),
     {
         match self.heartbeat_freq { Some(d) => d, None => Duration::from_secs(DEFAULT_HEARTBEAT_FREQUENCY_SECS) }
     }
 
+    // [port, T1] [port, T2]
     fn check_compatibility(&mut self)
         requires old(self).servers.inv(),
         ensures self@ == sp::checked(old(self)@), self.servers == old(self).servers, self.same_settings(old(self)),
@@ -234,6 +238,7 @@ impl TopologyDescription {
         }
     }
 
+    // [port, T1] [port, T2]
     fn update_logical_session_timeout(&mut self, server_description: &ServerDescription)
         requires
             old(self).servers.inv(),
@@ -262,6 +267,7 @@ impl TopologyDescription {
     }
 
     /// The least timeout of the data-bearing servers; `None` is less than any.
+    // [port, T1] [port, T6]
     fn min_timeout(&self, Ghost(a): Ghost<Addr>) -> (r: Option<Duration>)
         requires self.servers.inv(), self@.servers.contains_key(a), sp::data_bearing(self@.servers[a].server_type),
         ensures sp::least_timeout(self@.servers, nanos(r)),
@@ -310,6 +316,7 @@ impl TopologyDescription {
         match least { Some(t) => t, None => None }
     }
 
+    // [port, T1]
     fn update_transaction_support_status(&mut self, server_description: &ServerDescription)
         ensures self@ == sp::with_transactions(old(self)@, server_description@), self.servers == old(self).servers, self.same_settings(old(self)),
     {
@@ -325,6 +332,7 @@ impl TopologyDescription {
         };
     }
 
+    // [port, T3]
     pub fn advance_cluster_time(&mut self, new: &ClusterTime)
         ensures self@ == sp::with_cluster_time(old(self)@, Some(new@)), self.servers == old(self).servers, self.same_settings(old(self)),
     {
@@ -337,6 +345,7 @@ impl TopologyDescription {
     }
 
     /// `sync_hosts`. The hosts come from a DNS lookup that puts them in lower case (driver/src/srv.rs:49).
+    // [port, T1] [port, T2] [port, T4]
     pub fn sync_hosts<H: Host>(&mut self, host: &H, hosts: Vec<ServerAddress>)
         requires
             old(self).ok(host.names()),
@@ -421,6 +430,7 @@ impl TopologyDescription {
     }
 
     /// `servers.remove` for every address in `addresses` that is not in `hosts`.
+    // [port, T1] [port, T2] [port, T6]
     fn remove_unlisted(&mut self, addresses: &Vec<ServerAddress>, hosts: &Vec<ServerAddress>)
         requires old(self).servers.inv(),
         ensures
@@ -454,6 +464,7 @@ impl TopologyDescription {
     }
 
     /// `add_new_servers`.
+    // [port, T1] [port, T2] [port, T4]
     fn add_new_servers<H: Host>(&mut self, host: &H, addresses: &Vec<ServerAddress>)
         requires
             old(self).ok(host.names()),
@@ -492,6 +503,7 @@ impl TopologyDescription {
     }
 
     /// `record_primary_state`.
+    // [port, T1]
     fn record_primary_state(&mut self)
         requires old(self).servers.inv(),
         ensures self@ == sp::check_if_has_primary(old(self)@), self.servers == old(self).servers, self.same_settings(old(self)),
@@ -500,6 +512,7 @@ impl TopologyDescription {
     }
 
     /// `primary`.
+    // [port, T1] [port, T2]
     pub fn primary(&self) -> (r: Option<&ServerDescription>)
         requires self.servers.inv(),
         ensures match r {
@@ -539,6 +552,7 @@ impl TopologyDescription {
         None
     }
 
+    // [port, T2] [port, T6]
     fn remove(&mut self, address: &ServerAddress)
         requires old(self).servers.inv(),
         ensures self.servers.inv(), self.servers@ == old(self).servers@.remove(address@), self@ == sp::remove(old(self)@, address@), self.same_settings(old(self)),
@@ -547,6 +561,7 @@ impl TopologyDescription {
         proof { assert(self@.servers =~= old(self)@.servers.remove(address@)); }
     }
 
+    // [port, T2] [port, T6]
     fn put(&mut self, description: ServerDescription)
         requires old(self).servers.inv(),
         ensures
@@ -558,6 +573,7 @@ impl TopologyDescription {
     }
 
     /// "If any other servers are RSPrimary, replace them with an unknown server decscription"
+    // [port, T1] [port, T2] [port, T6]
     fn invalidate_others<H: Host>(&mut self, host: &H, addresses: &Vec<ServerAddress>, address: &ServerAddress)
         requires
             old(self).ok(host.names()), addrs(addresses@) == old(self).servers@.dom(),
@@ -602,6 +618,7 @@ impl TopologyDescription {
     }
 
     /// `update_rs_from_primary_server`.
+    // [port, T2] [port, T4] [port, T5] [port, T6]
     fn update_rs_from_primary_server<H: Host>(&mut self, host: &H, server_description: &ServerDescription) -> (r: Result<(), Error>)
         requires
             old(self).ok(host.names()), server_description.ok(host.names()), hello_of(server_description@) is Some,
@@ -640,6 +657,7 @@ impl TopologyDescription {
     }
 
     /// The comparison in `update_rs_from_primary_server`.
+    // [port, T6]
     fn is_stale_primary(&self, server_description: &ServerDescription, Ghost(claim): Ghost<Claim>) -> (r: Result<bool, Error>)
         requires hello_of(server_description@) matches Some(h) && claim == (Claim { tuple: Tuple { election: h.election_id, version: h.set_version }, modern: h.max_wire_version matches Some(v) && v >= 17 }),
         ensures r == Ok::<bool, Error>(stale(claim, self@.newest)),
@@ -662,6 +680,7 @@ impl TopologyDescription {
     }
 
     /// The assignments to `max_election_id` and `max_set_version` in `update_rs_from_primary_server`.
+    // [port, T6]
     fn take_newest(&mut self, server_description: &ServerDescription, Ghost(claim): Ghost<Claim>) -> (r: Result<(), Error>)
         requires hello_of(server_description@) matches Some(h) && claim == (Claim { tuple: Tuple { election: h.election_id, version: h.set_version }, modern: h.max_wire_version matches Some(v) && v >= 17 }),
         ensures
@@ -686,6 +705,7 @@ impl TopologyDescription {
     }
 
     /// The rest of `update_rs_from_primary_server`: the other primaries go, and the servers become those that this one lists.
+    // [port, T1] [port, T2] [port, T4] [port, T6]
     fn adopt_members<H: Host>(&mut self, host: &H, server_description: &ServerDescription) -> (r: Result<(), Error>)
         requires old(self).ok(host.names()), server_description.ok(host.names()), hello_of(server_description@) is Some,
         ensures
@@ -715,6 +735,7 @@ impl TopologyDescription {
     }
 
     /// `update_rs_without_primary_server`.
+    // [port, T2] [port, T4] [port, T5] [port, T6]
     fn update_rs_without_primary_server<H: Host>(&mut self, host: &H, server_description: &ServerDescription) -> (r: Result<(), Error>)
         requires old(self).ok(host.names()), server_description.ok(host.names()), hello_of(server_description@) is Some,
         ensures
@@ -742,6 +763,7 @@ impl TopologyDescription {
     }
 
     /// `update_rs_with_primary_from_member`.
+    // [port, T2] [port, T4] [port, T5] [port, T6]
     fn update_rs_with_primary_from_member<H: Host>(&mut self, host: &H, server_description: &ServerDescription) -> (r: Result<(), Error>)
         requires old(self).ok(host.names()), server_description.ok(host.names()), hello_of(server_description@) is Some,
         ensures
@@ -771,6 +793,7 @@ impl TopologyDescription {
     }
 
     /// The four `update_*_topology` functions: the standard's table.
+    // [port, T6]
     fn act<H: Host>(&mut self, host: &H, server_description: &ServerDescription) -> (r: Result<(), Error>)
         requires
             old(self).ok(host.names()), server_description.ok(host.names()),
@@ -836,6 +859,7 @@ impl TopologyDescription {
     }
 
     /// `update`.
+    // [port, T1] [port, T2] [port, T4] [port, T5] [port, T6]
     pub fn update<H: Host>(&mut self, host: &H, server_description: ServerDescription) -> (r: Result<(), Error>)
         requires old(self).ok(host.names()), server_description.ok(host.names()),
         ensures
@@ -902,6 +926,7 @@ impl TopologyDescription {
 }
 
 /// `a < b` and `a == b`, where `None` is less than any.
+// [port, T1]
 fn compare_ids(a: &Option<ObjectId>, b: &Option<ObjectId>) -> (r: (bool, bool))
     ensures r.0 == older_election(id(*a), id(*b)), r.1 == (id(*a) == id(*b)),
 {
@@ -909,6 +934,7 @@ fn compare_ids(a: &Option<ObjectId>, b: &Option<ObjectId>) -> (r: (bool, bool))
 }
 
 /// `a < b`, where `None` is less than any.
+// [port, T1]
 fn lower(a: Option<i32>, b: Option<i32>) -> (r: bool)
     ensures r == lower_version(whole_number(a), whole_number(b)),
 {
@@ -916,6 +942,7 @@ fn lower(a: Option<i32>, b: Option<i32>) -> (r: bool)
 }
 
 /// The addresses at the positions that were picked.
+// [port, T1]
 fn pick(all: &Vec<ServerAddress>, picked: &Vec<usize>) -> (r: Vec<ServerAddress>)
     requires
         forall|i: int| 0 <= i < picked@.len() ==> #[trigger] picked@[i] < all@.len(),

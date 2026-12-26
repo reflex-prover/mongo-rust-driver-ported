@@ -57,6 +57,7 @@ impl ReadPreference {
         }
     }
 
+    // [port, T3]
     fn options(&self) -> (r: Option<&ReadPreferenceOptions>)
         ensures match r { Some(o) => self.options_spec() == Some(*o), None => self.options_spec() is None },
     {
@@ -67,6 +68,7 @@ impl ReadPreference {
         }
     }
 
+    // [port, T3]
     pub fn max_staleness(&self) -> (r: Option<Duration>)
         ensures nanos(r) == self@.max_staleness,
     {
@@ -109,6 +111,7 @@ pub struct SelectedServer<'a, S: ServerHandle> {
 }
 
 impl<'a, S: ServerHandle> SelectedServer<'a, S> {
+    // [port, T3] [port, T6]
     fn new(server: &'a S, Ghost(address): Ghost<Addr>) -> (r: Self)
         ensures r.server == server, r.address@ == address,
     {
@@ -140,6 +143,7 @@ proof fn lists_empty(v: Seq<&ServerDescription>, m: Map<Addr, ServerDescription>
 }
 
 /// `servers.filter(keep)`.
+// [port, T1]
 fn filter<'a, F: Fn(&'a ServerDescription) -> bool>(
     servers: &Vec<&'a ServerDescription>, keep: F, Ghost(m): Ghost<Map<Addr, ServerDescription>>, Ghost(s): Ghost<Set<Addr>>, Ghost(p): Ghost<spec_fn(Addr) -> bool>,
 ) -> (r: Vec<&'a ServerDescription>)
@@ -186,6 +190,7 @@ fn filter<'a, F: Fn(&'a ServerDescription) -> bool>(
 pub open spec fn avoided(d: Option<&Vec<ServerAddress>>) -> Set<Addr> { match d { Some(v) => addrs(v@), None => Set::empty() } }
 
 /// "invalid max_staleness value: must be at least {} seconds".
+// [port, T3] [port, T5] [port, T6]
 pub fn verify_max_staleness(max_staleness: Duration, heartbeat_frequency: Duration) -> (r: bool)
     ensures
         r == (max_staleness.nanos >= 90_000_000_000 && max_staleness.nanos >= no_longer(heartbeat_frequency.nanos + 10_000_000_000)),
@@ -211,6 +216,7 @@ impl TopologyDescription {
     }
 
     /// `filter_servers_by_selection_criteria`.
+    // [port, T1] [port, T2]
     pub fn filter_servers_by_selection_criteria<'a, P: Predicate>(&'a self, selection_criteria: &SelectionCriteria<P>, deprioritized: Option<&Vec<ServerAddress>>) -> (r: Vec<&'a ServerDescription>)
         requires self.filed(), sound(self@),
         ensures lists(r@, self.servers@, sp::suitable(self@, avoided(deprioritized), selection_criteria@, self.limits())),
@@ -237,6 +243,7 @@ impl TopologyDescription {
     pub open spec fn filed(&self) -> bool { self.servers.inv() && forall|a: Addr| #[trigger] self.servers@.contains_key(a) ==> self.servers@[a].address@ == a }
 
     /// The servers that are not deprioritized.
+    // [port, T1] [port, T2] [port, T6]
     fn prioritized<'a>(&'a self, deprioritized: Option<&Vec<ServerAddress>>) -> (r: Vec<&'a ServerDescription>)
         requires self.filed(),
         ensures lists(r@, self.servers@, self@.servers.dom().difference(avoided(deprioritized))),
@@ -281,6 +288,7 @@ impl TopologyDescription {
         r
     }
 
+    // [port, T1] [port, T2]
     fn filter_servers_by_selection_criteria_inner<'a, P: Predicate>(&'a self, selection_criteria: &SelectionCriteria<P>, deprioritized: Option<&Vec<ServerAddress>>) -> (r: Vec<&'a ServerDescription>)
         requires self.filed(), sound(self@),
         ensures lists(r@, self.servers@, sp::suitable_among(self@, self@.servers.dom().difference(avoided(deprioritized)), selection_criteria@, self.limits())),
@@ -311,6 +319,7 @@ impl TopologyDescription {
     }
 
     /// `filter(|sd| sd.server_type == server_type)`.
+    // [port, T1] [port, T6]
     fn of_type<'a>(&'a self, servers: &Vec<&'a ServerDescription>, server_type: ServerType, Ghost(among): Ghost<Set<Addr>>) -> (r: Vec<&'a ServerDescription>)
         requires lists(servers@, self.servers@, among),
         ensures lists(r@, self.servers@, sp::of_type(self@, among, server_type@)),
@@ -321,6 +330,7 @@ impl TopologyDescription {
             { same_type(s.server_type, server_type) }, Ghost(self.servers@), Ghost(among), Ghost(|a: Addr| t.servers[a].server_type == server_type@))
     }
 
+    // [port, T1]
     fn filter_servers_in_replica_set<'a>(&'a self, servers: &Vec<&'a ServerDescription>, read_preference: &ReadPreference, Ghost(among): Ghost<Set<Addr>>) -> (r: Vec<&'a ServerDescription>)
         requires self.filed(), sound(self@), is_set(self@), lists(servers@, self.servers@, among),
         ensures lists(r@, self.servers@, sp::members(self@, among, read_preference@, self.limits())),
@@ -366,6 +376,7 @@ impl TopologyDescription {
     }
 
     /// `filter_servers_with_read_preference`, on servers that already have one of the types it asks for.
+    // [port, T1] [port, T6]
     fn filter_servers_with_read_preference<'a>(&'a self, servers: Vec<&'a ServerDescription>, read_preference: &ReadPreference, Ghost(among): Ghost<Set<Addr>>) -> (r: Vec<&'a ServerDescription>)
         requires self.filed(), sound(self@), is_set(self@), lists(servers@, self.servers@, among),
         ensures lists(r@, self.servers@, sp::eligible(self@, among, read_preference@, self.limits())),
@@ -386,6 +397,7 @@ impl TopologyDescription {
         servers
     }
 
+    // [port, T1] [port, T6]
     fn filter_servers_by_tag_sets<'a>(&'a self, servers: Vec<&'a ServerDescription>, tag_sets: &Vec<TagSet>, Ghost(among): Ghost<Set<Addr>>) -> (r: Vec<&'a ServerDescription>)
         requires lists(servers@, self.servers@, among),
         ensures lists(r@, self.servers@, if tag_sets@.len() > 0 { sp::first_tagged(self@, among, sets(tag_sets@)) } else { among }),
@@ -423,6 +435,7 @@ impl TopologyDescription {
         Vec::new()
     }
 
+    // [port, T1] [port, T6]
     fn filter_servers_by_max_staleness<'a>(&'a self, servers: &Vec<&'a ServerDescription>, max_staleness: Duration, Ghost(among): Ghost<Set<Addr>>) -> (r: Vec<&'a ServerDescription>)
         requires self.filed(), sound(self@), is_set(self@), lists(servers@, self.servers@, among), max_staleness.nanos > 0,
         ensures lists(r@, self.servers@, among.filter(|a: Addr| sp::fresh(self@, self@.servers[a], self.limits(), max_staleness.nanos as nat))),
@@ -483,6 +496,7 @@ impl TopologyDescription {
     }
 
     /// The greatest last write date of a secondary.
+    // [port, T1] [port, T6]
     fn max_write_date(&self) -> (r: Option<i64>)
         requires self.filed(),
         ensures match r { Some(x) => sp::greatest_write(self@, x as int), None => forall|x: int| !#[trigger] sp::greatest_write(self@, x) },
@@ -528,6 +542,7 @@ impl TopologyDescription {
     }
 
     /// `retain_servers_within_latency_window`.
+    // [port, T1] [port, T3]
     pub fn retain_servers_within_latency_window<'a>(&'a self, suitable_servers: Vec<&'a ServerDescription>, Ghost(among): Ghost<Set<Addr>>) -> (r: Vec<&'a ServerDescription>)
         requires lists(suitable_servers@, self.servers@, among),
         ensures lists(r@, self.servers@, sp::in_window(self@, among, self.limits())),
@@ -595,13 +610,15 @@ impl TopologyDescription {
     }
 }
 
-/// `last_update_time - last_write_date`, in milliseconds.
+/// `last_update_time - last_write_date`, in milliseconds. [fix F4] In 128 bits.
+// [port, T6]
 fn lag(server: &ServerDescription) -> (r: Option<i128>)
     ensures match r { Some(x) => sp::lag(server@) == Some(x as int) && -0x1_0000_0000_0000_0000 < x < 0x1_0000_0000_0000_0000, None => sp::lag(server@) is None },
 {
     match (server.last_update_time, server.last_write_date()) { (Some(u), Ok(Some(w))) => Some(u as i128 - w as i128), _ => None }
 }
 
+// [port, T6]
 fn same_type(a: ServerType, b: ServerType) -> (r: bool)
     ensures r == (a@ == b@),
 {
@@ -614,6 +631,7 @@ fn same_type(a: ServerType, b: ServerType) -> (r: bool)
 }
 
 /// `attempt_to_select_server`.
+// [port, T1] [port, T2] [port, T4] [port, T5]
 pub fn attempt_to_select_server<'a, H: Host, S: ServerHandle, P: Predicate>(
     host: &H, criteria: &SelectionCriteria<P>, topology_description: &TopologyDescription, servers: &'a AddressMap<S>, deprioritized: Option<&Vec<ServerAddress>>,
 ) -> (r: Result<Option<SelectedServer<'a, S>>, SelectionError>)

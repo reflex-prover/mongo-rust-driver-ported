@@ -59,6 +59,7 @@ impl ServerDescription {
         &&& lowered(n, self.address@) == self.address@
     }
 
+    // [port, T4]
     pub fn new<H: Host>(host: &H, address: &ServerAddress) -> (r: Self)
         ensures r@ == new_server(), r.address@ == lowered(host.names(), address@), r.ok(host.names()), r.reply == Ok::<Option<HelloReply>, Error>(None),
     {
@@ -74,6 +75,7 @@ impl ServerDescription {
         }
     }
 
+    // [port, T1] [port, T4] [port, T6]
     pub fn new_from_hello_reply<H: Host>(host: &H, address: &ServerAddress, reply: HelloReply, average_rtt: Duration) -> (r: Self)
         ensures
             r@.updated is Some, r@ == replied(host.names(), reply@, average_rtt.nanos as nat, r@.updated->0),
@@ -102,6 +104,7 @@ impl ServerDescription {
         description
     }
 
+    // [port, T4]
     pub fn new_from_error<H: Host>(host: &H, address: &ServerAddress, error: Error) -> (r: Self)
         ensures r@ == failed_server(error@), r.address@ == lowered(host.names(), address@), r.ok(host.names()),
     {
@@ -118,6 +121,7 @@ impl ServerDescription {
         self.server_type.is_available()
     }
 
+    // [port, T1] [port, T5]
     pub fn compatibility_error_message(&self) -> (r: Option<CompatibilityError>)
         ensures r is Some == server_incompatible(self@),
     {
@@ -138,6 +142,7 @@ impl ServerDescription {
         None
     }
 
+    // [port, T1] [port, T5]
     pub fn set_name(&self) -> (r: Result<Option<String>, Error>)
         ensures match r { Ok(name) => text(name) == (match hello_of(self@) { Some(h) => h.set_name, None => None::<Text> }), Err(_) => self@.answer is Failed },
             self@.answer is Failed ==> r is Err,
@@ -145,6 +150,7 @@ impl ServerDescription {
         match &self.reply { Ok(Some(reply)) => Ok(clone_text(&reply.command_response.set_name)), Ok(None) => Ok(None), Err(e) => Err(*e) }
     }
 
+    // [port, T1] [port, T4] [port, T5]
     pub fn known_hosts<H: Host>(&self, host: &H) -> (r: Result<Vec<ServerAddress>, Error>)
         requires hello_of(self@) is Some,
         ensures match r {
@@ -186,6 +192,7 @@ impl ServerDescription {
         Ok(known)
     }
 
+    // [port, T1] [port, T4] [port, T5]
     pub fn invalid_me<H: Host>(&self, host: &H) -> (r: Result<bool, Error>)
         requires hello_of(self@) is Some,
         ensures match r { Ok(b) => invalid_me(host.names(), self.address@, hello_of(self@)->0) == Some(b), Err(_) => invalid_me(host.names(), self.address@, hello_of(self@)->0) is None },
@@ -198,12 +205,14 @@ impl ServerDescription {
         Ok(false)
     }
 
+    // [port, T1] [port, T5]
     pub fn set_version(&self) -> (r: Result<Option<i32>, Error>)
         ensures hello_of(self@) matches Some(h) ==> r matches Ok(v) && whole_number(v) == h.set_version,
     {
         match &self.reply { Ok(Some(reply)) => Ok(reply.command_response.set_version), Ok(None) => Ok(None), Err(e) => Err(*e) }
     }
 
+    // [port, T1] [port, T5]
     pub fn election_id(&self) -> (r: Result<Option<ObjectId>, Error>)
         ensures hello_of(self@) matches Some(h) ==> r matches Ok(v) && id(v) == h.election_id,
     {
@@ -211,18 +220,21 @@ impl ServerDescription {
     }
 
     /// Only tests use it upstream; [fix F1] needs it.
+    // [port, T1] [port, T5]
     pub fn max_wire_version(&self) -> (r: Result<Option<i32>, Error>)
         ensures hello_of(self@) matches Some(h) ==> r matches Ok(v) && whole_number(v) == h.max_wire_version,
     {
         match &self.reply { Ok(Some(reply)) => Ok(reply.command_response.max_wire_version), Ok(None) => Ok(None), Err(e) => Err(*e) }
     }
 
+    // [port, T1] [port, T3] [port, T5]
     pub fn last_write_date(&self) -> (r: Result<Option<i64>, Error>)
         ensures match r { Ok(Some(t)) => sp::last_write(self@) == Some(t as int), _ => sp::last_write(self@) is None },
     {
         match &self.reply { Ok(Some(reply)) => Ok(reply.command_response.last_write), Ok(None) => Ok(None), Err(e) => Err(*e) }
     }
 
+    // [port, T1] [port, T3] [port, T5]
     pub fn logical_session_timeout(&self) -> (r: Result<Option<Duration>, Error>)
         ensures match r { Ok(t) => nanos(t) == session_timeout_of(self@), Err(_) => session_timeout_of(self@) is None },
     {
@@ -237,6 +249,7 @@ impl ServerDescription {
         }
     }
 
+    // [port, T1] [port, T5]
     pub fn cluster_time(&self) -> (r: Result<Option<ClusterTime>, Error>)
         ensures match r { Ok(c) => cluster_time(c) == (match hello_of(self@) { Some(h) => h.cluster_time, None => None }), Err(_) => hello_of(self@) is None },
     {
@@ -247,12 +260,14 @@ impl ServerDescription {
         }
     }
 
+    // [port, T5]
     pub fn topology_version(&self) -> (r: Option<TopologyVersion>)
         ensures topology_version(r) == version_of(self@),
     {
         match &self.reply { Ok(None) => None, Ok(Some(reply)) => reply.command_response.topology_version, Err(e) => e.topology_version }
     }
 
+    // [port, T1] [port, T2]
     pub fn matches_tag_set(&self, tag_set: &Vec<(String, String)>) -> (r: bool)
         ensures r == sp::tagged(self@, pairs(tag_set@)),
     {
@@ -281,6 +296,7 @@ impl ServerDescription {
         true
     }
 
+    // [port, T6]
     pub fn clone(&self) -> (r: Self)
         ensures r@ == self@, r.address@ == self.address@, r.server_type == self.server_type,
     {
@@ -294,6 +310,7 @@ impl ServerDescription {
     }
 }
 
+// [port, T1] [port, T2]
 fn has_pair(tags: &Vec<(String, String)>, key: &String, val: &String) -> (r: bool)
     ensures r == sp::has(pairs(tags@), key@, val@),
 {
@@ -309,6 +326,7 @@ fn has_pair(tags: &Vec<(String, String)>, key: &String, val: &String) -> (r: boo
     false
 }
 
+// [port, T1] [port, T6]
 fn lowercase_all<H: Host>(host: &H, names: Option<Vec<String>>) -> (r: Option<Vec<String>>)
     ensures list(r) == lower_all(host.names(), list(names)),
 {
@@ -331,6 +349,7 @@ fn lowercase_all<H: Host>(host: &H, names: Option<Vec<String>>) -> (r: Option<Ve
 }
 
 /// The names that come after `before` are parsed onto the end of `known`.
+// [port, T1] [port, T4] [port, T5] [port, T6]
 fn parse_all<H: Host>(host: &H, given: &Option<Vec<String>>, known: &mut Vec<ServerAddress>, Ghost(before): Ghost<Seq<Text>>) -> (r: bool)
     requires parsed(host.names(), before, old(known)@),
     ensures
