@@ -69,7 +69,7 @@ not a theorem.
 
 | Accepted | Why | What closed it |
 |---|---|---|
-| The description has a new public field, the address of the last server that claimed to be the primary, a deposed one too | `published.rs` said what each known field means, and nothing noticed a new one | "The values have no other parts" in [published.rs](../../../src/ports/sdam/published.rs): two values of a type that agree on the fields named there are the same value. It is said of every type of the port that has fields. With a new field the proof fails |
+| The description has a new public field, the address of the last server that claimed to be the primary, a deposed one too | `published.rs` said what each known field means, and nothing noticed a new one | "The values have no other parts" in [published.rs](../../../src/ports/sdam/published.rs): two values of a type that agree on the fields named there are the same value. It is said of every struct that the port's code has. With a new field the proof fails |
 | The worker has a new public field, a copy of the description for those who watch it, which a bad host name keeps from being renewed | The same | The same |
 | A selection gives, in a new field, the address of another server than the one it gives | The same | The same |
 | A server that was never checked says that it was last checked in 1970 | The view of a description had the date only if there was a reply | The date is in the view also before the first check, and it is none. The standard: "`lastUpdateTime`: when this server was last checked. Default "infinity ago"" |
@@ -78,12 +78,12 @@ not a theorem.
 | A selection waits until the server that it drew is idle, with the attribute that lets a loop go on for ever | The attribute switches off one of Verus's checks | `check.sh` had it in its list of forbidden attributes. Now the attributes that the port may have are a list, and the gate reads in Verus's log that no function has less checked than the others |
 | Probe: a new function, public in the crate, gives the first server there is | As in round 2 | The gate of round 2 has it, since it reads the visibility off Verus's log |
 
-Looking for more of these kinds, we found and closed what follows. Each has a control.
+Looking for more of these kinds, we found and closed what follows. Each has a control, but for the order of a reply's hosts.
 
 - **A name of the language with another meaning.** `contracts.rs` and `published.rs` took all names of the port's files (`use super::types::*`). A port that calls `u16` by the name `u32` changed what
   the contracts say, and `srvMaxHosts` could be kept in 16 bits. The two files now name what they take, one by one.
 - **A server listed twice.** The lists that the filters of the selection give were compared as sets. The standard draws "from the set of suitable servers in the latency window", so a server that is
-  there twice would be drawn more often. `once` says that none is. The hosts that a reply lists are now said to be parsed name by name, in order.
+  there twice would be drawn more often. `once` says that none is. Likewise the hosts that a reply lists are now said to be parsed name by name, in the reply's order.
 - **The date of a failed check in a copy.** A copy of a description keeps it.
 - **Constants.** `contracts.rs` says the value of each public constant, and a gate finds one that it does not have.
 - **What the gate could not read.** It took a quotation mark in a comment for the start of a string, so a condition between two such comments could be hidden from it. It now reads comments and strings

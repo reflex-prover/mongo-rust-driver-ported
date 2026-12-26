@@ -31,7 +31,7 @@ CONDITIONAL = re.compile(r"\bcfg\s*(?:!|\(|as\b)|::\s*cfg\b|\bcfg_attr\b|\bdebug
 ATTRIBUTE = re.compile(r"trigger|trigger .*|verifier::spinoff_prover|derive\(Clone, Copy\)")
 MACROS = {"verus", "matches", "seq"}
 # Words that `!` follows as an operator.
-WORDS = {"if", "while", "match", "return", "in", "else", "ensures", "requires", "invariant", "implies", "by", "assert", "assume", "forall", "exists", "decreases"}
+WORDS = {"if", "while", "match", "return", "in", "else", "ensures", "requires", "invariant", "implies"}
 # The traits that the port implements outside contracts.rs, but for what the attributes above derive.
 IMPLS = {("ExecBridge<S>", "Wire"), ("PartialEq", "ServerAddress"), ("PartialEqSpecImpl", "ServerAddress")}
 HARNESS_LINES = re.compile(r'|#!\[allow\(non_snake_case, unused_imports, unused_macros, dead_code\)\]|#!\[verifier::deprecated_postcondition_mut_ref_style\(true\)\]'

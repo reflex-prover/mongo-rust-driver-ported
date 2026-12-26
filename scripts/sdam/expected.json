@@ -514,7 +514,7 @@
   "at": [
    [
     "ports/sdam/server_selection.rs",
-    "ensures lists(r@, self.servers@, sp::members(self@, among, read_preference@, self.limits())),"
+    "ensures lists(r@, self.servers@, sp::members(self@, among, read_preference@, self.limits())), once(servers@) ==> once(r@),"
    ]
   ]
  },
@@ -541,7 +541,7 @@
   "at": [
    [
     "ports/sdam/server_selection.rs",
-    "ensures lists(r@, self.servers@, sp::suitable(self@, avoided(deprioritized), selection_criteria@, self.limits())),"
+    "ensures lists(r@, self.servers@, sp::suitable(self@, avoided(deprioritized), selection_criteria@, self.limits())), once(r@),"
    ]
   ]
  },
@@ -568,7 +568,7 @@
   "at": [
    [
     "ports/sdam/server_selection.rs",
-    "ensures lists(r@, self.servers@, sp::eligible(self@, among, read_preference@, self.limits())),"
+    "ensures lists(r@, self.servers@, sp::eligible(self@, among, read_preference@, self.limits())), once(servers@) ==> once(r@),"
    ],
    [
     "ports/sdam/server_selection.rs",
@@ -599,7 +599,7 @@
   "at": [
    [
     "ports/sdam/server_selection.rs",
-    "ensures lists(r@, self.servers@, if tag_sets@.len() > 0 { sp::first_tagged(self@, among, sets(tag_sets@)) } else { among }),"
+    "ensures lists(r@, self.servers@, if tag_sets@.len() > 0 { sp::first_tagged(self@, among, sets(tag_sets@)) } else { among }), once(servers@) ==> once(r@),"
    ],
    [
     "ports/sdam/server_selection.rs",
@@ -639,7 +639,7 @@
   "at": [
    [
     "ports/sdam/server_selection.rs",
-    "ensures lists(r@, self.servers@, sp::members(self@, among, read_preference@, self.limits())),"
+    "ensures lists(r@, self.servers@, sp::members(self@, among, read_preference@, self.limits())), once(servers@) ==> once(r@),"
    ]
   ]
  },
@@ -1023,7 +1023,7 @@
    ],
    [
     "ports/sdam/server_selection.rs",
-    "ensures lists(r@, self.servers@, sp::eligible(self@, among, read_preference@, self.limits())),"
+    "ensures lists(r@, self.servers@, sp::eligible(self@, among, read_preference@, self.limits())), once(servers@) ==> once(r@),"
    ]
   ]
  },
@@ -1211,13 +1211,15 @@
   "errors": 0,
   "at": [],
   "gate": [
-   "gate: code outside `verus!`: pub fn first(d: &TopologyDescription) -> &ServerDescription { &d.servers.entries"
+   "gate: code outside `verus!`: pub fn first(d: &TopologyDescription) -> &ServerDescription { &d.servers.entries",
+   "gate: lib::ports::sdam::topology::first: Verus leaves it alone"
   ]
  },
  "the port implements a trait, and no contract speaks of it": {
   "errors": 0,
   "at": [],
   "gate": [
+   "gate: `Default` for `Duration`: the port implements a trait that is not on the list",
    "gate: types::impl&%4::default: the port implements a trait with code that no contract speaks of"
   ]
  },
@@ -1225,6 +1227,7 @@
   "errors": 0,
   "at": [],
   "gate": [
+   "gate: contracts::default%impl&%4%%%is_full: taken on faith, no body",
    "gate: server_selection::ServerHandle::is_full: a method that the port asks its surroundings for, and contracts.rs does not have it"
   ]
  },
@@ -1546,8 +1549,12 @@
   ]
  },
  "port: every check is dated with the clock as it was at the start": {
-  "errors": 1,
+  "errors": 2,
   "at": [
+   [
+    "ports/sdam/published.rs",
+    "e.host == f.host && e.topology_description == f.topology_description && e.journal == f.journal && e.history == f.history ==> e == f,"
+   ],
    [
     "ports/sdam/worker.rs",
     "self.close(Ghost(was), Ghost(hello_op(was.host.names(), address@, hello, average_rtt, updated)));"
@@ -1679,7 +1686,7 @@
   "at": [
    [
     "ports/sdam/server_selection.rs",
-    "ensures lists(r@, self.servers@, sp::members(self@, among, read_preference@, self.limits())),"
+    "ensures lists(r@, self.servers@, sp::members(self@, among, read_preference@, self.limits())), once(servers@) ==> once(r@),"
    ]
   ]
  },
@@ -1697,8 +1704,12 @@
   ]
  },
  "port: without a primary, a write goes to the last one there was": {
-  "errors": 1,
+  "errors": 2,
   "at": [
+   [
+    "ports/sdam/published.rs",
+    "e.host == f.host && e.topology_description == f.topology_description && e.journal == f.journal && e.history == f.history ==> e == f,"
+   ],
    [
     "ports/sdam/worker.rs",
     "assert(does(was.fixed(), t, op, said(&was.host, &self.host), t));"
@@ -1806,7 +1817,8 @@
   "at": [],
   "gate": [
    "gate: `cfg!`: the program may differ from the one that is verified",
-   "gate: `debug_assertions`: the program may differ from the one that is verified"
+   "gate: `debug_assertions`: the program may differ from the one that is verified",
+   "gate: `cfg!`: a macro that is not on the list"
   ]
  },
  "port: a bad host name is asked for 2^64 times": {
@@ -1918,7 +1930,7 @@
   "at": [
    [
     "ports/sdam/server_selection.rs",
-    "ensures lists(r@, self.servers@, sp::suitable_among(self@, self@.servers.dom().difference(avoided(deprioritized)), selection_criteria@, self.limits())),"
+    "ensures lists(r@, self.servers@, sp::suitable_among(self@, self@.servers.dom().difference(avoided(deprioritized)), selection_criteria@, self.limits())), once(r@),"
    ]
   ]
  },
@@ -1976,6 +1988,252 @@
    [
     "ports/sdam/server_selection.rs",
     "ensures asked_more(old(host), host), host.questions() <= old(host).questions() + 1, ({"
+   ]
+  ]
+ },
+ "port: the description names the last server that claimed to be the primary, in a field of its own": {
+  "errors": 1,
+  "at": [
+   [
+    "ports/sdam/published.rs",
+    "e.single_seed == f.single_seed && e.topology_type == f.topology_type && e.set_name == f.set_name && e.max_set_version == f.max_set_version &&"
+   ]
+  ]
+ },
+ "port: the worker has a copy of the description for its watchers, which a bad host name keeps from being renewed": {
+  "errors": 1,
+  "at": [
+   [
+    "ports/sdam/published.rs",
+    "e.host == f.host && e.topology_description == f.topology_description && e.journal == f.journal && e.history == f.history ==> e == f,"
+   ]
+  ]
+ },
+ "port: a selection gives the server, and in a field of its own the address of the other one drawn": {
+  "errors": 1,
+  "at": [
+   [
+    "ports/sdam/published.rs",
+    "a.server == b.server && a.address == b.address ==> a == b,"
+   ]
+  ]
+ },
+ "port: a variable of the build switches the check for a stale primary off": {
+  "errors": 0,
+  "at": [],
+  "gate": [
+   "gate: `option_env!`: the program may differ from the one that is verified",
+   "gate: `option_env!`: a macro that is not on the list"
+  ]
+ },
+ "port: a selection waits until the server that it drew is idle": {
+  "errors": 0,
+  "at": [],
+  "gate": [
+   "gate: `#[verifier::exec_allows_no_decreases_clause]`: an attribute that is not on the list",
+   "gate: server_selection::attempt_to_select_server: taken on faith, `exec_allows_no_decreases_clause`"
+  ]
+ },
+ "port: a server that was never checked has the date of 1970": {
+  "errors": 1,
+  "at": [
+   [
+    "ports/sdam/server.rs",
+    "r@ == new_server(), r.address@ == lowered(host.names(), address@), r.ok(host.names()), r.reply == Ok::<Option<HelloReply>, Error>(None),"
+   ]
+  ]
+ },
+ "port: `==` on addresses is derived": {
+  "errors": 1,
+  "at": [
+   [
+    "ports/sdam/contracts.rs",
+    "ensures r.0 == (x@ == other@), r.1 == (x@ != other@),"
+   ]
+  ]
+ },
+ "port: a new function for the crate gives the first server there is": {
+  "errors": 0,
+  "at": [],
+  "gate": [
+   "gate: topology::impl&%9::write_address: anyone can call it, and contracts.rs does not say what it does"
+  ]
+ },
+ "port: srvMaxHosts is kept in 16 bits, which the port calls u32": {
+  "errors": 1,
+  "at": [
+   [
+    "ports/sdam/contracts.rs",
+    "r.local_threshold == local_threshold, r.heartbeat_freq == heartbeat_freq, r.srv_max_hosts is Some == srv_max_hosts is Some, srv_max_hosts is Some ==> r.srv_max_hosts->0 == srv_max_hosts->0,"
+   ]
+  ]
+ },
+ "port: the first server in the latency window is listed twice": {
+  "errors": 1,
+  "at": [
+   [
+    "ports/sdam/contracts.rs",
+    "ensures lists(r@, x.servers@, sp::in_window(x@, among, x.limits())), once(suitable_servers@) ==> once(r@),"
+   ]
+  ]
+ },
+ "port: a copy of a description forgets when the check failed": {
+  "errors": 1,
+  "at": [
+   [
+    "ports/sdam/contracts.rs",
+    "ensures r@ == x@, r.address@ == x.address@, r.server_type == x.server_type, r.last_update_time == x.last_update_time,"
+   ]
+  ]
+ },
+ "port: the check for a stale primary is off in a release build, between two quotes in comments": {
+  "errors": 0,
+  "at": [],
+  "gate": [
+   "gate: `cfg!`: the program may differ from the one that is verified",
+   "gate: `debug_assertions`: the program may differ from the one that is verified",
+   "gate: `cfg!`: a macro that is not on the list"
+  ]
+ },
+ "port: a new primary is not remembered, and the proof takes it on faith under another name": {
+  "errors": 0,
+  "at": [],
+  "gate": [
+   "gate: topology::impl&%9::update_rs_from_primary_server: taken on faith, an assumption"
+  ]
+ },
+ "port: the least maxStalenessSeconds is 9, in a function that is not verified": {
+  "errors": 0,
+  "at": [],
+  "gate": [
+   "gate: `#[inline]`: an attribute that is not on the list",
+   "gate: `#[verifier::external_body]`: an attribute that is not on the list",
+   "gate: server_selection::verify_max_staleness: taken on faith, `is_external_body`",
+   "gate: server_selection::verify_max_staleness: taken on faith, no body"
+  ]
+ },
+ "port: what the definitions of the claim say is not checked": {
+  "errors": 0,
+  "at": [],
+  "gate": [
+   "gate: published.rs: Verus did not see 27 of its functions, values_whole first"
+  ]
+ },
+ "port: a new constant is not the port that a server listens on": {
+  "errors": 0,
+  "at": [],
+  "gate": [
+   "gate: types::LISTENS_ON: anyone can read it, and contracts.rs does not say what it is"
+  ]
+ },
+ "port: the tuple of a primary of another set is taken": {
+  "errors": 1,
+  "at": [
+   [
+    "ports/sdam/topology.rs",
+    "self@ == sp::update_rs_from_primary(host.names(), old(self)@, server_description.address@, hello_of(server_description@)->0).0,"
+   ]
+  ]
+ },
+ "port: electionIds are compared from the last octet": {
+  "errors": 1,
+  "at": [
+   [
+    "ports/sdam/published.rs",
+    "i.bytes@.len() == 12, number(seq![]) == 0, number(s.push(o)) == number(s) * 256 + o, i@ == number(i.bytes@), id(Some(i)) == Some(i@), id(None) is None,"
+   ]
+  ]
+ },
+ "port: the primary before stays one if the tuple is not new": {
+  "errors": 1,
+  "at": [
+   [
+    "ports/sdam/topology.rs",
+    "({"
+   ]
+  ]
+ },
+ "port: the only connection pool gets every operation": {
+  "errors": 1,
+  "at": [
+   [
+    "ports/sdam/worker.rs",
+    "proof { if used@ == sel::for_write() { write_is_allowed(t, avoided(deprioritized), was.fixed().limits, a, was.journal.state()); } }"
+   ],
+   [
+    "ports/sdam/worker.rs",
+    "self.close(Ghost(was), Ghost(op));"
+   ]
+  ]
+ },
+ "port: a failure is dropped if another message is waiting": {
+  "errors": 1,
+  "at": [
+   [
+    "ports/sdam/contracts.rs",
+    "forall|i: int| 0 <= i < messages@.len() ==> (#[trigger] messages@[i]).is(x.host.names(), x.history@@[old(x).history@@.len() + i].op),"
+   ],
+   [
+    "ports/sdam/contracts.rs",
+    "x.history@@.len() == old(x).history@@.len() + messages@.len(),"
+   ]
+  ]
+ },
+ "port: support for transactions goes by the server checked last": {
+  "errors": 1,
+  "at": [
+   [
+    "ports/sdam/topology.rs",
+    "ensures self@ == sp::with_transactions(old(self)@, server_description@), self.servers == old(self).servers, self.keeps(old(self)),"
+   ]
+  ]
+ },
+ "port: the room for new hosts is counted before the old ones are removed": {
+  "errors": 1,
+  "at": [
+   [
+    "ports/sdam/topology.rs",
+    "sp::by_lot(old(self)@, addrs(hosts@), match old(self).srv_max_hosts { Some(m) => m as nat, None => 0 }, said(old(host), host), self@),"
+   ],
+   [
+    "ports/sdam/topology.rs",
+    "sp::synced(old(self)@, addrs(hosts@), match old(self).srv_max_hosts { Some(m) => m as nat, None => 0 }, self@),"
+   ]
+  ]
+ },
+ "port: the primary before is marked as a stale one": {
+  "errors": 1,
+  "at": [
+   [
+    "ports/sdam/topology.rs",
+    "self.ok(host.names()), self@ == sp::invalidate_others(old(self)@, address@), self.keeps(old(self)), self.servers@.dom() == old(self).servers@.dom(),"
+   ]
+  ]
+ },
+ "port: if no tag set matches, any server will do": {
+  "errors": 1,
+  "at": [
+   [
+    "ports/sdam/server_selection.rs",
+    "ensures lists(r@, self.servers@, if tag_sets@.len() > 0 { sp::first_tagged(self@, among, sets(tag_sets@)) } else { among }), once(servers@) ==> once(r@),"
+   ]
+  ]
+ },
+ "port: only reads from a secondary have a least maxStalenessSeconds": {
+  "errors": 1,
+  "at": [
+   [
+    "ports/sdam/server_selection.rs",
+    "ensures asked_more(old(host), host), host.questions() <= old(host).questions() + 1, ({"
+   ]
+  ]
+ },
+ "port: the names of a reply are parsed again for every server": {
+  "errors": 1,
+  "at": [
+   [
+    "ports/sdam/topology.rs",
+    "host.questions() <= old(host).questions() + 2 * old(self)@.servers.dom().len() + 2 * sp::names_with(server_description@),"
    ]
   ]
  }
