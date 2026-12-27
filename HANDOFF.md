@@ -67,7 +67,8 @@ Those of [spec.md](docs/ghost-log/sdam/spec.md#assumptions-and-omissions). The o
 
 All seven are described in this repository. F1 is [RUST-1081](https://jira.mongodb.org/browse/RUST-1081), which upstream has closed, though the driver still behaves so. For the others we found nothing in the
 driver's code and tests, its public issue tracker, its pull requests or its security advisories ([what was searched](docs/ghost-log/sdam/findings.md)).
-Nothing was reported upstream. MongoDB's `CONTRIBUTING.md` asks contributors to disclose the use of an LLM and not to answer maintainers with generated text, so a report is for a person to write.
+The findings were reported upstream on 2026-12-27, after this case was finished: [#1931](https://github.com/mongodb/mongo-rust-driver/issues/1931) (F1), [#1932](https://github.com/mongodb/mongo-rust-driver/issues/1932) (F2), [#1933](https://github.com/mongodb/mongo-rust-driver/issues/1933) (F6) and [#1934](https://github.com/mongodb/mongo-rust-driver/issues/1934) (F3, F4, F5, F7). MongoDB's
+`CONTRIBUTING.md` asks contributors to disclose the use of an LLM, which the reports do, and not to answer maintainers with generated text, so the answers are for a person to write.
 
 ## How far the specification was tested
 
