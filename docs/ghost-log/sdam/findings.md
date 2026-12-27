@@ -15,7 +15,7 @@ drivers (project DRIVERS, 2,037 issues), of its issues and pull requests on GitH
 | F7: a reply with `isWritablePrimary: false` and `ismaster: true` counts as a primary's. The standard: drivers "MUST first check for the `isWritablePrimary` field and fall back to checking for an `ismaster` field if `isWritablePrimary` was not found" | yes | yes | fixed | none found |
 
 F3 and F4 need a server that reports absurd numbers. A driver trusts the servers it is told to connect to, and a server that wants to stop its client has
-simpler means, so they are listed here and not reported as security problems. A person has to agree with that before this case is published ([HANDOFF.md](../../../HANDOFF.md)).
+simpler means, so they are listed here and not reported as security problems. The owner of this repository agreed to that before the case was published ([HANDOFF.md](../../../HANDOFF.md)).
 
 ## The fixes
 

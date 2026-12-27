@@ -1,7 +1,5 @@
 The specification has not been reviewed by a person.
 
-**Do not publish this case before a person has decided about F3 and F4** ([why](#decisions-a-reviewer-may-want-to-change)).
-
 # mongo-rust-driver, server discovery and selection: handoff
 
 ## Claim
@@ -89,12 +87,10 @@ Beyond the proof, `diff.sh` compares the port with unmodified upstream on 20,000
 
 ## Decisions a reviewer may want to change
 
-- **F3 and F4: a person has to decide before anything of this case is published.** A server that reports absurd numbers makes the driver panic, if it was built with overflow checks, and gives wrong
-  results otherwise. We list this as ordinary, since a driver trusts the servers that it is told to connect to. Upstream has handled other overflows in the open
-  ([RUST-1476](https://jira.mongodb.org/browse/RUST-1476), pull requests [1530](https://github.com/mongodb/mongo-rust-driver/pull/1530) and [1707](https://github.com/mongodb/mongo-rust-driver/pull/1707)).
+- **F3 and F4 are listed as ordinary bugs.** The owner of this repository decided that on 2026-12-27, before the case was published. A server that reports absurd numbers makes the driver panic, if it was built with overflow checks, and gives wrong
+  results otherwise. The reason is that a driver trusts the servers that it is told to connect to. Upstream has handled other overflows in the open
+  ([RUST-1476](https://jira.mongodb.org/browse/RUST-1476), pull request [1530](https://github.com/mongodb/mongo-rust-driver/pull/1530), merged, and [1707](https://github.com/mongodb/mongo-rust-driver/pull/1707), closed without a merge).
   On the other side, nothing public names these two, and a server's first reply comes before anyone has authenticated.
-  If the decision is to hold them back, nothing of this repository can go out: the findings, tests and controls name them in 31 of the first 34 commits and in all later ones, and the port's fixes would
-  show them in a history without the names. If the decision is that they are ordinary, remove the line at the top of this file.
 - F5 is not fixed. The row's Property does not speak of sessions, and a fix would change what the driver tells its users.
 - A selection that asks for the primary, with no tags and no staleness, is a write to the claim. The driver has no other mark for writes at that point.
 - The model has the members of a replica set as nodes with a contract. How they vote is not modeled.
